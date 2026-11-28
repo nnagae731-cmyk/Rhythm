@@ -3,10 +3,11 @@ import type { PhotoThemePhotoTarget, WidgetType } from '../../types';
 import { REWARDED_AD_RULES, type RewardedFeatureId } from './rewardedAccess';
 import { rewardPhotoTarget } from '../photo/photoAccess';
 import { addHours } from './rewardedAccessLogic';
+import { grantSharedImport } from './sharedCalendarImportAccess';
 import { EARNED_REWARD_STORAGE_KEY, REWARD_STORAGE_PROBE_KEY, isRewardedAccessLoadFailure, saveRewardedAccessState, type RewardedAccessState } from './rewardedAccessStorage';
 
 export { EARNED_REWARD_STORAGE_KEY } from './rewardedAccessStorage';
-export type EarnedRewardReceipt = { id: string; featureId: RewardedFeatureId; earnedAt: string; widgetType: WidgetType | null; photoTarget?: PhotoThemePhotoTarget };
+export type EarnedRewardReceipt = { id: string; featureId: RewardedFeatureId; earnedAt: string; widgetType: WidgetType | null; photoTarget?: PhotoThemePhotoTarget; earnedLocalDate?: string };
 
 /** Do not ask someone to watch an ad when storage is already unavailable. */
 export async function assertRewardStorageWritable() {
@@ -26,6 +27,7 @@ export function applyEarnedReward(base: RewardedAccessState, receipt: EarnedRewa
   const earnedAt = new Date(receipt.earnedAt);
   let next = base;
   switch (receipt.featureId) {
+    case 'sharedCalendarImport': next = grantSharedImport(base, earnedAt, receipt.earnedLocalDate); break;
     case 'wishCreate': next = { ...base, wishCreateProgress: Math.min(required, base.wishCreateProgress + 1) }; break;
     case 'wishActionCreate': next = { ...base, wishActionCreateProgress: Math.min(required, base.wishActionCreateProgress + 1) }; break;
     case 'premiumDesign':

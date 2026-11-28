@@ -1,10 +1,11 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import Svg, { Path, Rect } from 'react-native-svg';
+import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { formatLiveDate, formatLiveTime } from '../features/tasks/taskUtils';
 import { ThemeMode } from '../types';
 import { ChicThemePalette, getThemeTokens } from '../theme';
 import { ICON_METRICS } from './iconMetrics';
+import { PhotoEntryButton } from './PhotoEntry';
 
 function VoiceMicButton({ onPress, accent, surface, border }: { onPress: () => void; accent: string; surface: string; border: string }) {
   return (
@@ -36,16 +37,17 @@ function NotificationBell({ onPress, accent, danger, surface, hasUnread }: { onP
   </Pressable>;
 }
 
-export function Header({ designMode, now, compact = false, chicPalette, onVoice, onPremium, onNotifications, hasUnreadNotifications = false }: { designMode: ThemeMode; now: Date; compact?: boolean; chicPalette?: ChicThemePalette; onVoice?: () => void; onPremium?: () => void; onNotifications?: () => void; hasUnreadNotifications?: boolean }) {
+export function Header({ designMode, now, compact = false, chicPalette, onVoice, onPremium, onNotifications, onPhoto, onSharing, hasUnreadNotifications = false }: { designMode: ThemeMode; now: Date; compact?: boolean; chicPalette?: ChicThemePalette; onVoice?: () => void; onPremium?: () => void; onNotifications?: () => void; onPhoto?: () => void; onSharing?: () => void; hasUnreadNotifications?: boolean }) {
   const { width, fontScale } = useWindowDimensions();
-  const compactActions = width < 360 || fontScale > 1.2;
+  const compactActions = width < 360 || fontScale > 1.2 || Boolean(onPhoto);
   const theme = getThemeTokens(designMode, chicPalette?.id ?? 'cool');
   const colors = designMode === 'chic' && chicPalette
     ? { surface: chicPalette.cardSurface, border: chicPalette.border, accent: chicPalette.accent, danger: chicPalette.danger }
     : { surface: theme.colors.surface, border: theme.colors.border, accent: theme.colors.primaryAccent, danger: theme.colors.danger };
   const voiceButton = onVoice ? <VoiceMicButton onPress={onVoice} {...colors} /> : null;
   const notificationButton = onNotifications ? <NotificationBell onPress={onNotifications} accent={colors.accent} danger={colors.danger} surface={colors.surface} hasUnread={hasUnreadNotifications} /> : null;
-  const actions = <View style={styles.headerActions}>{onPremium ? <PremiumEntryButton onPress={onPremium} accent={colors.accent} iconOnly={compactActions} /> : null}{notificationButton}{voiceButton}</View>;
+  const sharingButton = onSharing ? <Pressable accessibilityRole="button" accessibilityLabel="共有設定" onPress={onSharing} style={styles.sharingButton}><Svg width={ICON_METRICS.size} height={ICON_METRICS.size} viewBox="0 0 24 24" accessible={false}><Circle cx="9" cy="7" r="3" stroke={colors.accent} strokeWidth={ICON_METRICS.strokeWidth} fill="none" /><Path d="M3 21v-3a6 6 0 0112 0v3M17 4a3 3 0 010 6M18 13a5 5 0 013 5v3" stroke={colors.accent} strokeWidth={ICON_METRICS.strokeWidth} fill="none" strokeLinecap="round" /></Svg></Pressable> : null;
+  const actions = <View style={styles.headerActions}>{onPhoto ? <PhotoEntryButton label="予定のトップ画を設定" onPress={onPhoto} designMode={designMode} chicPalette={chicPalette} iconOnly /> : null}{sharingButton}{onPremium ? <PremiumEntryButton onPress={onPremium} accent={colors.accent} iconOnly={compactActions} /> : null}{notificationButton}{voiceButton}</View>;
 
   if (compact) return (
     <View style={styles.photoHeader}>
@@ -83,6 +85,7 @@ const styles = StyleSheet.create({
   photoDate: { color: '#756875', fontSize: 11, lineHeight: 16, fontWeight: '500' },
   voiceButton: { width: 44, height: 44, borderRadius: 22, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center', zIndex: 2 },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0 },
+  sharingButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   premiumEntry: { minWidth: 44, height: 44, paddingHorizontal: 10, borderRadius: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, zIndex: 2 },
   premiumEntryLabel: { fontSize: 11, fontWeight: '600' },
   notificationBell: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', position: 'relative' },

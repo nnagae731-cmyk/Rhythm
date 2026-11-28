@@ -1,5 +1,25 @@
 # 家族共有（CloudKit基盤）
 
+最新状況（2026-11-29）：879件PASSの現実装についてcommit/pushが承認された。Nativeビルド68ceff0cは成功、QA1〜35はオーナー申告で合格（29/30の前提条件は追加確認）。QA36〜42と残存リリースQAは未検証であり、共有全体の完成扱いにはしない。招待手順の改善・グループ数の仕様・複数グループでのowner/participant兼用UIは残課題。詳細は`docs/RHYTHM_HANDOFF.md`冒頭を優先する。
+
+自動検証の最新結果：66 suites / 879 tests PASS（841＋38）、typecheck・iOS JS export・diff check PASS。Nativeコンパイル・実CloudKit・実広告・2台最終QAは未検証で、共有全体の完成を意味しない。
+
+**2026-11-29 実装更新（以下より優先）**：簡素化承認後の個人メモ/独立コピー、旧個人リンク生成・再送停止、owner代理プロフィールを実装。Nativeは実CKShareのowner/参加者権限とprivate限定で認可し、creatorIdに依存しない。未知エラーは安全側、失効済みShareを表示のため再作成しない。直接ACL否定試験のDEBUG操作は新規の使い捨てQA_SECURITY_グループ専用。詳細・自動検証結果・未確認のNativeコンパイル/実機QAは`docs/sharing-final-implementation.md`。追加Build/commit/pushは未実行、共有全体は最終承認待ち。
+
+**2026-11-29最新仕様**：4段階公開は廃止し、個人予定/個人TODOを他メンバーへ公開しない。共有は専用SharedEvent/SharedTodoへ明示登録、現行CKShareメンバー単位の権限のみ。外部認可基盤/独立Shareなし。メモ取り込み・旧個人リンク生成停止・owner代理プロフィールの提案・必要なNative最小修正/QAは`docs/sharing-simplified-completion-plan.md`を参照。以下の4段階公開/外部権限基盤の設計待ちは過去の記録。現時点ではコードを変更していない。
+
+残作業監査（830件基準）：`docs/sharing-remaining-audit.md`を優先。グループ退出/停止に連動する一括失効が必須となり、所有者別の独立CKShareで後から個別撤回する案は不採用。4段階公開と閲覧専用本人のプロフィール更新は未実装で、権限基盤の再設計・承認が必要。既存readWrite階層でUI制限だけを増やしたり、setProfileのNativeガードを外して完成扱いしない。共有全体は未完了。
+
+共有CRUD/取り込みのJS実装を追加（未commit）：`SharedItemEditor`で既存予定フォームを再利用し、NativeのsaveEvent/saveTodo/removeRecordへ接続。登録先は個人が初期値、共有は明示選択/空draft、個人の編集中原本を自動で共有へ移さない。個人取り込みは共有詳細からの一方向コピーで既存個人保存キューへ。Freeは専用広告2回でローカル当日24時まで、Premium免除（端末カレンダーの1回1件は維持）。実機確認は保留。詳細と未検証/Native制約は`docs/shared-crud-import-ui-progress.md`を参照。個人4段階公開/readOnlyプロフィールは未実装のまま。
+
+共有設定の画面入口（最新）：設定の入口に加え、参加済みユーザーの予定タブでのみ共通ヘッダーのPremium直前に人物アイコンを表示する（アクセシビリティ名「共有設定」、44pt、文字ラベルなし）。カレンダーカード内/外の独立共有行や余白は作らない。`SharingHeader`から同じProvider/Sheetへ接続。以下の予定表の共有入口に関する記述はこのヘッダー配置で読み替える。
+
+最新配置の確定：ToDoの「今」には共有カード/入口を表示しない。`TimelineScreen`のスケジュールで、参加済みユーザーだけ「自分の予定／みんなの今日」を切り替える。個人側は従来タイムライン、共有側は今日の共有予定/未完了共有TODOの全件一覧。予定表と共通共有Sheetの承認済みデザインは維持する。個人4段階公開とreadOnlyプロフィール変更は別権限/Native課題であり、この表示移設では実装しない。
+
+最新UI構成（2026-11-28、未commit）：`FamilySharingProvider`がhydration後に共有状態を読み、設定と月間カレンダーに共通の「共有設定」Sheetを提供する。設定入口はLive Activityの下・通知の上。参加済み/verified時のみカレンダーの共有入口・横スクロールメンバーフィルター・「みんなの今日」を表示し、招待中を参加人数/フィルターに含めない。Apple管理はRN ModalのonDismiss後に提示。旧Inline説明は過去記録。詳細は`docs/family-settings-ui-progress.md`の最新節を参照。Native/個人保存/KVS/公開処理の変更なし。readOnlyプロフィール変更のNative制約は継続。
+
+2026-11-28 UI先行作業（未commit）：設定内の`FamilySettingsCard.tsx`を追加。未展開時はNativeを呼ばず、展開後に実snapshot/membersを取得する。招待・権限変更・参加者削除は既存Apple標準UIへ渡す。個人予定の公開は未実装。実機結果・readOnlyプロフィール/1グループ制限のNative課題は`docs/family-settings-ui-progress.md`を参照。以下の「通常画面に共有ボタンを足さない」は基盤段階の記録であり、現在は承認済みの設定入口だけを追加している。
+
 最終QAと4段階公開の安全境界：`docs/family-sharing-final-qa.md`（repoルート）。閲覧専用/編集可能はCKShareの実権限としてApple標準UIで管理する。個人予定の4段階公開を既存FamilyGroupの子＋UI制限だけで実装してはいけない。
 
 開発フラグ時のみ `rhythmFamily.debug` に `setAutomaticSync` / `sendPending` / `diagnostics` / `probeReadOnlyWrite` を追加。Native側もDEBUG限定。明示呼び出しだけで実行し、通常画面/起動時には何も作らない。権限probeのCloudKit拒否は新しいNativeビルドで実機確認し、通信失敗を権限検証PASSにしない。

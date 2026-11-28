@@ -26,8 +26,10 @@ export type PremiumFeature =
 
 export const FREE_SCHEDULE_DAYS = 7;
 
-export function hasPremiumAccess(tier: PlanTier, _feature: PremiumFeature): boolean {
-  return tier === 'premium';
+export function hasPremiumAccess(tier: PlanTier, feature: PremiumFeature): boolean {
+  // Retain the feature ID for compatibility. Month browsing is now free;
+  // history, analysis and all other Premium gates remain unchanged.
+  return feature === 'long_range_calendar' || tier === 'premium';
 }
 
 export function getEffectiveNudgeMode<T extends 'once' | 'repeat' | 'strong'>(tier: PlanTier, mode: T): T | 'once' {

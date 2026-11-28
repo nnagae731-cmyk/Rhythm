@@ -36,6 +36,9 @@ type Props = {
   openMapSearch: (query: string) => Promise<void> | void;
   travelApps?: TravelAppSettings;
   onOpenTravelAppSettings?: () => void;
+  /** Shared editing reuses the form without personal travel/notification modes. */
+  sharedOnly?: boolean;
+  submitDisabled?: boolean;
 };
 
 const DEFAULT_PREPARATION_MINUTES = 30;
@@ -71,6 +74,8 @@ export function DeparturePlanForm({
   openMapSearch,
   travelApps,
   onOpenTravelAppSettings,
+  sharedOnly = false,
+  submitDisabled = false,
 }: Props) {
   const theme = getThemeTokens(designMode, chicPalette?.id ?? 'cool');
   const isDark = designMode === 'dark';
@@ -206,7 +211,7 @@ export function DeparturePlanForm({
   };
 
   const handleSubmit = async () => {
-    if (submittingRef.current) return;
+    if (submittingRef.current || submitDisabled) return;
     setSubmitError(null);
     if (!plan.title.trim()) {
       Alert.alert('予定名を入力してください');
@@ -216,7 +221,7 @@ export function DeparturePlanForm({
       Alert.alert('日付と時刻を確認してください');
       return;
     }
-    if (!isAllDay && plan.endAt && (!isClock(plan.endAt) || plan.endAt <= selectedTime)) {
+    if (!isAllDay && plan.endAt && (!isClock(plan.endAt) || ((!sharedOnly || !plan.endDate || plan.endDate === plan.date) && (sharedOnly ? plan.endAt < selectedTime : plan.endAt <= selectedTime)))) {
       Alert.alert('終了時間を確認してください', '終了時間は開始時間より後にしてください。');
       return;
     }
@@ -240,7 +245,7 @@ export function DeparturePlanForm({
       <View style={styles.editorTitleRow}><View style={{ flex: 1 }}><Text style={[styles.editorTitle, fieldText]}>{plan.id ? '予定を編集' : '予定を追加'}</Text><Text style={[styles.editorCopy, secondaryText]}>予定の形に合わせて、必要な項目だけ登録できます</Text></View></View>
     </View>
 
-    <View style={[styles.segmented, styles.segmentedThree, { borderColor: theme.colors.border, backgroundColor: usesDarkInputSurface ? theme.colors.secondarySurface : '#F6F7FB' }, isDesign && styles.segmentedDesign]}>
+    {!sharedOnly && <View style={[styles.segmented, styles.segmentedThree, { borderColor: theme.colors.border, backgroundColor: usesDarkInputSurface ? theme.colors.secondarySurface : '#F6F7FB' }, isDesign && styles.segmentedDesign]}>
       <Pressable
         onPress={() => selectMode('calendar_only')}
         style={[styles.segmentButton, mode === 'calendar_only' && { backgroundColor: theme.colors.primaryAccent }, mode === 'calendar_only' && styles.segmentActive]}
@@ -259,7 +264,7 @@ export function DeparturePlanForm({
       >
         <Text style={[styles.segmentText, { color: isReverse ? onAccent : theme.colors.primaryText }]}>到着から逆算{planTier === 'free' ? '\nPremium' : ''}</Text>
       </Pressable>
-    </View>
+    </View>}
 
     <View style={[styles.sectionCard, panel]}>
       <Text style={[styles.cardTitle, fieldText]}>基本情報</Text>
@@ -295,7 +300,7 @@ export function DeparturePlanForm({
         value={dateForReminder(plan.date, pickerTime)}
         mode="date"
         locale="ja-JP"
-        minimumDate={new Date()}
+        minimumDate={sharedOnly ? undefined : new Date()}
         display={Platform.OS === 'ios' ? 'inline' : 'default'}
         themeVariant={usesDarkInputSurface ? 'dark' : 'light'}
         textColor={theme.colors.primaryText}
@@ -321,7 +326,7 @@ export function DeparturePlanForm({
           }
         }}
       />}
-      <View style={styles.endTimeRow}>
+      {(!sharedOnly || !isAllDay) && <><View style={styles.endTimeRow}>
         <View style={{ flex: 1 }}><Text style={[styles.fieldLabel, secondaryText]}>終了時間（任意）</Text><Text style={[styles.destinationNote, secondaryText]}>設定するとスケジュールの表示時間が伸びます</Text></View>
         <Pressable style={[styles.dateTimeButton, input, styles.endTimeButton]} onPress={() => { setShowDatePicker(false); setShowTimePicker(false); setShowEndTimePicker((current) => !current); }}>
           <Text style={[styles.dateTimeValue, fieldText]}>{plan.endAt ?? '設定なし'}</Text>
@@ -343,7 +348,7 @@ export function DeparturePlanForm({
             if (Platform.OS === 'ios') setShowEndTimePicker(false);
           }
         }}
-      />}
+      />}</>}
     </View>
 
     <View style={[styles.sectionCard, panel]}>
@@ -365,10 +370,18 @@ export function DeparturePlanForm({
         <Text style={[styles.mapButtonText, { color: theme.colors.primaryAccent }]}>地図で確認</Text>
         <Text style={[styles.mapChevron, { color: theme.colors.primaryAccent }]}>〉</Text>
       </Pressable>
-      {plan.destination?.trim() ? <TravelAppLaunchActions settings={travelApps} category="transit" destination={resolvedDestination} planTier={planTier} designMode={designMode} chicPalette={chicPalette} onPremium={closeThenPremium} onOpenSettings={onOpenTravelAppSettings} /> : null}
+      {!sharedOnly && plan.destination?.trim() ? <TravelAppLaunchActions settings={travelApps} category="transit" destination={resolvedDestination} planTier={planTier} designMode={designMode} chicPalette={chicPalette} onPremium={closeThenPremium} onOpenSettings={onOpenTravelAppSettings} /> : null}
       <Text style={[styles.destinationNote, secondaryText]}>地図アプリで目的地を確認できます</Text>
       </View> : null}
     </View>
+
+    {!sharedOnly && <View style={[styles.sectionCard, panel]}>
+      <Text style={[styles.cardTitle, fieldText]}>メモ（任意）</Text>
+      <TextInput accessibilityLabel="個人予定のメモ" multiline maxLength={10000} editable={!submitting}
+        value={plan.note ?? ''} onChangeText={(note) => updatePlan({ note })}
+        placeholder="自分用のメモ" placeholderTextColor={theme.colors.secondaryText}
+        style={[styles.titleInput, input, { minHeight: 88, textAlignVertical: 'top' }]} />
+    </View>}
 
     {canUseReverse && <View style={[styles.sectionCard, panel]}>
       <Text style={[styles.cardTitle, fieldText]}>Rhythmが逆算</Text>
@@ -415,7 +428,7 @@ export function DeparturePlanForm({
     <View style={[styles.submitArea, { borderColor: theme.colors.border }]}>
       {submitError ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.colors.danger, fontSize: 14, lineHeight: 22, marginBottom: 10 }}>{submitError}</Text> : null}
       {canUseReverse && <Text style={[styles.finalTimeline, secondaryText]}>{formatLiveTime(moments.prepare)} 準備開始 ・ {formatLiveTime(moments.leave)} 出発</Text>}
-      <Pressable accessibilityRole="button" accessibilityState={{ busy: submitting, disabled: submitting }} disabled={submitting} style={[styles.submitButton, { backgroundColor: theme.colors.primaryAccent, opacity: submitting ? 0.65 : 1 }]} onPress={() => void handleSubmit()}>
+      <Pressable accessibilityRole="button" accessibilityState={{ busy: submitting, disabled: submitting || submitDisabled }} disabled={submitting || submitDisabled} style={[styles.submitButton, { backgroundColor: theme.colors.primaryAccent, opacity: submitting || submitDisabled ? 0.65 : 1 }]} onPress={() => void handleSubmit()}>
         <Text style={[styles.submitButtonText, { color: onAccent }]}>{submitting ? '保存中…' : plan.id ? '変更を保存' : canUseReverse ? 'この予定を登録' : isDirectDeparture ? '出発時刻を登録' : '予定表に追加'}</Text>
       </Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel="予定の追加を閉じる" style={[styles.bottomCloseButton, { borderColor: theme.colors.border, backgroundColor: usesDarkInputSurface ? theme.colors.secondarySurface : theme.colors.surface }]} onPress={onClose}>

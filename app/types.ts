@@ -156,6 +156,8 @@ export type RoutineArchive = {
 export type DeparturePlan = {
   id?: string;
   title: string;
+  /** Optional private memo. Legacy plans omit it; never auto-published. */
+  note?: string;
   destination?: string;
   /** 端末カレンダーから取り込んだ予定を重複登録しないための端末内ID。 */
   externalCalendarEventId?: string;

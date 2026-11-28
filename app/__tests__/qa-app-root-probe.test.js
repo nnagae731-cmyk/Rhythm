@@ -441,7 +441,7 @@ test('本番Appから予定を追加し保存後に再読込する',async()=>{
  Notifications.getAllScheduledNotificationsAsync.mockResolvedValue([]);
  view.unmount();view=render(<App/>);await waitFor(()=>expect(view.getAllByText('予定復元確認').length).toBeGreaterThan(0),{timeout:7000});dismissTomorrowPrompt(view);fireEvent.press(view.getByText('予定'));fireEvent.press(view.getByText('予定表'));
  await waitFor(()=>expect(view.getAllByText('変更済み予定QA').length).toBeGreaterThan(0),{timeout:7000});
- const alert=jest.spyOn(Alert,'alert').mockImplementation(()=>{});fireEvent.press(view.getByText('削除'),{stopPropagation:()=>{}});dismissTaskAction(view);
+ const alert=jest.spyOn(Alert,'alert').mockImplementation(()=>{});fireEvent.press(view.getByLabelText('変更済み予定QAの予定を削除'),{stopPropagation:()=>{}});dismissTaskAction(view);
  const call=alert.mock.calls.find(args=>args[0]==='この予定を削除しますか？');expect(call).toBeTruthy();act(()=>call[2].find(button=>button.text==='削除する').onPress());
  await waitFor(async()=>expect((await loadRhythmState()).departurePlans.some(p=>p.title==='変更済み予定QA')).toBe(false),{timeout:7000});
  view.unmount();view=render(<App/>);await waitFor(()=>expect(view.getAllByText('予定復元確認').length).toBeGreaterThan(0),{timeout:7000});dismissTomorrowPrompt(view);fireEvent.press(view.getByText('予定'));fireEvent.press(view.getByText('予定表'));expect(view.queryByText('変更済み予定QA')).toBeNull();

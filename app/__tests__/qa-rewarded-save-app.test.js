@@ -13,6 +13,9 @@ const {saveRewardedAccessState,loadRewardedAccessState,DEFAULT_REWARDED_ACCESS_S
 const {EARNED_REWARD_STORAGE_KEY}=require('../features/ads/earnedRewardStorage');
 const {ONBOARDING_STORAGE_KEY}=require('../features/onboarding/onboardingStorage');
 const {DesignCustomizeModal}=require('../components/DesignCustomizeModal');
+const {RewardedAccessModal}=require('../components/RewardedAccessModal');
+const {FamilySharingProvider}=require('../features/sharing/FamilySettingsCard');
+const {familySharing}=require('../features/sharing/familySharing');
 const App=require('../App').default;
 const oldPlan=process.env.EXPO_PUBLIC_RHYTHM_PLAN;
 const originalWrite=storage.setItem.getMockImplementation();
@@ -26,6 +29,78 @@ beforeEach(async()=>{
 });
 afterEach(()=>{cleanup();storage.setItem.mockImplementation(originalWrite);jest.restoreAllMocks();if(oldPlan===undefined)delete process.env.EXPO_PUBLIC_RHYTHM_PLAN;else process.env.EXPO_PUBLIC_RHYTHM_PLAN=oldPlan;});
 async function boot(){const view=render(<App/>);await waitFor(()=>expect(view.getAllByText('報酬保存の読込目印').length).toBeGreaterThan(0),{timeout:10000});const skip=view.queryByText('今日はしない');if(skip)fireEvent.press(skip);return view;}
+test('共有取り込みは広告1回で未解放、2回の報酬保存後だけ通常保存キューへ個人予定を追加する',async()=>{
+ const root={scope:'shared',ownerName:'qa-owner',zoneName:'qa-zone',recordName:'group',type:'FamilyGroup',fields:{isDeleted:0}};
+ const source={...root,recordName:'shared-event',type:'SharedEvent',fields:{isDeleted:0,title:'広告2回の共有取り込み',allDay:1,startDate:'2026-11-28',endDateExclusive:'2026-11-29',location:'集合場所',note:'送信しないメモ'}};
+ jest.spyOn(familySharing,'snapshot').mockResolvedValue({ok:true,value:{userId:'qa-reader',records:[root,source],access:[{group:root,role:'participant',permission:'readOnly',status:'accepted',verified:true,checkedAt:1}],syncStates:[],pendingCount:0}});
+ const view=await boot();await act(async()=>{await view.UNSAFE_getByType(FamilySharingProvider).props.onImportEvent({record:source,group:root,userId:'qa-reader'});});
+ expect(view.UNSAFE_getByType(RewardedAccessModal).props.required).toBe(2);let first;
+ await act(async()=>{first=await view.UNSAFE_getByType(RewardedAccessModal).props.onReward();});expect(first.completed).toBe(false);expect((await loadRewardedAccessState()).sharedCalendarImport.watched).toBe(1);expect((await loadRhythmState()).departurePlans??[]).toHaveLength(0);
+ let second;await act(async()=>{second=await view.UNSAFE_getByType(RewardedAccessModal).props.onReward();});expect(second.completed).toBe(true);
+ await waitFor(async()=>expect((await loadRhythmState()).departurePlans?.some(p=>p.title===source.fields.title)).toBe(true),{timeout:10000});expect(ads.RewardedAd.createForAdRequest).toHaveBeenCalledTimes(2);expect((await loadRewardedAccessState()).sharedCalendarImport.watched).toBe(2);
+ const saved=(await loadRhythmState()).departurePlans.find(p=>p.title===source.fields.title);expect(saved).toMatchObject({planMode:'calendar_only',countdownEnabled:false,date:'2026-11-28',allDay:true});expect(saved.note).toBe(source.fields.note);
+ view.unmount();const restored=await boot();expect((await loadRhythmState()).departurePlans.find(p=>p.id===saved.id).note).toBe(source.fields.note);restored.unmount();
+},90000);
+function sharedImportFixture(){
+ const root={scope:'shared',ownerName:'qa-owner',zoneName:'qa-zone',recordName:'group',type:'FamilyGroup',fields:{isDeleted:0}};
+ const source={...root,recordName:'shared-event-restart',type:'SharedEvent',fields:{isDeleted:0,title:'中断復旧の共有予定',allDay:1,startDate:'2026-11-28',endDateExclusive:'2026-11-29'}};
+ jest.spyOn(familySharing,'snapshot').mockResolvedValue({ok:true,value:{userId:'qa-reader',records:[root,source],access:[{group:root,role:'participant',permission:'readOnly',status:'accepted',verified:true,checkedAt:1}],syncStates:[],pendingCount:0}});
+ return {record:source,group:root,userId:'qa-reader'};
+}
+async function openSharedImport(view,request){await act(async()=>{await view.UNSAFE_getByType(FamilySharingProvider).props.onImportEvent(request);});}
+
+test('個人メモの新規保存/再編集/再起動で旧共有送信を行わず通常保存へ戻る',async()=>{
+ const {TimelineScreen}=require('../screens/TimelineScreen'),{DeparturePlanForm}=require('../components/DeparturePlanForm');
+ const nativeSave=jest.spyOn(familySharing,'saveEvent'),nativeTodo=jest.spyOn(familySharing,'saveTodo');
+ let view=await boot();fireEvent.press(view.getByText('予定'));act(()=>view.UNSAFE_getByType(TimelineScreen).props.onOpenNewPlan());
+ const original=view.UNSAFE_getByType(DeparturePlanForm).props.plan;
+ act(()=>view.UNSAFE_getByType(DeparturePlanForm).props.onChange({...original,title:'非公開のメモ付き予定',date:'2026-11-29',allDay:true,planMode:'calendar_only',countdownEnabled:false,note:'個人だけ\n保存するメモ'}));
+ let saving;await act(async()=>{saving=view.UNSAFE_getByType(TimelineScreen).props.onSchedule();});
+ await waitFor(async()=>expect((await loadRhythmState()).departurePlans.some(p=>p.title==='非公開のメモ付き予定')).toBe(true),{timeout:10000});
+ await act(async()=>{expect(await saving).toBe(true);});
+ let saved=(await loadRhythmState()).departurePlans.find(p=>p.title==='非公開のメモ付き予定');expect(saved.note).toBe('個人だけ\n保存するメモ');
+ act(()=>view.UNSAFE_getByType(TimelineScreen).props.onEdit(saved));
+ fireEvent.changeText(view.getByLabelText('個人予定のメモ'),'個人編集したメモ');
+ await act(async()=>{saving=view.UNSAFE_getByType(TimelineScreen).props.onSchedule();});
+ await waitFor(async()=>expect((await loadRhythmState()).departurePlans.find(p=>p.id===saved.id).note).toBe('個人編集したメモ'),{timeout:10000});
+ await act(async()=>{expect(await saving).toBe(true);});
+ view.unmount();view=await boot();saved=(await loadRhythmState()).departurePlans.find(p=>p.id===saved.id);expect(saved.note).toBe('個人編集したメモ');expect(nativeSave).not.toHaveBeenCalled();expect(nativeTodo).not.toHaveBeenCalled();
+},90000);
+
+test.each(['load-error','closed-without-reward'])('共有取り込みの2回目が%sなら進捗1回を維持し個人予定を追加しない',async kind=>{
+ const request=sharedImportFixture(),view=await boot();await openSharedImport(view,request);
+ await act(async()=>{await view.UNSAFE_getByType(RewardedAccessModal).props.onReward();});
+ ads.RewardedAd.createForAdRequest.mockImplementation(()=>{const listeners={};return{
+  addAdEventListener:(event,cb)=>{listeners[event]=cb;return()=>{};},
+  load:()=>Promise.resolve().then(()=>kind==='load-error'?listeners.error(Error('QA no fill')):listeners.loaded()),
+  show:async()=>{listeners.closed();},
+ };});
+ let result;await act(async()=>{result=await view.UNSAFE_getByType(RewardedAccessModal).props.onReward();});
+ expect(result.completed).not.toBe(true);expect((await loadRewardedAccessState()).sharedCalendarImport.watched).toBe(1);
+ expect((await loadRhythmState()).departurePlans??[]).toHaveLength(0);expect(await storage.getItem(EARNED_REWARD_STORAGE_KEY)).toBeNull();
+ expect(ads.RewardedAd.createForAdRequest).toHaveBeenCalledTimes(2);
+},90000);
+
+test('共有取り込みは広告1回後にAppを再起動しても未解放で、残り1回の保存後だけ取り込む',async()=>{
+ const request=sharedImportFixture();let view=await boot();await openSharedImport(view,request);
+ await act(async()=>{await view.UNSAFE_getByType(RewardedAccessModal).props.onReward();});
+ expect((await loadRewardedAccessState()).sharedCalendarImport.watched).toBe(1);view.unmount();
+ view=await boot();await openSharedImport(view,request);expect((await loadRhythmState()).departurePlans??[]).toHaveLength(0);
+ expect(ads.RewardedAd.createForAdRequest).toHaveBeenCalledTimes(1);
+ let result;await act(async()=>{result=await view.UNSAFE_getByType(RewardedAccessModal).props.onReward();});expect(result.completed).toBe(true);
+ await waitFor(async()=>expect((await loadRhythmState()).departurePlans).toHaveLength(1),{timeout:10000});
+ expect((await loadRewardedAccessState()).sharedCalendarImport.watched).toBe(2);expect(ads.RewardedAd.createForAdRequest).toHaveBeenCalledTimes(2);
+},90000);
+
+test('既存予定フォームの登録先は個人が初期値で、dismiss前に共有Sheetを重ねず下書きを送らない',async()=>{
+ const {Modal}=require('react-native'),{TimelineScreen}=require('../screens/TimelineScreen'),{DeparturePlanForm}=require('../components/DeparturePlanForm');
+ const root={scope:'private',ownerName:'owner',zoneName:'zone',recordName:'group',type:'FamilyGroup',fields:{name:'登録先QA',isDeleted:0}};
+ jest.spyOn(familySharing,'availability').mockResolvedValue({ok:true,value:{available:true}});jest.spyOn(familySharing,'snapshot').mockResolvedValue({ok:true,value:{userId:'me',records:[root],access:[{group:root,role:'owner',permission:'readWrite',status:'accepted',verified:true,checkedAt:1}],pendingCount:0,syncStates:[]}});jest.spyOn(familySharing,'members').mockResolvedValue({ok:true,value:[]});const save=jest.spyOn(familySharing,'saveEvent');
+ const view=await boot();fireEvent.press(view.getByText('予定'));await waitFor(()=>expect(view.getByLabelText('共有設定')).toBeTruthy());act(()=>view.UNSAFE_getByType(TimelineScreen).props.onOpenNewPlan());
+ expect(view.getByLabelText('登録先：自分の予定').props.accessibilityState.checked).toBe(true);const draft=view.UNSAFE_getByType(DeparturePlanForm).props.plan;act(()=>view.UNSAFE_getByType(DeparturePlanForm).props.onChange({...draft,title:'非公開の下書き'}));
+ fireEvent.press(view.getByLabelText('登録先：共有予定'));expect(view.queryByTestId('shared-item-editor')).toBeNull();const modal=view.UNSAFE_getAllByType(Modal).find(node=>node.props.testID==='personal-plan-editor');expect(modal.props.visible).toBe(false);act(()=>modal.props.onDismiss());
+ await waitFor(()=>expect(view.getByTestId('shared-item-editor')).toBeTruthy());expect(view.UNSAFE_getByType(DeparturePlanForm).props.plan.title).toBe('');expect(save).not.toHaveBeenCalled();
+},90000);
 async function request(view){
  fireEvent.press(view.getByText('設定'));fireEvent.press(view.getByLabelText('デザイン設定を開く'));
  await waitFor(()=>expect(view.getByLabelText('デザインカスタマイズを開く')).toBeTruthy(),{timeout:10000});fireEvent.press(view.getByLabelText('デザインカスタマイズを開く'));

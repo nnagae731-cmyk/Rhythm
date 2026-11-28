@@ -18,6 +18,7 @@ import { WidgetSettingsCard } from '../components/WidgetSettingsCard';
 import { WIDGET_TYPE_OPTIONS } from '../features/widget/widgetSettings';
 import type { WidgetEntitlementOverride } from '../features/widget/widgetSettings';
 import { LiveActivitySettingsSheet } from '../components/LiveActivitySettingsSheet';
+import { FamilySettingsCard } from '../features/sharing/FamilySettingsCard';
 import type { RhythmLiveActivityRuntimeStatus } from '../features/widget/rhythmLiveActivity';
 import { PRIVACY_POLICY_URL, SUPPORT_EMAIL, SUPPORT_URL, TERMS_OF_USE_URL } from '../features/legal/legalLinks';
 
@@ -989,6 +990,7 @@ export function SettingsScreen({
           taskTitle={tasks.find((task) => task.done !== true && task.isRoutine !== true)?.title}
           nextTitle={timeline.arrival ? `次の予定 ${timeline.arrival}` : undefined}
         /> : null}
+        <FamilySettingsCard designMode={designMode} chicPalette={chicPalette} />
         <SettingsDisclosure icon="bell" designMode={designMode} chicPalette={chicPalette} title="通知・フィードバック" subtitle="通知管理・触覚フィードバック" expanded={expandedSetting === 'notifications'} onPress={() => setExpandedSetting((current) => current === 'notifications' ? null : 'notifications')}>
         <NotificationManagerCard designMode={designMode} chicPalette={chicPalette} />
         {onPremiumTrialReminderEnabled ? <View style={[styles.settingsCard, isDark && styles.darkSurface, isDesign && chicPalette && { backgroundColor: guideColors.surface, borderColor: guideColors.border }]}><View style={styles.switchRow}><View style={{ flex: 1 }}><Text style={[styles.switchTitle, isDark && styles.darkBodyText, isDesign && chicPalette && { color: guideColors.textPrimary }]}>無料期間終了前のお知らせ</Text><Text style={[styles.switchCopy, isDark && styles.darkMutedText, isDesign && chicPalette && { color: guideColors.textSecondary }]}>StoreKitで終了日時を確認できた場合、前日に通知します</Text></View><Switch value={premiumTrialReminderEnabled !== false} onValueChange={onPremiumTrialReminderEnabled} trackColor={{ false: isDark ? '#40506A' : baseTheme.border, true: isDesign && chicPalette ? chicPalette.accent : baseTheme.primaryAccent }} thumbColor={premiumTrialReminderEnabled !== false ? (isDesign && chicPalette ? chicPalette.onAccent : '#FFFFFF') : (isDark ? '#8F9BB0' : '#FFFFFF')} /></View></View> : null}

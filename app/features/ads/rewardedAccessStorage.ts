@@ -9,6 +9,8 @@ export const REWARD_STORAGE_PROBE_KEY = 'rhythm-reward-storage-probe-v1';
 export type PhotoSlotAccess = { sampleUnlocked: boolean; personalProgress: number; personalUnlockedUntil: string | null };
 export type RewardedAccessState = {
   version: 1;
+  /** Local-day entitlement for CloudKit shared-event imports, not device Calendar credits. */
+  sharedCalendarImport?: { date: string; watched: number };
   photoAccess?: { sampleUnlocked: boolean; personalProgress: number; personalUnlockedUntil: string | null };
   photoAccessByTarget?: Partial<Record<PhotoThemePhotoTarget, PhotoSlotAccess>>;
   /** Idempotency marker for a durably recorded earned-ad receipt. */
@@ -165,6 +167,7 @@ export function normalizeRewardedAccessState(
 
   return {
     version: 1,
+    ...(raw.sharedCalendarImport && typeof raw.sharedCalendarImport.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.sharedCalendarImport.date) ? { sharedCalendarImport: { date: raw.sharedCalendarImport.date, watched: Math.min(2, normalizeNonNegativeInteger(raw.sharedCalendarImport.watched)) } } : {}),
     ...(raw.photoAccessByTarget ? { photoAccessByTarget: normalizePhotoSlots(raw.photoAccessByTarget) } : {}),
     ...(raw.photoAccess && typeof raw.photoAccess === 'object' ? { photoAccess: { sampleUnlocked: raw.photoAccess.sampleUnlocked === true, personalProgress: Math.min(1, normalizeNonNegativeInteger(raw.photoAccess.personalProgress)), personalUnlockedUntil: normalizeNullableString(raw.photoAccess.personalUnlockedUntil) } } : {}),
     ...(typeof raw.lastAppliedRewardId === 'string' ? { lastAppliedRewardId: raw.lastAppliedRewardId } : {}),

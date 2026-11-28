@@ -207,11 +207,11 @@ export function SharedEventScreen({
                 <Text style={[styles.subtitle, { color: theme.colors.secondaryText }]}>{event ? `${formatJapaneseDateKey(event.date)} · ${event.arrival}到着` : 'リンクを確認しています'}</Text>
               </View>
               <View style={styles.headerActions}>
-                {event && <Pressable style={[styles.shareButton, { borderColor: theme.colors.primaryAccent }]} onPress={() => onShareCurrentEvent(event.shareToken)}><Text style={[styles.shareButtonText, { color: theme.colors.primaryAccent }]}>共有</Text></Pressable>}
                 <Pressable style={[styles.closeButton, { borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]} onPress={onClose}><Text style={[styles.closeText, { color: theme.colors.primaryText }]}>閉じる</Text></Pressable>
               </View>
             </View>
 
+            <Text style={{ color: theme.colors.secondaryText }}>旧リンクの保存情報です。再共有はできません。CloudKitの共有グループには送信されません。</Text>
             <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
               {!event ? (
                 <View style={[styles.card, { borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]}>

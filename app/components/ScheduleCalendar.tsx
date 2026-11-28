@@ -6,13 +6,19 @@ import { getDeparturePlanMode, getPlanScheduledTime, isArrivalReversePlan } from
 import { dateForReminder, dateKey, formatLiveTime, getTargetDate, parseClock } from '../features/schedule/dateTimeUtils';
 import { getDepartureMoments, isPlanOnDate, isRegularVisibleTask, normalizePlanDate, planDateKey } from '../features/schedule/scheduleConflict';
 import { categories } from '../features/tasks/taskUtils';
-import { PlanTier, hasPremiumAccess } from '../premiumAccess';
+import { PlanTier } from '../premiumAccess';
 import { PremiumGuideFeatureId } from '../premiumGuide';
 import { styles } from '../styles/appStyles';
 import { ChicPattern, ChicThemePalette, DesignMode, getThemeTokens } from '../theme';
 import { CalendarMarks, Category, DeparturePlan, DeparturePreparationStatus, Task } from '../types';
-import { CalendarMarkPicker, DesignCalendarPlanActions, withCalendarBandAlpha } from './CalendarMarkPicker';
+import { CalendarMarkPicker, DesignCalendarPlanActions } from './CalendarMarkPicker';
 import { Pressable, Text, View } from 'react-native';
+import { useSharedUI } from '../features/sharing/FamilySettingsCard';
+import { SharingMemberFilters, SharingAgendaItem } from '../features/sharing/SharingViews';
+import { acceptedSharingMembers, sharingItems, sharingItemOnDate, sharingAuthor, matchesSharingMember, type SharingMemberFilter } from '../features/sharing/sharingCalendarModel';
+import { recordKey } from '../features/sharing/records';
+import { CompactMonthGrid } from './CompactMonthGrid';
+import { externalEventOnDate, uniqueCalendarEvents } from '../features/schedule/monthCalendar';
 import type * as Calendar from 'expo-calendar';
 
 export function DailyScheduleTimeline({ date, tasks, plans, externalEvents, now, designMode, chicPalette, planTier, onEditTask, onEditPlan, visibleStartHour, visibleEndHour, showHeading = true }: { date: string; tasks: Task[]; plans: DeparturePlan[]; externalEvents: Calendar.Event[]; now: Date; designMode: DesignMode; chicPalette?: ChicThemePalette; planTier: PlanTier; onEditTask: (task: Task) => void; onEditPlan: (plan: DeparturePlan) => void; visibleStartHour?: number; visibleEndHour?: number; showHeading?: boolean }) {
@@ -106,7 +112,7 @@ export function CalendarPlanActions({ plan, isDark, onEdit, onDelete, onOpenMap 
   return <View style={[styles.scheduleAgendaActions, { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 6 }]}>
     {plan.destination?.trim() && <Pressable hitSlop={6} style={buttonStyle} onPress={(event) => { event.stopPropagation(); onOpenMap(plan); }}><Text style={{ color: theme.primaryAccent, fontSize: 10, fontWeight: '900' }}>地図</Text></Pressable>}
     <Pressable hitSlop={6} style={buttonStyle} onPress={(event) => { event.stopPropagation(); onEdit(plan); }}><Text style={{ color: theme.primaryText, fontSize: 10, fontWeight: '900' }}>編集</Text></Pressable>
-    {plan.id && <Pressable hitSlop={6} style={[buttonStyle, { borderColor: isDark ? '#754657' : '#E3B9BF', backgroundColor: isDark ? '#35222D' : '#FFF7F7' }]} onPress={(event) => { event.stopPropagation(); onDelete(plan.id!); }}><Text style={{ color: isDark ? '#FF8F9C' : '#B85060', fontSize: 10, fontWeight: '900' }}>削除</Text></Pressable>}
+    {plan.id && <Pressable accessibilityRole="button" accessibilityLabel={`${plan.title}の予定を削除`} hitSlop={6} style={[buttonStyle, { borderColor: isDark ? '#754657' : '#E3B9BF', backgroundColor: isDark ? '#35222D' : '#FFF7F7' }]} onPress={(event) => { event.stopPropagation(); onDelete(plan.id!); }}><Text style={{ color: isDark ? '#FF8F9C' : '#B85060', fontSize: 10, fontWeight: '900' }}>削除</Text></Pressable>}
   </View>;
 }
 
@@ -115,7 +121,7 @@ export function ScheduleFilterChips({ value, designMode, chicPalette, onChange, 
   return <View style={[styles.scheduleFilterRow, compact && styles.scheduleFilterRowInCalendar, designMode === 'dark' && styles.darkSurface, designMode === 'chic' && chicPalette && { backgroundColor: chicPalette.surfaceSubtle, borderColor: chicPalette.border }]}>{([['all', 'すべて'], ['tasks', 'やること'], ['plans', '予定']] as const).map(([id, label]) => <Pressable key={id} onPress={() => onChange(id)} style={[styles.scheduleFilterChip, value === id && styles.scheduleFilterChipActive, value === id && designMode === 'minimal' && { backgroundColor: theme.colors.primaryAccent, borderColor: theme.colors.primaryAccent }, value === id && designMode === 'dark' && styles.scheduleFilterChipActiveDark, value === id && designMode === 'chic' && chicPalette && { backgroundColor: chicPalette.accent, borderColor: chicPalette.accent }]}><Text style={[styles.scheduleFilterText, designMode === 'dark' && { color: theme.colors.secondaryText, fontSize: 13 }, value === id && styles.scheduleFilterTextActive, value === id && designMode === 'minimal' && { color: '#FFFFFF' }, value === id && designMode === 'dark' && styles.scheduleFilterTextActiveDark, value === id && designMode === 'chic' && chicPalette && { color: chicPalette.onAccent }, value !== id && designMode === 'chic' && chicPalette && { color: chicPalette.textSecondary }]}>{label}</Text></Pressable>)}</View>;
 }
 
-export function TaskScheduleCalendar({ tasks, plans, externalEvents, now, designMode, chicPattern, chicPalette, planTier, focusDate, calendarMarks, onSetCalendarMark, onPremium, onEditTask, onDeleteTask, onEditPlan, onDeletePlan, onOpenMap, behaviorEvents, departureCheckIns, departurePreparationStatuses }: { tasks: Task[]; plans: DeparturePlan[]; externalEvents: Calendar.Event[]; now: Date; designMode: DesignMode; chicPattern: ChicPattern; chicPalette?: ChicThemePalette; planTier: PlanTier; focusDate?: string; calendarMarks: CalendarMarks; onSetCalendarMark: (date: string, mark?: string) => void; onPremium: (featureId?: PremiumGuideFeatureId) => void; onEditTask: (task: Task) => void; onDeleteTask: (id: string) => void; onEditPlan: (plan: DeparturePlan) => void; onDeletePlan: (id: string) => void; onOpenMap: (plan: DeparturePlan) => void; behaviorEvents: BehaviorEvent[]; departureCheckIns: DepartureCheckIn[]; departurePreparationStatuses: Record<string, DeparturePreparationStatus> }) {
+export function TaskScheduleCalendar({ tasks, plans, externalEvents, now, designMode, chicPattern, chicPalette, planTier, focusDate, calendarMarks, onSetCalendarMark, onPremium, onEditTask, onDeleteTask, onEditPlan, onDeletePlan, onOpenMap, behaviorEvents, departureCheckIns, departurePreparationStatuses, onVisibleMonthChange }: { onVisibleMonthChange?: (year: number, month: number) => void; tasks: Task[]; plans: DeparturePlan[]; externalEvents: Calendar.Event[]; now: Date; designMode: DesignMode; chicPattern: ChicPattern; chicPalette?: ChicThemePalette; planTier: PlanTier; focusDate?: string; calendarMarks: CalendarMarks; onSetCalendarMark: (date: string, mark?: string) => void; onPremium: (featureId?: PremiumGuideFeatureId) => void; onEditTask: (task: Task) => void; onDeleteTask: (id: string) => void; onEditPlan: (plan: DeparturePlan) => void; onDeletePlan: (id: string) => void; onOpenMap: (plan: DeparturePlan) => void; behaviorEvents: BehaviorEvent[]; departureCheckIns: DepartureCheckIn[]; departurePreparationStatuses: Record<string, DeparturePreparationStatus> }) {
   const theme = getThemeTokens(designMode, chicPalette?.id ?? 'cool');
   const isDark = designMode === 'dark';
   const designPlanAccent = designMode === 'chic' && chicPalette ? chicPalette.accent : theme.colors.primaryAccent;
@@ -125,6 +131,17 @@ export function TaskScheduleCalendar({ tasks, plans, externalEvents, now, design
   const [monthDate, setMonthDate] = useState(() => new Date(now.getFullYear(), now.getMonth(), 1));
   const [selectedDate, setSelectedDate] = useState(dateKey(now));
   const [scheduleFilter, setScheduleFilter] = useState<'all' | 'tasks' | 'plans'>('all');
+  const sharing = useSharedUI();
+  const [selectedMember, setSelectedMember] = useState<SharingMemberFilter>('all');
+  const groupKey = sharing?.group ? recordKey(sharing.group) : '';
+  useEffect(() => { setSelectedMember('all'); }, [groupKey]);
+  const memberOptions = acceptedSharingMembers(sharing?.members ?? []).filter(member => !member.isSelf).map(member => `member:${member.id}`);
+  const memberFilter: SharingMemberFilter = sharing?.group && (selectedMember === 'all' || selectedMember === 'self' || memberOptions.includes(selectedMember)) ? selectedMember : 'all';
+  const showPersonal = memberFilter === 'all' || memberFilter === 'self';
+  const personalTasks = showPersonal ? tasks : [];
+  const personalPlans = showPersonal ? plans : [];
+  const sharedRecords = sharingItems(sharing?.snapshot, sharing?.group).filter(record => matchesSharingMember(record, memberFilter, sharing?.snapshot?.userId ?? '') && (scheduleFilter === 'all' || (scheduleFilter === 'tasks' ? record.type === 'SharedTodo' : record.type === 'SharedEvent')));
+  const selectedSharedRecords = sharedRecords.filter(record => sharingItemOnDate(record, selectedDate, dateKey(now)));
   useEffect(() => {
     if (!focusDate) return;
     const date = dateForReminder(focusDate, '12:00');
@@ -133,11 +150,7 @@ export function TaskScheduleCalendar({ tasks, plans, externalEvents, now, design
   }, [focusDate]);
   const year = monthDate.getFullYear();
   const month = monthDate.getMonth();
-  const leading = new Date(year, month, 1).getDay();
-  const daysInMonth = new Date(year, month + 1, 0).getDate();
-  const cells: Array<Date | null> = Array.from({ length: leading }, () => null);
-  for (let day = 1; day <= daysInMonth; day += 1) cells.push(new Date(year, month, day));
-  while (cells.length % 7 !== 0) cells.push(null);
+  useEffect(() => { onVisibleMonthChange?.(year, month); }, [year, month, onVisibleMonthChange]);
 
   const taskDates = (task: Task) => Array.from(new Set([
     task.scheduledDate ?? dateKey(now),
@@ -145,16 +158,16 @@ export function TaskScheduleCalendar({ tasks, plans, externalEvents, now, design
     task.remindDate,
     task.done && task.completedAt ? dateKey(task.completedAt) : undefined,
   ].filter((value): value is string => Boolean(value))));
-  const selectedTasks = tasks.filter((task) => isRegularVisibleTask(task) && !task.done && taskDates(task).includes(selectedDate));
-  const selectedCompletedTasks = tasks.filter((task) => isRegularVisibleTask(task) && task.done && taskDates(task).includes(selectedDate));
-  const selectedPlans = plans.filter((item) => isPlanOnDate(item, selectedDate));
-  const selectedExternalEvents = externalEvents.filter((event) => dateKey(new Date(event.startDate)) === selectedDate);
-  const calendarPlanDisplayLimit = planTier === 'premium' ? 30 : 3;
+  const selectedTasks = personalTasks.filter((task) => isRegularVisibleTask(task) && !task.done && taskDates(task).includes(selectedDate));
+  const selectedCompletedTasks = personalTasks.filter((task) => isRegularVisibleTask(task) && task.done && taskDates(task).includes(selectedDate));
+  const selectedPlans = personalPlans.filter((item) => isPlanOnDate(item, selectedDate));
+  const calendarExternalEvents = useMemo(() => showPersonal ? uniqueCalendarEvents(externalEvents) : [], [externalEvents, showPersonal]);
+  const selectedExternalEvents = calendarExternalEvents.filter((event) => externalEventOnDate(event, selectedDate));
+  // Month browsing is free; do not truncate the selected day's personal plans.
   const visibleSelectedTasks = scheduleFilter === 'plans' ? [] : selectedTasks;
   const visibleSelectedCompletedTasks = scheduleFilter === 'plans' ? [] : selectedCompletedTasks;
   const selectedPlanEntries = scheduleFilter === 'tasks' ? [] : selectedPlans;
-  const visibleSelectedPlans = selectedPlanEntries.slice(0, calendarPlanDisplayLimit);
-  const hiddenSelectedPlanCount = Math.max(0, selectedPlanEntries.length - visibleSelectedPlans.length);
+  const visibleSelectedPlans = selectedPlanEntries;
   const visibleSelectedExternalEvents = scheduleFilter === 'tasks' ? [] : selectedExternalEvents;
   const planDayState = useMemo(() => {
     const checkIns = new Set<string>();
@@ -205,6 +218,7 @@ export function TaskScheduleCalendar({ tasks, plans, externalEvents, now, design
       <View style={[styles.scheduleAgendaDot, { backgroundColor: designPlanAccent }]} />
       <View style={{ flex: 1 }}>
         <Text style={[styles.scheduleAgendaTitle, isDark && styles.darkBodyText, designMode === 'chic' && chicPalette && { color: chicPalette.textPrimary }]}>{item.title}</Text>
+        {item.note ? <Text numberOfLines={3} style={{ color: designMode === 'chic' && chicPalette ? chicPalette.textSecondary : theme.colors.secondaryText, fontSize: 12, marginTop: 4 }}>{item.note}</Text> : null}
         <View style={styles.schedulePlanMetaRow}>
           <Text style={[styles.scheduleAgendaMeta, isDark && styles.darkAccentText, designMode === 'chic' && chicPalette && { color: chicPalette.textSecondary }]}>{meta}</Text>
           {status && palette && <View style={[styles.scheduleStatusBadge, { backgroundColor: palette.backgroundColor }]}><Text style={[styles.scheduleStatusBadgeText, { color: palette.color }]}>{status}</Text></View>}
@@ -224,115 +238,29 @@ export function TaskScheduleCalendar({ tasks, plans, externalEvents, now, design
     setSelectedDate(dateKey(now));
   };
 
-  if (!hasPremiumAccess(planTier, 'long_range_calendar')) {
-    const freeDates = Array.from({ length: 7 }, (_, index) => {
-      const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + index);
-      return { date, key: dateKey(date) };
-    });
-    const freeSelected = freeDates.some((item) => item.key === selectedDate) ? selectedDate : freeDates[0]!.key;
-    const freeTasks = tasks.filter((task) => isRegularVisibleTask(task) && !task.done && taskDates(task).includes(freeSelected));
-    const freeCompletedTasks = tasks.filter((task) => isRegularVisibleTask(task) && task.done && taskDates(task).includes(freeSelected));
-    const freePlans = plans.filter((item) => isPlanOnDate(item, freeSelected));
-    const visibleFreeTasks = scheduleFilter === 'plans' ? [] : freeTasks;
-    const visibleFreeCompletedTasks = scheduleFilter === 'plans' ? [] : freeCompletedTasks;
-    const freePlanEntries = scheduleFilter === 'tasks' ? [] : freePlans;
-    const visibleFreePlans = freePlanEntries.slice(0, calendarPlanDisplayLimit);
-    const hiddenFreePlanCount = Math.max(0, freePlanEntries.length - visibleFreePlans.length);
-    return <>
-      <View style={[styles.scheduleCalendarCard, styles.scheduleCalendarCardWide, designMode !== 'chic' && styles.scheduleCalendarCardMinimal, isDark && styles.darkSurface, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, borderRadius: designMode !== 'chic' ? 16 : theme.radius.large }]}>
-        <View style={[styles.scheduleCalendarHeader, { borderBottomColor: theme.colors.border }]}><View><Text style={[styles.scheduleMonthTitle, isDark && styles.darkCalendarText, designMode === 'chic' && chicPalette && { color: chicPalette.textPrimary }]}>これから7日間</Text><Text style={[styles.scheduleMonthCopy, isDark && styles.darkCalendarAccent, designMode === 'chic' && chicPalette && { color: chicPalette.textSecondary }]}>今日から6日後までの予定</Text></View><Pressable onPress={() => onPremium('month')}><Text style={[styles.scheduleAgendaEdit, { color: designMode === 'chic' && chicPalette ? chicPalette.accent : theme.colors.primaryAccent }, isDark && styles.darkCalendarAccent]}>月表示 Premium</Text></Pressable></View>
-        <ScheduleFilterChips value={scheduleFilter} designMode={designMode} chicPalette={chicPalette} onChange={setScheduleFilter} compact />
-        <View style={styles.scheduleGrid}>{freeDates.map(({ date, key }) => {
-          const selected = key === freeSelected;
-          const taskCount = scheduleFilter === 'plans' ? 0 : tasks.filter((task) => isRegularVisibleTask(task) && taskDates(task).includes(key)).length;
-          const planCount = scheduleFilter === 'tasks' ? 0 : plans.filter((item) => isPlanOnDate(item, key)).length;
-          const count = taskCount + planCount;
-        return <Pressable key={key} style={[styles.scheduleDayCell, styles.scheduleWeekDayCell, isDark && styles.scheduleDayCellDark, selected && styles.scheduleDayCellSelected, selected && { backgroundColor: designMode === 'chic' && chicPalette ? chicPalette.accentSoft : theme.colors.softAccent, borderColor: designMode === 'chic' && chicPalette ? chicPalette.accent : theme.colors.primaryAccent }]} onPress={() => setSelectedDate(key)}><Text style={[styles.scheduleDayNumber, isDark && styles.darkBodyText, date.getDay() === 0 && styles.scheduleSundayNumber, date.getDay() === 6 && styles.scheduleSaturdayNumber, selected && styles.scheduleSelectedNumber, selected && isDark && styles.scheduleSelectedNumberDark, selected && { color: designMode === 'chic' && chicPalette ? chicPalette.accentStrong : theme.colors.primaryAccent }]}>{date.getMonth() + 1}/{date.getDate()}</Text>{calendarMarks[key] && <Text style={[styles.scheduleCalendarMark, { color: designMode === 'chic' && chicPalette ? chicPalette.accentStrong : theme.colors.primaryAccent }]}>{calendarMarks[key]}</Text>}{count > 0 && <Text style={[styles.scheduleMoreText, isDark && styles.darkMutedText, selected && styles.scheduleMoreTextSelected, selected && { color: designMode === 'chic' && chicPalette ? chicPalette.textSecondary : theme.colors.primaryAccent }]}>{count}件</Text>}</Pressable>;
-        })}</View>
-      </View>
-      <CalendarMarkPicker date={freeSelected} mark={calendarMarks[freeSelected]} onSet={onSetCalendarMark} designMode={designMode} chicPalette={chicPalette} />
-      <View style={[styles.scheduleAgendaHeader, isDark && styles.darkPanel, designMode === 'chic' && chicPalette && { backgroundColor: chicPalette.surfaceSubtle, borderColor: chicPalette.border }]}><Text style={[styles.sectionTitle, isDark && styles.darkBodyText, designMode === 'chic' && chicPalette && { color: chicPalette.textPrimary }]}>{formatJapaneseDateKey(freeSelected)} の予定</Text><Text style={[styles.sectionSub, isDark && styles.darkMutedText, designMode === 'chic' && chicPalette && { color: chicPalette.textSecondary }]}>{visibleFreeTasks.length + visibleFreeCompletedTasks.length + visibleFreePlans.length}件</Text></View>
-      {visibleFreeTasks.map((task) => <Pressable key={task.id} style={[styles.scheduleAgendaItem, isDark && styles.scheduleAgendaItemDark, chicAgendaStyle]} onPress={() => onEditTask(task)}><View style={[styles.scheduleAgendaDot, { backgroundColor: categoryColors[task.category] }]} /><View style={{ flex: 1, minWidth: 0 }}><Text style={[styles.scheduleAgendaTitle, isDark && styles.darkBodyText]}>{task.title}</Text><Text style={[styles.scheduleAgendaMeta, { color: designMode === 'chic' && chicPalette ? chicPalette.textSecondary : theme.colors.secondaryText }, isDark && styles.darkAccentText]}>{task.category}</Text></View><Text style={[styles.scheduleAgendaEdit, { color: designMode === 'chic' && chicPalette ? chicPalette.accent : theme.colors.primaryAccent }, isDark && styles.darkAccentText]}>編集 ›</Text></Pressable>)}
-      {visibleFreeCompletedTasks.map((task) => <View key={`free-completed-${task.id}`} style={[styles.scheduleAgendaItem, styles.scheduleCompletedAgendaItem, isDark && styles.scheduleCompletedAgendaItemDark, chicAgendaStyle]}><View style={[styles.scheduleAgendaDot, styles.scheduleCompletedDot]} /><View style={{ flex: 1, minWidth: 0 }}><Text style={[styles.scheduleAgendaTitle, styles.scheduleCompletedTitle, isDark && styles.scheduleCompletedTitleDark]}>✓ {task.title}</Text><Text style={[styles.scheduleAgendaMeta, styles.scheduleCompletedMeta, isDark && styles.scheduleCompletedMetaDark]}>完了したタスク ・ {task.completedAt ? formatLiveTime(new Date(task.completedAt)) : '記録あり'}</Text></View><Text style={[styles.scheduleCompletedLabel, isDark && styles.scheduleCompletedLabelDark]}>完了</Text></View>)}
-      {visibleFreePlans.map(renderPlanAgenda)}
-      {hiddenFreePlanCount > 0 && <Pressable style={[styles.departureEmpty, isDark && styles.darkEmptyCard]} onPress={() => onPremium('month')}><Text style={[styles.emptyCopy, isDark && styles.darkMutedText, isDark && styles.darkReadableCopy]}>無料版は1日3件まで表示できます。残り{hiddenFreePlanCount}件はPremiumで確認できます。</Text></Pressable>}
-      {visibleFreeTasks.length === 0 && visibleFreeCompletedTasks.length === 0 && visibleFreePlans.length === 0 && <View style={[styles.departureEmpty, isDark && styles.darkEmptyCard]}><Text style={[styles.emptyCopy, isDark && styles.darkMutedText, isDark && styles.darkReadableCopy]}>この日はまだ空いています。</Text></View>}
-    </>;
-  }
 
   return <>
-      <View style={[styles.scheduleCalendarCard, styles.scheduleMonthCalendarCardWide, designMode !== 'chic' && styles.scheduleCalendarCardMinimal, isDark && styles.darkSurface, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, borderRadius: designMode !== 'chic' ? 16 : theme.radius.large }]}>
-        <View style={[styles.scheduleCalendarHeader, { borderBottomColor: theme.colors.border }]}>
-          <Pressable style={[styles.scheduleMonthArrow, isDark && styles.scheduleMonthArrowDark]} onPress={() => moveMonth(-1)}><Text style={[styles.scheduleMonthArrowText, isDark && styles.scheduleMonthArrowTextDark]}>‹</Text></Pressable>
-        <View><Text style={[styles.scheduleMonthTitle, isDark && styles.darkCalendarText, designMode === 'chic' && chicPalette && { color: chicPalette.textPrimary }]}>{year}年 {month + 1}月</Text><Text style={[styles.scheduleMonthCopy, isDark && styles.darkCalendarAccent, designMode === 'chic' && chicPalette && { color: chicPalette.textSecondary }]}>予定をまとめて見渡す</Text></View>
+      <View testID="schedule-month-card" style={[styles.scheduleCalendarCard, styles.scheduleMonthCalendarCardWide, designMode !== 'chic' && styles.scheduleCalendarCardMinimal, isDark && styles.darkSurface, { paddingVertical: 10, marginBottom: 10, backgroundColor: theme.colors.surface, borderColor: theme.colors.border, borderRadius: designMode !== 'chic' ? 16 : theme.radius.large }]}>
+        <View style={[styles.scheduleCalendarHeader, { marginBottom: 6, paddingBottom: 6, borderBottomColor: theme.colors.border, flexWrap: 'wrap', gap: 8 }]}>
+          <Pressable accessibilityRole="button" accessibilityLabel="前の月" style={[styles.scheduleMonthArrow, isDark && styles.scheduleMonthArrowDark, { width: 44, minHeight: 44, height: undefined }]} onPress={() => moveMonth(-1)}><Text style={[styles.scheduleMonthArrowText, isDark && styles.scheduleMonthArrowTextDark]}>‹</Text></Pressable>
+        <View style={{ flexShrink: 1 }}><Text style={[styles.scheduleMonthTitle, isDark && styles.darkCalendarText, designMode === 'chic' && chicPalette && { color: chicPalette.textPrimary }]}>{year}年 {month + 1}月</Text></View>
         <View style={styles.scheduleMonthNavigation}>
-          {!showingCurrentMonth && <Pressable accessibilityRole="button" accessibilityLabel="今日に戻る" style={[styles.scheduleTodayButton, { backgroundColor: designMode === 'chic' && chicPalette ? chicPalette.cardTint : theme.colors.secondarySurface, borderColor: designMode === 'chic' && chicPalette ? chicPalette.border : theme.colors.border }]} onPress={returnToToday}><Text style={[styles.scheduleTodayButtonText, { color: designMode === 'chic' && chicPalette ? chicPalette.accentStrong : theme.colors.primaryAccent }]}>今日</Text></Pressable>}
-          <Pressable style={[styles.scheduleMonthArrow, isDark && styles.scheduleMonthArrowDark]} onPress={() => moveMonth(1)}><Text style={[styles.scheduleMonthArrowText, isDark && styles.scheduleMonthArrowTextDark]}>›</Text></Pressable>
+          {!showingCurrentMonth && <Pressable accessibilityRole="button" accessibilityLabel="今日に戻る" style={[styles.scheduleTodayButton, { height: undefined, minHeight: 44, paddingVertical: 6, backgroundColor: designMode === 'chic' && chicPalette ? chicPalette.cardTint : theme.colors.secondarySurface, borderColor: designMode === 'chic' && chicPalette ? chicPalette.border : theme.colors.border }]} onPress={returnToToday}><Text style={[styles.scheduleTodayButtonText, { color: designMode === 'chic' && chicPalette ? chicPalette.accentStrong : theme.colors.primaryAccent }]}>今日</Text></Pressable>}
+          <Pressable accessibilityRole="button" accessibilityLabel="次の月" style={[styles.scheduleMonthArrow, isDark && styles.scheduleMonthArrowDark, { width: 44, minHeight: 44, height: undefined }]} onPress={() => moveMonth(1)}><Text style={[styles.scheduleMonthArrowText, isDark && styles.scheduleMonthArrowTextDark]}>›</Text></Pressable>
         </View>
       </View>
       <ScheduleFilterChips value={scheduleFilter} designMode={designMode} chicPalette={chicPalette} onChange={setScheduleFilter} compact />
-      <View style={styles.scheduleWeekRow}>{['日','月','火','水','木','金','土'].map((label) => <Text key={label} style={[styles.scheduleWeekLabel, isDark && styles.darkCalendarAccent]}>{label}</Text>)}</View>
-      <View style={styles.scheduleGrid}>{cells.map((date, index) => {
-        if (!date) return <View key={`empty-${index}`} style={[styles.scheduleDayCell, styles.scheduleMonthDayCell, designMode === 'minimal' && styles.scheduleDayCellMinimal, isDark && styles.scheduleDayCellDark, { backgroundColor: designMode === 'chic' && chicPalette ? chicPalette.surfaceSubtle : theme.colors.secondarySurface, borderColor: designMode === 'chic' && chicPalette ? chicPalette.border : theme.colors.border }]} />;
-        const key = dateKey(date);
-        const dayTasks = scheduleFilter === 'plans' ? [] : tasks.filter((task) => isRegularVisibleTask(task) && !task.done && taskDates(task).includes(key));
-        const dayCompletedTasks = scheduleFilter === 'plans' ? [] : tasks.filter((task) => isRegularVisibleTask(task) && task.done && taskDates(task).includes(key));
-        const dayPlans = scheduleFilter === 'tasks' ? [] : plans.filter((item) => isPlanOnDate(item, key));
-        const dayExternalEvents = scheduleFilter === 'tasks' ? [] : externalEvents.filter((event) => dateKey(new Date(event.startDate)) === key);
-        // Rhythm内予定とAppleカレンダー予定は、月表示では同じ「予定」として扱う。
-        // 予定を先頭に維持しながら、最大4本まで読めるようにする。
-        const dayPlanCount = dayPlans.length + dayExternalEvents.length;
-        const dayBars = [
-          ...dayPlans.map((item) => ({ id: `plan-${item.id ?? item.title}`, kind: 'plan' as const, title: item.title })),
-          ...dayExternalEvents.map((event) => ({ id: `external-${event.id}`, kind: 'plan' as const, title: event.title || 'カレンダー予定' })),
-          ...dayTasks.map((task) => ({ id: `task-${task.id}`, kind: 'task' as const, title: task.title })),
-          ...dayCompletedTasks.map((task) => ({ id: `completed-${task.id}`, kind: 'completed' as const, title: task.title })),
-        ];
-        const visibleBars = dayBars.slice(0, 4);
-        const hiddenBarCount = Math.max(0, dayBars.length - visibleBars.length);
-        const strengthForCount = (count: number) => count >= 4 ? 4 : Math.max(1, count);
-        const bandStyleFor = (kind: (typeof visibleBars)[number]['kind']) => {
-          const count = kind === 'plan' ? dayPlanCount : kind === 'task' ? dayTasks.length : dayCompletedTasks.length;
-          const strength = strengthForCount(count);
-          const intensity = [0, 0.14, 0.21, 0.29, 0.38][strength]!;
-          const isChic = designMode === 'chic' && Boolean(chicPalette);
-          if (kind === 'completed') {
-            const neutral = isChic ? chicPalette!.textSecondary : theme.colors.secondaryText;
-            return {
-              backgroundColor: withCalendarBandAlpha(neutral, 0.08 + intensity * 0.45),
-              borderColor: withCalendarBandAlpha(neutral, 0.18 + intensity * 0.48),
-              color: neutral,
-            };
-          }
-          const accent = kind === 'plan'
-            ? (isChic ? chicPalette!.accent : theme.colors.primaryAccent)
-            : (isChic ? chicPalette!.accentStrong : theme.colors.secondaryAccent);
-          return {
-            backgroundColor: withCalendarBandAlpha(accent, 0.10 + intensity),
-            borderColor: withCalendarBandAlpha(accent, 0.24 + intensity * 0.78),
-            color: isChic ? chicPalette!.accentStrong : accent,
-          };
-        };
-        const selected = key === selectedDate;
-        const today = key === dateKey(now);
-        return <Pressable key={key} style={[styles.scheduleDayCell, styles.scheduleMonthDayCell, designMode === 'minimal' && styles.scheduleDayCellMinimal, isDark && styles.scheduleDayCellDark, today && styles.scheduleDayCellToday, selected && styles.scheduleDayCellSelected, selected && { backgroundColor: designMode === 'chic' && chicPalette ? chicPalette.accentSoft : theme.colors.softAccent, borderColor: designMode === 'chic' && chicPalette ? chicPalette.accent : theme.colors.primaryAccent }]} onPress={() => setSelectedDate(key)}>
-          <Text style={[styles.scheduleDayNumber, isDark && styles.darkBodyText, date.getDay() === 0 && styles.scheduleSundayNumber, date.getDay() === 6 && styles.scheduleSaturdayNumber, today && styles.scheduleTodayNumber, selected && styles.scheduleSelectedNumber, selected && isDark && styles.scheduleSelectedNumberDark, selected && { color: designMode === 'chic' && chicPalette ? chicPalette.accentStrong : theme.colors.primaryAccent }]}>{date.getDate()}</Text>
-          {calendarMarks[key] && <Text style={[styles.scheduleCalendarMark, styles.scheduleMonthCalendarMark, { color: designMode === 'chic' && chicPalette ? chicPalette.accentStrong : theme.colors.primaryAccent }]}>{calendarMarks[key]}</Text>}
-          <View style={styles.scheduleEventStack}>
-            {visibleBars.map((item) => {
-              const bandStyle = bandStyleFor(item.kind);
-              return <View key={item.id} style={[styles.scheduleEventBar, { backgroundColor: bandStyle.backgroundColor, borderColor: bandStyle.borderColor, borderWidth: 1 }, selected && styles.scheduleEventBarSelected]}><Text numberOfLines={1} style={[styles.scheduleEventBarText, { color: bandStyle.color }]}>{item.kind === 'completed' ? '✓ ' : ''}{item.title}</Text></View>;
-            })}
-            {hiddenBarCount > 0 && <Text style={[styles.scheduleMoreText, { color: designMode === 'chic' && chicPalette ? chicPalette.textSecondary : theme.colors.secondaryText }]}>{`＋${hiddenBarCount}`}</Text>}
-          </View>
-        </Pressable>;
-      })}</View>
-      <View style={styles.scheduleLegend}><Text style={[styles.scheduleLegendText, isDark && styles.darkAccentText, designMode === 'chic' && chicPalette && { color: chicPalette.accentStrong }]}>{'色付き帯：タスク'}</Text><Text style={[styles.scheduleLegendPlan, isDark && styles.darkAccentText, designMode === 'chic' && chicPalette && { color: chicPalette.accentStrong }]}>{'アクセント帯：出発予定'}</Text></View>
+      <SharingMemberFilters value={memberFilter} onChange={setSelectedMember} designMode={designMode} chicPalette={chicPalette} />
+      <CompactMonthGrid sharedMarkers={key => sharedRecords.filter(record => sharingItemOnDate(record, key, dateKey(now))).map(record => ({ color: sharingAuthor(record, sharing?.snapshot, sharing?.members ?? []).color ?? theme.colors.primaryAccent }))} year={year} month={month} selectedDate={selectedDate} today={dateKey(now)} designMode={designMode} chicPalette={chicPalette} marks={calendarMarks} onSelect={(key) => { setSelectedDate(key); const date = dateForReminder(key, '12:00'); setMonthDate(new Date(date.getFullYear(), date.getMonth(), 1)); }} personalCount={(key) =>
+        (scheduleFilter === 'plans' ? 0 : personalTasks.filter(task => isRegularVisibleTask(task) && taskDates(task).includes(key)).length)
+        + (scheduleFilter === 'tasks' ? 0 : personalPlans.filter(plan => isPlanOnDate(plan, key)).length + calendarExternalEvents.filter(event => externalEventOnDate(event, key)).length)
+      } />
+      <Text style={{ color: theme.colors.secondaryText, fontSize: 11, marginTop: 4 }}>● 予定・やること　下線：今日　枠：選択日</Text>
+      {sharing?.group && <Text style={{ color: theme.colors.secondaryText, fontSize: 11, marginTop: 2 }}>帯：みんなの予定・やること</Text>}
     </View>
 
-    <CalendarMarkPicker date={selectedDate} mark={calendarMarks[selectedDate]} onSet={onSetCalendarMark} designMode={designMode} chicPalette={chicPalette} />
-    <View style={[styles.scheduleAgendaHeader, isDark && styles.darkPanel, designMode === 'chic' && chicPalette && { backgroundColor: chicPalette.surfaceSubtle, borderColor: chicPalette.border }]}><Text style={[styles.sectionTitle, isDark && styles.darkBodyText, designMode === 'chic' && chicPalette && { color: chicPalette.textPrimary }]}>{formatJapaneseDateKey(selectedDate)} の予定</Text><Text style={[styles.sectionSub, isDark && styles.darkMutedText, designMode === 'chic' && chicPalette && { color: chicPalette.textSecondary }]}>{visibleSelectedTasks.length + visibleSelectedCompletedTasks.length + visibleSelectedPlans.length + visibleSelectedExternalEvents.length}件</Text></View>
-    {visibleSelectedTasks.length === 0 && visibleSelectedCompletedTasks.length === 0 && visibleSelectedPlans.length === 0 && visibleSelectedExternalEvents.length === 0 ? <View style={[styles.departureEmpty, isDark && styles.darkEmptyCard]}><Text style={[styles.emptyCopy, isDark && styles.darkMutedText, isDark && styles.darkReadableCopy]}>この日はまだ空いています。</Text></View> : <>
+    <View style={[styles.scheduleAgendaHeader, isDark && styles.darkPanel, designMode === 'chic' && chicPalette && { backgroundColor: chicPalette.surfaceSubtle, borderColor: chicPalette.border }]}><Text style={[styles.sectionTitle, isDark && styles.darkBodyText, designMode === 'chic' && chicPalette && { color: chicPalette.textPrimary }]}>{formatJapaneseDateKey(selectedDate)} の予定</Text><Text style={[styles.sectionSub, isDark && styles.darkMutedText, designMode === 'chic' && chicPalette && { color: chicPalette.textSecondary }]}>{visibleSelectedTasks.length + visibleSelectedCompletedTasks.length + visibleSelectedPlans.length + visibleSelectedExternalEvents.length + selectedSharedRecords.length}件</Text></View>
+    {visibleSelectedTasks.length === 0 && visibleSelectedCompletedTasks.length === 0 && visibleSelectedPlans.length === 0 && visibleSelectedExternalEvents.length === 0 && selectedSharedRecords.length === 0 ? <View style={[styles.departureEmpty, isDark && styles.darkEmptyCard]}><Text style={[styles.emptyCopy, isDark && styles.darkMutedText, isDark && styles.darkReadableCopy]}>この日はまだ空いています。</Text></View> : <>
       {visibleSelectedTasks.map((task) => {
         const overdue = Boolean(task.deadlineDate && getTargetDate(task) && getTargetDate(task)!.getTime() < now.getTime());
         return <Pressable key={task.id} style={[styles.scheduleAgendaItem, isDark && styles.scheduleAgendaItemDark, chicAgendaStyle, overdue && styles.scheduleAgendaDanger, overdue && isDark && styles.scheduleAgendaDangerDark]} onPress={() => onEditTask(task)}>
@@ -343,8 +271,9 @@ export function TaskScheduleCalendar({ tasks, plans, externalEvents, now, design
       })}
       {visibleSelectedCompletedTasks.map((task) => <View key={`completed-${task.id}`} style={[styles.scheduleAgendaItem, styles.scheduleCompletedAgendaItem, isDark && styles.scheduleCompletedAgendaItemDark, chicAgendaStyle]}><View style={[styles.scheduleAgendaDot, styles.scheduleCompletedDot]} /><View style={{ flex: 1, minWidth: 0 }}><Text style={[styles.scheduleAgendaTitle, styles.scheduleCompletedTitle, isDark && styles.scheduleCompletedTitleDark]}>✓ {task.title}</Text><Text style={[styles.scheduleAgendaMeta, styles.scheduleCompletedMeta, isDark && styles.scheduleCompletedMetaDark]}>完了したタスク ・ {task.completedAt ? formatLiveTime(new Date(task.completedAt)) : '記録あり'}</Text></View><Text style={[styles.scheduleCompletedLabel, isDark && styles.scheduleCompletedLabelDark]}>完了</Text></View>)}
       {visibleSelectedPlans.map(renderPlanAgenda)}
-      {hiddenSelectedPlanCount > 0 && <View style={[styles.departureEmpty, isDark && styles.darkEmptyCard]}><Text style={[styles.emptyCopy, isDark && styles.darkMutedText, isDark && styles.darkReadableCopy]}>この日は{calendarPlanDisplayLimit}件まで表示しています。</Text></View>}
-      {visibleSelectedExternalEvents.map((event) => <View key={`external-agenda-${event.id}`} style={[styles.scheduleAgendaItem, isDark && styles.scheduleAgendaItemDark, chicAgendaStyle]}><View style={[styles.scheduleAgendaDot, { backgroundColor: designExternalAccent }]} /><View style={{ flex: 1, minWidth: 0 }}><Text style={[styles.scheduleAgendaTitle, isDark && styles.darkBodyText]}>{event.title || 'カレンダー予定'}</Text><Text style={[styles.scheduleAgendaMeta, { color: designMode === 'chic' && chicPalette ? chicPalette.textSecondary : theme.colors.secondaryText }, isDark && styles.darkAccentText]}>{event.allDay ? '終日' : formatLiveTime(new Date(event.startDate))}</Text></View></View>)}
+      {visibleSelectedExternalEvents.map((event) => <View key={`external-agenda-${event.id}-${new Date(event.startDate).getTime()}`} style={[styles.scheduleAgendaItem, isDark && styles.scheduleAgendaItemDark, chicAgendaStyle]}><View style={[styles.scheduleAgendaDot, { backgroundColor: designExternalAccent }]} /><View style={{ flex: 1, minWidth: 0 }}><Text style={[styles.scheduleAgendaTitle, isDark && styles.darkBodyText]}>{event.title || 'カレンダー予定'}</Text><Text style={[styles.scheduleAgendaMeta, { color: designMode === 'chic' && chicPalette ? chicPalette.textSecondary : theme.colors.secondaryText }, isDark && styles.darkAccentText]}>{event.allDay ? '終日' : formatLiveTime(new Date(event.startDate))}</Text></View></View>)}
+      {selectedSharedRecords.map(record => <SharingAgendaItem key={recordKey(record)} record={record} designMode={designMode} chicPalette={chicPalette} />)}
     </>}
+    <CalendarMarkPicker date={selectedDate} mark={calendarMarks[selectedDate]} onSet={onSetCalendarMark} designMode={designMode} chicPalette={chicPalette} />
   </>;
 }

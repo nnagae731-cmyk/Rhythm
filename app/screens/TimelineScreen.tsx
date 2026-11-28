@@ -1,9 +1,12 @@
+import { useMonthCalendarEvents } from '../features/schedule/useMonthCalendarEvents';
+import { ScheduleSharingView, SharingRegistrationTarget } from '../features/sharing/SharingViews';
+import { useSharedUI } from '../features/sharing/FamilySettingsCard';
 import { formatJapaneseDateKey } from '../features/schedule/dateDisplay';
 import * as Calendar from 'expo-calendar';
 import { GuidanceCard } from '../components/GuidanceCard';
 import { PhotoEntryButton } from '../components/PhotoEntry';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Modal, Pressable, SafeAreaView, ScrollView, Text, View } from 'react-native';
+import { Alert, InteractionManager, Modal, Platform, Pressable, SafeAreaView, ScrollView, Text, View } from 'react-native';
 import Svg, { Circle, Line, Path } from 'react-native-svg';
 import { ICON_METRICS } from '../components/iconMetrics';
 import { ChicThemePalette, DesignMode, getThemeTokens } from '../theme';
@@ -114,7 +117,6 @@ export function PlanLocationShareActions({ plan, planTier, designMode, chicPalet
   const utilityStyle = { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, borderWidth: 1 };
   return <>
     {plan.destination?.trim() ? <Pressable accessibilityRole="button" style={[styles.planUtilityButton, utilityStyle]} onPress={onOpenMap}><CountdownIcon name="map" color={accent} /><Text style={[styles.planUtilityText, { color: accent }]}>地図</Text></Pressable> : null}
-    {planTier === 'premium' && <Pressable accessibilityRole="button" style={[styles.planUtilityButton, utilityStyle]} onPress={onShare}><CountdownIcon name="share" color={accent} /><Text style={[styles.planUtilityText, { color: accent }]}>共有</Text></Pressable>}
   </>;
 }
 
@@ -159,6 +161,7 @@ export const DepartureCountdownCard = React.memo(function DepartureCountdownCard
     <View style={styles.planCardTopRow}>
       <View style={{ flex: 1 }}>
         <Text numberOfLines={2} ellipsizeMode="tail" style={[styles.departureCountdownTitle, textPrimary]}>{plan.title}</Text>
+        {plan.note ? <Text numberOfLines={3} style={[textSecondary, { fontSize: 12 }]}>{plan.note}</Text> : null}
         <Text style={[styles.departureCountdownDate, textSecondary]}>{formatJapaneseDateKey(planDateKey(plan))} {plan.destination ? `・ ${plan.destination}` : ''}</Text>
       </View>
       <View style={[styles.planStatusBadge, { backgroundColor: phase === 'late' ? theme.colors.secondarySurface : theme.colors.softAccent }]}><Text style={[styles.planStatusBadgeText, { color: phase === 'late' ? theme.colors.danger : accent }]}>{statusLabel}</Text></View>
@@ -204,6 +207,16 @@ export function TimelineScreen({
   const theme = getThemeTokens(designMode, chicPalette?.id ?? 'cool');
   const isDark = designMode === 'dark';
   const [timeTab, setTimeTab] = useState<TimeTab>(initialTab);
+  const sharing = useSharedUI();
+  const afterPlanDismiss = useRef<(() => void) | undefined>(undefined);
+  const finishPlanDismiss = () => { const action = afterPlanDismiss.current; afterPlanDismiss.current = undefined; action?.(); };
+  useEffect(() => () => { afterPlanDismiss.current = undefined; }, []);
+  const requestSharedPlan = () => {
+    if (!sharing?.canWrite || afterPlanDismiss.current) return;
+    afterPlanDismiss.current = () => sharing.openCreate('event');
+    onClosePlanEditor();
+    if (Platform.OS !== 'ios') InteractionManager.runAfterInteractions(finishPlanDismiss);
+  };
   const [calendarEvents, setCalendarEvents] = useState<Calendar.Event[]>(previewMode ? (previewCalendarEvents ?? []) : []);
   const [calendarOptions, setCalendarOptions] = useState<Calendar.Calendar[]>(previewMode ? (previewCalendarOptions ?? []) : []);
   const [calendarSelectorOpen, setCalendarSelectorOpen] = useState(false);
@@ -211,6 +224,11 @@ export function TimelineScreen({
   const [calendarLoaded, setCalendarLoaded] = useState(Boolean(previewMode));
   const [calendarExcludedCount, setCalendarExcludedCount] = useState(0);
   const [calendarFocusDate, setCalendarFocusDate] = useState<string>();
+  const [visibleCalendarMonth, setVisibleCalendarMonth] = useState(() => ({ year: now.getFullYear(), month: now.getMonth() }));
+  const onVisibleCalendarMonthChange = React.useCallback((year: number, month: number) => {
+    setVisibleCalendarMonth(current => current.year === year && current.month === month ? current : { year, month });
+  }, []);
+  const monthEvents = useMonthCalendarEvents(!previewMode && calendarLoaded && timeTab === 'calendar', calendarImportCalendarIds ?? calendarOptions.map(item => item.id), visibleCalendarMonth.year, visibleCalendarMonth.month);
   const [recoveryPlan, setRecoveryPlan] = useState<DeparturePlan>();
   const [selectedCountdownKey, setSelectedCountdownKey] = useState<string>();
   useEffect(() => setTimeTab(initialTab), [initialTab]);
@@ -374,9 +392,13 @@ export function TimelineScreen({
       {(['departure', 'deadline', 'calendar', 'focus'] as TimeTab[]).map((tab) => <TimeTabButton key={tab} tab={tab} active={timeTab === tab} designMode={designMode} chicPattern={chicPattern} chicPalette={chicPalette} themeAccent={theme.colors.primaryAccent} secondaryText={theme.colors.secondaryText} onPress={() => { setTimeTab(tab); onTimeTabChange?.(tab); onScheduleUsed?.(); }} />)}
     </View>
 
-    {timeTab === 'focus' ? <>{onPickFocusPhoto && !previewMode && <View style={{ alignItems: 'flex-end', marginBottom: 8 }}><PhotoEntryButton label={focusBackgroundUri ? '背景写真を変更' : '背景に写真を設定'} onPress={onPickFocusPhoto} designMode={designMode} chicPalette={chicPalette} /></View>}<FocusMode sharedRuntime={focusRuntimeShared} tasks={tasks} designMode={designMode} chicPalette={chicPalette} backgroundImageUri={focusBackgroundUri} planTier={planTier} onPremium={onPremium} customDurationMinutes={focusCustomDurationMinutes} onCustomDurationChange={onFocusCustomDurationChange} voiceStartRequest={focusVoiceRequest} focusPersistedState={focusPersistedState} onFocusStateChange={onFocusStateChange} onFocusCompleted={onFocusCompleted} onFocusTaskFinished={onFocusTaskFinished} onFocusStarted={onFocusStarted} onFocusNotificationPermission={onFocusNotificationPermission} onFocusRunningChange={onFocusRunningChange} onFocusActivityChange={onFocusActivityChange} onBehaviorEvent={onBehaviorEvent} hapticsEnabled={hapticsEnabled} previewCustomDurationOpen={previewCustomDurationOpen} previewMode={previewMode} /></> : timeTab === 'calendar' ? <TaskScheduleCalendar tasks={tasks} plans={plans} externalEvents={displayedCalendarEvents} now={now} designMode={designMode} chicPalette={chicPalette} planTier={planTier} focusDate={calendarFocusDate} calendarMarks={calendarMarks} onSetCalendarMark={onSetCalendarMark} onPremium={onPremium} onEditTask={onEditTask} onDeleteTask={onDeleteTask} onEditPlan={openPlanEditor} onDeletePlan={onDelete} onOpenMap={(item: DeparturePlan) => void openMapSearch(getMapSearchTarget(item))} behaviorEvents={behaviorEvents} departureCheckIns={departureCheckIns} departurePreparationStatuses={departurePreparationStatuses} /> : timeTab === 'deadline' ? <>
+    {timeTab === 'calendar' && monthEvents.loading && <Text style={{ color: theme.colors.secondaryText }}>予定を読み込んでいます…</Text>}
+    {timeTab === 'calendar' && monthEvents.error && <Pressable accessibilityRole="button" onPress={() => { setTimeTab('deadline'); }}><Text style={{ color: theme.colors.secondaryText }}>予定を読み込めませんでした。スケジュールから再読み込みできます。</Text></Pressable>}
+    {timeTab === 'focus' ? <>{onPickFocusPhoto && !previewMode && <View style={{ alignItems: 'flex-end', marginBottom: 8 }}><PhotoEntryButton label={focusBackgroundUri ? '背景写真を変更' : '背景に写真を設定'} onPress={onPickFocusPhoto} designMode={designMode} chicPalette={chicPalette} /></View>}<FocusMode sharedRuntime={focusRuntimeShared} tasks={tasks} designMode={designMode} chicPalette={chicPalette} backgroundImageUri={focusBackgroundUri} planTier={planTier} onPremium={onPremium} customDurationMinutes={focusCustomDurationMinutes} onCustomDurationChange={onFocusCustomDurationChange} voiceStartRequest={focusVoiceRequest} focusPersistedState={focusPersistedState} onFocusStateChange={onFocusStateChange} onFocusCompleted={onFocusCompleted} onFocusTaskFinished={onFocusTaskFinished} onFocusStarted={onFocusStarted} onFocusNotificationPermission={onFocusNotificationPermission} onFocusRunningChange={onFocusRunningChange} onFocusActivityChange={onFocusActivityChange} onBehaviorEvent={onBehaviorEvent} hapticsEnabled={hapticsEnabled} previewCustomDurationOpen={previewCustomDurationOpen} previewMode={previewMode} /></> : timeTab === 'calendar' ? <TaskScheduleCalendar tasks={tasks} plans={plans} externalEvents={previewMode ? displayedCalendarEvents : monthEvents.events.filter(event => !isAlreadyRegistered(event))} onVisibleMonthChange={onVisibleCalendarMonthChange} now={now} designMode={designMode} chicPalette={chicPalette} planTier={planTier} focusDate={calendarFocusDate} calendarMarks={calendarMarks} onSetCalendarMark={onSetCalendarMark} onPremium={onPremium} onEditTask={onEditTask} onDeleteTask={onDeleteTask} onEditPlan={openPlanEditor} onDeletePlan={onDelete} onOpenMap={(item: DeparturePlan) => void openMapSearch(getMapSearchTarget(item))} behaviorEvents={behaviorEvents} departureCheckIns={departureCheckIns} departurePreparationStatuses={departurePreparationStatuses} /> : timeTab === 'deadline' ? <>
+      <ScheduleSharingView now={now} designMode={designMode} chicPalette={chicPalette} preview={Boolean(previewMode)}>
       <View style={[styles.departureListHeader, isDark && styles.darkPanel, designMode === 'chic' && chicPalette && { backgroundColor: chicPalette.cardSurface, borderColor: chicPalette.border }]}><View style={{ flex: 1, paddingRight: 12 }}><Text style={[styles.sectionTitle, isDark && styles.darkBodyText, designMode === 'chic' && chicPalette && { color: chicPalette.textPrimary }]}>今日のスケジュール</Text><Text style={[styles.sectionSub, isDark && styles.darkReadableMeta, isDark && styles.darkMutedText, designMode === 'chic' && chicPalette && { color: chicPalette.textSecondary }]}>予定がなくても時間の流れを確認できます</Text></View><Text style={[styles.sectionSub, isDark && styles.darkReadableMeta, isDark && styles.darkMutedText, designMode === 'chic' && chicPalette && { color: chicPalette.textSecondary }]}>{formatJapaneseDateKey(dateKey(now))}</Text></View>
       <DailyScheduleTimeline showHeading={false} date={dateKey(now)} tasks={tasks} plans={plans} externalEvents={displayedCalendarEvents} now={now} designMode={designMode} chicPalette={chicPalette} planTier={planTier} onEditTask={onEditTask} onEditPlan={openPlanEditor} />
+      </ScheduleSharingView>
     </> : <>
       {!previewMode && <Pressable accessibilityRole="button" style={[styles.planAddButton, { backgroundColor: theme.colors.primaryAccent }]} onPress={onOpenNewPlan}><Text style={[styles.planAddButtonText, designMode === 'chic' && chicPalette && { color: chicPalette.onAccent }]}>＋ 予定を追加</Text></Pressable>}
       <Pressable style={[styles.calendarImportButton, designMode === 'minimal' && styles.calendarImportButtonMinimal, isDark && styles.calendarImportButtonDark, designMode === 'chic' && chicPalette && { backgroundColor: chicPalette.cardSurface, borderColor: chicPalette.border }]} onPress={previewMode ? undefined : importCalendarEvents}><Text style={[styles.calendarImportIcon, designMode !== 'chic' && styles.calendarImportIconMono, isDark && styles.calendarImportIconDark, designMode === 'chic' && chicPalette && { color: chicPalette.accent }]}>▣</Text><View style={{ flex: 1 }}><Text style={[styles.calendarImportTitle, isDark && styles.darkBodyText, designMode === 'chic' && chicPalette && { color: chicPalette.textPrimary }]}>{calendarLoading ? '読み込み中…' : 'いつものカレンダーとつなぐ'}</Text><Text style={[styles.calendarImportCopy, isDark && styles.darkMutedText, designMode === 'chic' && chicPalette && { color: chicPalette.textSecondary }]}>{hasPremiumAccess(planTier, 'external_calendar') ? '今日から30日先までの予定を選べます' : '今日から30日先まで表示・取り込みは広告で1回'}</Text></View><Text style={[styles.calendarImportArrow, designMode !== 'chic' && styles.calendarImportArrowMono, isDark && styles.calendarImportArrowDark, designMode === 'chic' && chicPalette && { color: chicPalette.accent }]}>›</Text></Pressable>
@@ -407,8 +429,8 @@ export function TimelineScreen({
       </>}</>}
     </>}
 
-    {planEditorOpen && <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={onClosePlanEditor}>
-      <SafeAreaView style={[styles.planEditorModal, { backgroundColor: theme.colors.screenBackground, position: 'relative' }]}><ScrollView contentContainerStyle={styles.planEditorScroll} keyboardShouldPersistTaps="handled"><DeparturePlanForm plan={plan} plans={plans} behaviorEvents={behaviorEvents} designMode={designMode} chicPattern={chicPattern} chicPalette={chicPalette} planTier={planTier} onChange={onChange} onSubmit={onSchedule} onClose={onClosePlanEditor} onPremium={onPremium} dateKey={dateKey} formatLiveDate={formatLiveDate} formatLiveTime={formatLiveTime} dateForReminder={dateForReminder} getDepartureMoments={getDepartureMoments} getMapSearchTarget={getMapSearchTarget} openMapSearch={openMapSearch} travelApps={travelApps} onOpenTravelAppSettings={onOpenTravelAppSettings} /></ScrollView>{planEditorGuide ? <View pointerEvents="box-none" style={{ position: 'absolute', left: 12, right: 12, bottom: 12 }}>{planEditorGuide}</View> : null}</SafeAreaView>
+    {(planEditorOpen || Boolean(afterPlanDismiss.current)) && <Modal testID="personal-plan-editor" visible={Boolean(planEditorOpen)} animationType="slide" presentationStyle="fullScreen" onRequestClose={onClosePlanEditor} onDismiss={finishPlanDismiss}>
+      <SafeAreaView style={[styles.planEditorModal, { backgroundColor: theme.colors.screenBackground, position: 'relative' }]}><ScrollView contentContainerStyle={styles.planEditorScroll} keyboardShouldPersistTaps="handled">{!previewMode && !plan.id && <SharingRegistrationTarget designMode={designMode} chicPalette={chicPalette} onRequestShared={requestSharedPlan} />}<DeparturePlanForm plan={plan} plans={plans} behaviorEvents={behaviorEvents} designMode={designMode} chicPattern={chicPattern} chicPalette={chicPalette} planTier={planTier} onChange={onChange} onSubmit={onSchedule} onClose={onClosePlanEditor} onPremium={onPremium} dateKey={dateKey} formatLiveDate={formatLiveDate} formatLiveTime={formatLiveTime} dateForReminder={dateForReminder} getDepartureMoments={getDepartureMoments} getMapSearchTarget={getMapSearchTarget} openMapSearch={openMapSearch} travelApps={travelApps} onOpenTravelAppSettings={onOpenTravelAppSettings} /></ScrollView>{planEditorGuide ? <View pointerEvents="box-none" style={{ position: 'absolute', left: 12, right: 12, bottom: 12 }}>{planEditorGuide}</View> : null}</SafeAreaView>
     </Modal>}
     <RecoveryModal visible={Boolean(recoveryPlan)} plan={recoveryPlan} now={now} designMode={designMode} styles={styles} travelApps={travelApps} planTier={planTier} chicPalette={chicPalette} onOpenTravelAppSettings={onOpenTravelAppSettings} onPremium={(featureId?: PremiumGuideFeatureId) => onPremium(featureId ?? 'recovery')} onClose={() => { setRecoveryPlan(undefined); onRecoveryClosed(); }} onApply={(record: RecoveryRecord) => { onRecovery(record); setRecoveryPlan(undefined); }} guideOverlay={recoveryGuide} inlinePreview={Boolean(previewMode && recoveryTargetPlanId)} />
   </>;

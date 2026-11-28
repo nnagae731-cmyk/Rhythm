@@ -12,12 +12,39 @@ const { getChicThemePalette } = require('../theme');
 
 afterEach(()=>{cleanup();jest.restoreAllMocks();});
 
+test.each(['minimal','dark','chic'])('小画面予定表の追加写真操作は44ptを保ち、Premium/音声も残す：%s', designMode => {
+ jest.spyOn(require('react-native'),'useWindowDimensions').mockReturnValue({width:375,height:667,scale:2,fontScale:1});
+ const photo=jest.fn(),voice=jest.fn(),premium=jest.fn();
+ const view=render(<Header designMode={designMode} chicPalette={getChicThemePalette('cool')} now={new Date()} onPhoto={photo} onVoice={voice} onPremium={premium}/>);
+ const camera=view.getByLabelText('予定のトップ画を設定');
+ const s=StyleSheet.flatten(camera.props.style);
+ expect(s.minHeight).toBeGreaterThanOrEqual(44);expect(s.minWidth).toBeGreaterThanOrEqual(44);
+ expect(view.queryByText('Premium')).toBeNull();
+ fireEvent.press(camera);fireEvent.press(view.getByLabelText('共通音声入力'));fireEvent.press(view.getByLabelText('Rhythm Premium'));
+ expect(photo).toHaveBeenCalledTimes(1);expect(voice).toHaveBeenCalledTimes(1);expect(premium).toHaveBeenCalledTimes(1);
+});
+
 test.each(['minimal', 'dark'])('写真付きヘッダーは別デザインのpaletteが渡っても現在のテーマの文字色を使う：%s', designMode => {
  const theme = require('../theme').getThemeTokens(designMode).colors;
  const view = render(<Header compact designMode={designMode} chicPalette={getChicThemePalette('cool')} now={new Date('2026-11-27T12:00:00+09:00')} />);
  expect(StyleSheet.flatten(view.getByText('Rhythm').props.style).color).toBe(theme.primaryText);
  const date = view.getByText(/11月27日/);
  expect(StyleSheet.flatten(date.props.style).color).toBe(theme.secondaryText);
+});
+test.each(['minimal','dark','chic'])('共有アイコンは44ptでPremium直前、写真/通知/音声との操作を維持：%s',designMode=>{
+ jest.spyOn(require('react-native'),'useWindowDimensions').mockReturnValue({width:320,height:667,scale:2,fontScale:1.3});
+ const share=jest.fn(),voice=jest.fn(),premium=jest.fn(),notification=jest.fn(),photo=jest.fn();
+ const view=render(<Header designMode={designMode} chicPalette={getChicThemePalette('cool')} compact now={new Date()} onSharing={share} onVoice={voice} onPremium={premium} onNotifications={notification} onPhoto={photo}/>);
+ const labels=['予定のトップ画を設定','共有設定','Rhythm Premium','お知らせ','共通音声入力'];
+ expect(view.getAllByRole('button').map(node=>node.props.accessibilityLabel)).toEqual(labels);
+ const target=view.getByLabelText('共有設定');expect(StyleSheet.flatten(target.props.style)).toMatchObject({width:44,height:44});expect(view.queryByText('共有')).toBeNull();
+ // Action items stay in normal flex flow, while the header may wrap below the logo.
+ let actionRow=target.parent;while(actionRow&&StyleSheet.flatten(actionRow.props.style)?.flexDirection!=='row')actionRow=actionRow.parent;
+ expect(StyleSheet.flatten(actionRow?.props.style)).toMatchObject({flexDirection:'row',flexShrink:0});
+ expect(view.queryByText('Premium')).toBeNull();
+ labels.forEach(label=>fireEvent.press(view.getByLabelText(label)));
+ for(const action of [share,voice,premium,notification,photo])expect(action).toHaveBeenCalledTimes(1);
+ view.rerender(<Header designMode={designMode} now={new Date()}/>);expect(view.queryByLabelText('共有設定')).toBeNull();
 });
 
 test.each([

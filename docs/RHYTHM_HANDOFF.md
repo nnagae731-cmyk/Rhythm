@@ -1,6 +1,41 @@
 # Rhythm Full Handoff
 
+## 2026-11-29 現時点の保存・push承認と残課題（最新）
+
+オーナーが現在の879テストPASS実装のcommit・mainへのpushを承認。これは共有機能全体の完成承認ではない。以下の古い「commit/push禁止」「最終QA未着手」は現状に合わせて読み替える。
+
+- 最終QAチェックリスト1〜35はオーナーより合格の申告あり。実機ログを全項目再取得したことを意味しない。29（Premium免除）はFree当日解放との混同がない条件、30（日付変更リセット）は実際の日付跨ぎを確認した条件の追加確認が必要。36〜42およびAccount切替、実background配送、一部権限拒否後復旧、競合逆順は未検証として維持する。
+- Nativeビルド68ceff0cは成功済み。追加ビルド・Production deployは行わない。既存の個人データ・KVS・Widget・署名設定を維持する。
+- 新たな残課題：招待・管理の初見向け手順不足、最大グループ数の仕様未決定、UIが1グループ管理のため別グループのオーナーと参加者を兼ねられない。Nativeには複数ゾーン/グループを保持する構造があるが、UI制限と一致する上限はない。多グループUI・上限は未承認/未実装で、単にguardを削除して対応しない。
+- ToDo達成アニメーション・ビジョンボード改修は引き続き対象外。
+
+## 2026-11-29 最終QA用Nativeビルド成功（最新）
+
+オーナーが許可した1回だけのEAS Build `68ceff0c-568e-4fd1-91a4-90821d94eac1` がFINISHED/errorなし。development-widget/internal Ad Hoc、CloudKit Developmentを完成IPAでも確認。本体/WidgetのBundle ID・Team・証明書・profile UUID・App Group・KVSは前回IPAと同一、両profileに登録2端末。新Native DEBUG操作もバイナリ内に確認。未コミット879件の作業ツリーを送信、HEADはc8471b9のまま。追加ビルド/commit/push/Production deployなし。Metro8084を共有DEBUG有効で再開しhost/LAN応答まで確認、実機接続0・最終実機QAは未実施。まずAをアプリ削除せず上書き更新→B同じIPA→接続/データ保持から1ステップずつ進める。詳細`docs/sharing-final-build-qa.md`。Nativeコンパイル未検証という下の記録はこの成功で更新するが、実CloudKit拒否/広告/2台QAや残存4項目は未確認のまま。共有の完成扱い・他機能への着手禁止を維持。
+
+## 2026-11-29 簡素化後の最終実装（以下の計画・過去記録より優先）
+
+- 自動検証：66 suites / 879 tests PASS（841＋38、235.614秒）、typecheck、iOS JS export（1205 modules/35 assets）、diff check PASS。Nativeコンパイル/2台最終QAは未実施。詳細`docs/sharing-final-implementation.md`。
+
+承認済み簡素化仕様のコードを追加。個人DeparturePlan.note任意項目/登録編集/詳細プレビュー/共有からの独立メモコピー、旧個人リンク新規生成/再共有停止、同一Sheet内owner代理プロフィールを接続。メモは既存保存queue/KVSを利用し旧データ互換。AI相談の明示的OS書き出しはオーナー確認により維持。Nativeは実CKShare owner/privateUser/permission/publicPermissionで認可しcreatorId認可を廃止、owner専用管理、未知エラー時fail-closed、Share再作成禁止、停止callbackと権限cache/outbox保護を補強。QA_SECURITY_使い捨て専用の直接ACL否定probeをDEBUGだけ追加。全件検証の最終結果と変更ファイルは`docs/sharing-final-implementation.md`を参照。WindowsにSwift/XcodeがなくNativeコンパイル/実通信は未検証。EAS Build/commit/push/Production deployは実行していない。実機QA/最終承認前なので共有全体を完成扱いせず、ToDo達成アニメーション/ビジョンボードへ進まない。
+
+## 2026-11-29 共有仕様の簡素化（過去の4段階公開設計より優先）
+
+個人予定の4段階公開は廃止。個人予定/個人TODOは常に他メンバーへ非公開、共有は専用予定/TODOへ明示登録。外部認可基盤/projection/独立Shareは追加しない。既存CloudKit/共有UI/同期/広告条件/個人への独立コピーを維持し、メモ取り込みを追加する方針。今回のコード監査で旧`shareDeparturePlan`の個人リンク生成が残っているため、新規生成停止が必要。メモは個人DeparturePlanへの任意note追加と既存保存/KVS経由の最小案（未実装）。閲覧専用プロフィールはowner代理設定を提案（権限緩和なし、採用待ち）。実CKShare owner/private検査・直接ACL否定試験・共有metadata改変耐性のNative最小修正/QAを整理した。詳細`docs/sharing-simplified-completion-plan.md`。最後の全件検証は65 suites/841 PASS、今回は資料のみ。Build/commit/push/Production deployなし。共有全体は未完了、他機能へ着手しない。
+
 ## 2026-11-28 家族共有の最新引き継ぎ（下の過去記録より優先）
+
+- 830件基準の残作業監査：オーナーは「グループ連動の一括失効」を必須と決定。所有者別の独立CKShareを後で個別撤回する案は不採用。4段階公開/閲覧専用本人プロフィールはサーバー認可基盤の再設計待ちで未実装。UIガード解除で代替しない。取り込みのメモ除外は保存先不足による制限で、明示的に合意された例外ではない。今回の追加は回帰テスト11件と資料のみ。全65 suites/841件（830＋11、222.418秒）、typecheck、iOS JS export、diff check PASS。既存実装/Native/個人保存/KVS変更なし。棚卸しと未検証QAは`docs/sharing-remaining-audit.md`を参照。追加EAS Build/Production deploy/commit/push/他機能着手なし。
+
+- 最新先行実装（未commit/未push）：共有予定/TODOのCRUD・期日・完了/取消・完了済み折りたたみ、既存フォームの登録先（初期個人/共有は明示空draft）、個人予定への独立コピー、Free広告2回で当日24時まで/Premium免除をJSで接続。共有の帯凡例も追加。全65 suites / 830 tests（直前789＋41、220.957秒）、型、iOS JS export、diff check PASS。既存Wishテストは実ACK完了を待つよう修正、共有設定fixtureは同じready条件の待ち上限のみ5秒へ。本番のWish/Widget/保存/KVS/Nativeには差分なし。Metro 8084再開・status running。実機QAはオーナー希望で保留、Native4段階公開/readOnlyプロフィール等は未実装のまま。制限（取り込みメモ非対応/個人複数日表示は既存仕様/新規UUIDの厳密な冪等再送）と全変更は`docs/shared-crud-import-ui-progress.md`を参照。
+
+- 共有入口の最終確定：カレンダー内外の専用行を削除し、参加者の予定タブのみ共通ヘッダーのPremium直前へ人物アイコン（文字なし、a11y「共有設定」、44pt）を配置。設定入口/Sheetと承認済みスケジュール切り替えを維持。17:56のAライトスクショ＋「開いた」の回答で新配置と既存Sheetへの遷移確認済み。全64 suites / 789 tests（782＋7）、型、iOS JS export、diff check PASS。Native/保存/KVS/config変更・追加ビルドなし、未commit/未push。実機未確認テーマや共有機能の残QAは継続管理。下の「予定表の右上入口」はこのヘッダー配置で読み替える。
+
+- 最新オーナー確定仕様：「みんなの今日」はToDo今からカード/入口とも完全撤去し、予定→スケジュールに「自分の予定／みんなの今日」を追加。個人側は従来タイムライン、共有側は今日の共有予定/未完了共有TODO全件。未利用/失効/previewは個人だけ。予定表/共有設定Sheetは17:22〜17:27に実機で基本レイアウト承認済み、変更しない。移設後64 suites / 782 tests（776＋6）、型、iOS export、diff check PASS。Metro 8084で実機確認待ち、未commit/未push。次の共有機能QAは配置確認後に順次実施し、CRUD/取り込み/広告の未接続を実機合格扱いしない。詳細・既存Native制約は`docs/family-settings-ui-progress.md`最新節。
+
+- 最新UI追加仕様を実装（未commit/未push）：設定のLive Activity下にコンパクトな「共有設定」入口、設定/予定表共通のSheet、参加者のみの人物共有入口・横スクロールメンバーフィルター・「みんなの今日」。招待中を参加人数/フィルターに含めず、未利用/失効時は共有の空領域なし。Apple管理はSheetのonDismiss後に提示。全64 suites / 776 tests（直前754＋22）、typecheck、iOS JS export、diff check PASS。Aの本人名「検証A（自分）」は16:51に実機確認済みだが、今回の新Sheet/フィルター/今日カードの実機確認は未実施。Metro 8084継続、Native変更/追加ビルド/個人公開処理なし。readOnlyプロフィール更新などNative制約は維持。詳細は`docs/family-settings-ui-progress.md`最新節。
+
+- UI先行の作業ツリー（未commit）：コンパクト月間・無料化・小画面ヘッダー調整の後、設定内の家族共有管理へ接続。63 suites / 744 tests・typecheck・iOS JS export・diff check PASS。`docs/family-calendar-ui-progress.md`と`docs/family-settings-ui-progress.md`を参照。小画面で詳細へスクロールする高さはオーナー受け入れ済み。設定UIの実機確認はこれから。readOnlyプロフィール更新/OS招待を含む1グループ制限はNative課題として未解決。個人予定公開処理は追加していない。
 
 - コード`07905fb`、Nativeビルド`f64a9b45-4bac-47ee-8125-63329edb404a`は成功し同じIPAを別Apple ID 2台へ導入済み。60 suites / 671 tests、typecheck、iOS JS export、diff check PASS。承認されたEAS Buildは1回のみ実行済み。
 - 実機で閲覧専用招待/権限変更、ローカルguardを迂回したCloudKit error 10による書き込み拒否、未送信編集の取り下げ、実serverRecordChanged競合・削除優先、退出/再招待、削除後の再起動を確認。QA個人TODO/日記/Wish保持・通知到達・Widget表示と相手への非流出も限定範囲で確認。

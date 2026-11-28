@@ -20,6 +20,14 @@ export function createFamilyDebugTools(adapter: FamilyDebugAdapter | null, enabl
     setAutomaticSync: (enabled: boolean) => call<{ automaticallySync: boolean }>('debugSetAutomaticSync', { enabled }),
     sendPending: () => call<Diagnostics>('debugSendPending'),
     diagnostics: () => call<Diagnostics>('debugDiagnostics'),
+    probeUninvitedAcceptance: (url: string, confirmation: string) => {
+      if (!confirmation.startsWith('QA_SECURITY_')) throw Error('Use a disposable QA_SECURITY_ group');
+      return call<PermissionProbe & { requiresOwnerRecovery?: boolean }>('debugProbeUninvitedAcceptance', { url, confirmation });
+    },
     probeReadOnlyWrite: (group: RecordAddress) => call<PermissionProbe>('debugProbeReadOnlyWrite', { group }),
+    probeShareAuthority: (group: RecordAddress, kind: 'elevateSelf' | 'changeOwnerPermission' | 'stopGroup', confirmation: string) => {
+      if (!confirmation.startsWith('QA_SECURITY_')) throw Error('Use a disposable QA_SECURITY_ group');
+      return call<PermissionProbe & { requiresOwnerRecovery?: boolean }>('debugProbeShareAuthority', { group, kind, confirmation });
+    },
   };
 }

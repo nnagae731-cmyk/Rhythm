@@ -15,6 +15,7 @@ import { DailyScheduleTimeline, TaskScheduleCalendar } from './components/Schedu
 import { AppNoticeCenter, TomorrowPrepModal } from './components/NoticeModals';
 import { SettingsDisclosure } from './components/SettingsDisclosure';
 import { AchievementVessel } from './components/AchievementVessel';
+import { FamilySharingProvider, SharingPreviewBoundary } from './features/sharing/FamilySettingsCard';
 import { TodayWinStrip } from './components/TodayWinStrip';
 import { ChicPatternSelector } from './components/ChicPatternSelector';
 import { DesignPreviewModal, DesignTrialExpiredModal, DesignTryOnModal, type DesignPreviewMode, type DesignTryOnSelection } from './components/DesignModals';
@@ -37,7 +38,9 @@ import { CThemeRibbonDecoration, CThemeRibbonPreload } from './components/CTheme
 import { appendBehaviorEvent, appendBehaviorEvents, BehaviorEvent, createDeparturePreparationStartedEvent, createDepartureStartedEvent, createNotificationActionEvent, createNotificationScheduledEvent, createRoutineDeactivatedBehaviorEvent, createRoutineStateChangedBehaviorEvent, createTaskCompletedBehaviorEvent, createTaskCompletionRevertedBehaviorEvent, NotificationAction } from './behaviorEvents';
 import { DEFAULT_PREMIUM_GUIDE_FEATURE, PremiumGuideFeatureId } from './premiumGuide';
 import { createPremiumTaskTemplate, hasSameTemplateSettings, PremiumTaskTemplate, summarizePremiumTaskTemplate } from './taskTemplates';
-import { Header } from './components/Header';
+import { SharingHeader as Header } from './features/sharing/SharingViews';
+import { sharedImportProgress, sharedImportUnlocked } from './features/ads/sharedCalendarImportAccess';
+import { useSharedEventImport } from './features/sharing/useSharedEventImport';
 import { HomeScreen } from './screens/HomeScreen';
 import { DepartureCountdownCard, TimelineScreen } from './screens/TimelineScreen';
 import { DesignAppliedPreview, SettingsScreen } from './screens/SettingsScreen';
@@ -74,7 +77,7 @@ import { DEFAULT_WIDGET_SETTINGS, getWidgetCustomization, normalizeWidgetSetting
 import type { WidgetEntitlementOverride } from './features/widget/widgetSettings';
 import { categories, priorities, completionIcons, designModes, getLateRiskMessage, getNextBestAction, getUrgencyStatus, normalizeEstimatedMinutes, urgencyLevel } from './features/tasks/taskUtils';
 import { planScheduledAt, selectCurrentTask, selectCurrentTasks } from './features/tasks/taskSelectors';
-import { createSharedEventPacket, createSharedEventToken, encodeSharedEventLink, normalizeSharedEvent, parseSharedEventLink, upsertSharedEvent } from './features/shared/sharedUtils';
+import { normalizeSharedEvent, parseSharedEventLink, upsertSharedEvent } from './features/shared/sharedUtils';
 import { getMonthlyWishState, normalizeWishMonthsForSave, reviewIdentity, reviewsForMonth, wishMonthKey } from './features/wish/wishUtils';
 import { cancelPendingTaskNotifications, cancelPendingTaskNotificationsUnsafe, getUnreconciledTaskNotificationIds, reconcileTaskNotificationsUnsafe } from './features/tasks/taskNotifications';
 import { cancelPendingDepartureNotifications, cancelPendingDepartureNotificationsUnsafe } from './features/departure/departureNotifications';
@@ -123,7 +126,6 @@ import {
   Platform,
   Pressable,
   SafeAreaView,
-  Share,
   ScrollView,
   StyleSheet,
   Text,
@@ -754,6 +756,7 @@ export default function App() {
     const required = getRequiredAds(featureId);
     if (isPhotoRewardFeature(featureId)) return photoRewardProgress(rewardedAccess, photoRewardKindRef.current, photoRewardTargetRef.current, new Date());
     if (featureId === 'wishCreate') return { current: rewardedAccess.wishCreateProgress, required };
+    if (featureId === 'sharedCalendarImport') return { current: sharedImportProgress(rewardedAccess), required };
     if (featureId === 'wishActionCreate') return { current: rewardedAccess.wishActionCreateProgress, required };
     if (featureId === 'routineSkipBonus') return { current: rewardedAccess.routine.skipBonusProgress, required };
     if (featureId === 'widgetPhoto') return { current: 0, required };
@@ -787,8 +790,12 @@ export default function App() {
       }
       const widgetType = widgetPhotoUnlockTargetRef.current;
       const photoTarget = isPhotoRewardFeature(featureId) ? photoRewardTargetRef.current : undefined;
+      const newReceipt = (): EarnedRewardReceipt => {
+        const at = new Date();
+        return { id: `earned:${at.getTime()}:${Math.random().toString(36).slice(2)}`, featureId, earnedAt: at.toISOString(), widgetType, photoTarget, ...(featureId === 'sharedCalendarImport' ? { earnedLocalDate: dateKey(at) } : {}) };
+      };
       const earned = await showTestRewardedAd(() => {
-        earnedRewardRef.current ??= { id: `earned:${Date.now()}:${Math.random().toString(36).slice(2)}`, featureId, earnedAt: new Date().toISOString(), widgetType, photoTarget };
+        earnedRewardRef.current ??= newReceipt();
         setEarnedRewardPending(true);
         journalWrite ??= recordEarnedReward(earnedRewardRef.current).then(() => true, () => false);
       }).catch((error) => {
@@ -796,7 +803,7 @@ export default function App() {
         return false;
       });
       if (!earned && !earnedRewardRef.current) return { success: false, message: '広告を読み込めませんでした。もう一度お試しください。' };
-        earnedRewardRef.current ??= { id: `earned:${Date.now()}:${Math.random().toString(36).slice(2)}`, featureId, earnedAt: new Date().toISOString(), widgetType, photoTarget };
+        earnedRewardRef.current ??= newReceipt();
       }
       const receipt = earnedRewardRef.current;
       const required = getRequiredAds(featureId);
@@ -812,6 +819,7 @@ export default function App() {
       let base = rewardedAccessRef.current;
       let next = applyEarnedReward(base, receipt);
       const completed = featureId === 'wishCreate' ? next.wishCreateProgress >= required
+        : featureId === 'sharedCalendarImport' ? sharedImportUnlocked(next)
         : featureId === 'wishActionCreate' ? next.wishActionCreateProgress >= required
           : featureId === 'routineSkipBonus' ? next.routine.skipBonusAdded > base.routine.skipBonusAdded : isPhotoRewardFeature(featureId) ? canUsePhotoKind(next, photoRewardKindRef.current, rewardPhotoTarget(receipt), new Date()) : true;
       try {
@@ -1748,27 +1756,9 @@ export default function App() {
   }, [openPremiumFeature]);
 
   const shareDeparturePlan = React.useCallback((targetPlan: DeparturePlan) => {
-    if (!hasPremiumAccess(planTierRef.current, 'late_recovery')) {
-      openPremiumFeature('route');
-      return;
-    }
-    if (!targetPlan.id) {
-      Alert.alert('保存した予定から共有できます');
-      return;
-    }
-    const existing = sharedEventsRef.current.find((item) => item.eventId === targetPlan.id || item.shareToken === targetPlan.id);
-    const token = existing?.shareToken ?? createSharedEventToken(targetPlan.id);
-    const ownerDisplayName = existing?.ownerDisplayName ?? 'あなた';
-    const packet = createSharedEventPacket(targetPlan, token, ownerDisplayName, existing?.participants ?? []);
-    const normalized = syncSharedEventPacket(packet);
-    const ownerParticipantId = normalized.participants[0]?.participantId;
-    if (ownerParticipantId) {
-      setSharedParticipantIdsByToken((current) => ({ ...current, [normalized.shareToken]: ownerParticipantId }));
-    }
-    openSharedEventToken(normalized.shareToken);
-    const link = encodeSharedEventLink(normalized.shareToken);
-    void Share.share({ title: targetPlan.title, message: `${targetPlan.title}\n${link}`, url: link }).catch(() => undefined);
-  }, [openPremiumFeature, openSharedEventToken, syncSharedEventPacket]);
+    // Retain the callback contract for old callers, but never publish personal data.
+    Alert.alert('個人の予定は非公開です', '共有する内容は、共有予定として登録してください。');
+  }, []);
 
   const removeSharedEventForPlan = React.useCallback((planId: string) => {
     const removedTokens = sharedEventsRef.current
@@ -1798,13 +1788,7 @@ export default function App() {
   }, [sharedEventToken]);
 
   const shareCurrentSharedEvent = React.useCallback((shareToken: string) => {
-    const packet = sharedEventsRef.current.find((item) => item.shareToken === shareToken);
-    if (!packet) {
-      Alert.alert('共有予定が見つかりません');
-      return;
-    }
-    const link = encodeSharedEventLink(packet.shareToken);
-    void Share.share({ title: packet.title, message: `${packet.title}\n${link}`, url: link }).catch(() => undefined);
+    Alert.alert('旧リンクの再共有は終了しました', '保存済みの情報は保持しています。新しい共有は共有設定からご利用ください。');
   }, []);
 
   const recordBehaviorEvent = React.useCallback((next: BehaviorEvent) => {
@@ -3869,6 +3853,7 @@ export default function App() {
     // 編集対象が実際に存在する時だけ更新する。削除済み予定のIDがフォームに残っても、
     // 新しい予定として追加し、カウントダウン中の別予定を上書きしない。
     const editTarget = plan.id ? departurePlansRef.current.find((item) => item.id === plan.id) : undefined;
+    if (plan.note !== undefined && (typeof plan.note !== 'string' || plan.note.length > 10000)) throw Error('メモは10,000文字以内で入力してください。');
     const mode = getDeparturePlanMode(plan);
     if (mode === 'arrival_reverse' && !hasPremiumAccess(planTier, 'late_recovery')) {
       openPremiumFeature('route');
@@ -4271,7 +4256,7 @@ export default function App() {
     // The enclosing PremiumPreviewViewport measures and scales this complete
     // production surface. Do not clip the source canvas here; doing so would
     // remove lower controls before the common fit-to-viewport pass can run.
-    const readonly = (node: React.ReactNode, _maxHeight = 430, minHeight = 0) => <View style={[styles.premiumPreview, { minHeight, overflow: 'visible' }, uiDesignMode === 'dark' && { backgroundColor: '#181F2E', borderColor: '#40506A' }]}>{node}</View>;
+    const readonly = (node: React.ReactNode, _maxHeight = 430, minHeight = 0) => <View style={[styles.premiumPreview, { minHeight, overflow: 'visible' }, uiDesignMode === 'dark' && { backgroundColor: '#181F2E', borderColor: '#40506A' }]}><SharingPreviewBoundary>{node}</SharingPreviewBoundary></View>;
     // Settings-backed Premium features use the production settings surface as
     // their read-only preview.  The capture/preview callbacks are no-ops, so
     // this cannot persist settings, request permissions, or start ads.
@@ -5167,12 +5152,15 @@ export default function App() {
     snapshot: createPersistedSnapshot,
     onRehydrate: () => setHydrationRetry(value => value + 1),
   });
+  const importSharedEvent = useSharedEventImport({ planTier, hydrated, persistenceDisabledRef, rewardedAccessRef, rewardedAccessHydrated, plansRef: departurePlansRef, setPlans: setDeparturePlans, waitForSettingsSave, openRewardedPrompt });
+  const inlineCalendarPhotoEntry = screen === 'timeline' && timelineInitialTab === 'calendar' && screenHeight < 740 && !photoTopImageUri && !firstRunDemoActive;
   const openScreenPhotoEntry = (target: PhotoThemePhotoTarget) => { if (target === 'home') photoEntryHint.dismiss(); setPhotoEntryTarget(target); };
 
   if (persistenceIssue === 'read') return <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.screenBackground, justifyContent: 'center', padding: 24 }}><Text accessibilityRole="alert" style={{ color: theme.colors.primaryText, fontSize: 20, fontWeight: '800' }}>保存データを読み込めませんでした</Text><Text style={{ color: theme.colors.secondaryText, fontSize: 14, lineHeight: 22, marginTop: 12 }}>データは消去していません。誤った上書きを防ぐため、読込ができるまで編集を停止しています。</Text><Pressable accessibilityRole="button" disabled={persistenceRetrying} onPress={() => { if (persistenceRetrying) return; setPersistenceRetrying(true); setHydrationRetry((value) => value + 1); }} style={{ minHeight: 48, marginTop: 20, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: theme.colors.primaryAccent }}><Text style={{ color: uiDesignMode === 'chic' ? chicPalette.onAccent : uiDesignMode === 'dark' ? theme.colors.screenBackground : '#FFFFFF', fontSize: 14, fontWeight: '800' }}>{persistenceRetrying ? '読み込み中…' : 'もう一度読み込む'}</Text></Pressable></SafeAreaView>;
 
   return (
     <FocusRuntimeProvider options={focusControllerOptions}>
+    <FamilySharingProvider enabled={hydrated && !firstRunDemoActive} headerEntryEnabled={screen === 'timeline' && !firstRunDemoActive} onImportEvent={importSharedEvent} designMode={uiDesignMode} chicPalette={chicPalette}>
     <View onTouchStart={noteSyncInteraction} style={{ flex: 1, backgroundColor: imageDesignBackground?.background ?? (uiDesignMode === 'chic' ? getChicPatternVisual(effectiveChicPattern, chicPalette).background : theme.colors.screenBackground) }}>
       {imageDesignBackground && imageDesignBackgroundSize && <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, { overflow: 'hidden', backgroundColor: imageDesignBackground.background }]}><Image source={imageDesignBackground.source} style={[imageDesignBackgroundSize, { position: 'absolute', top: 0, alignSelf: 'center' }]} /></View>}
       <SafeAreaView style={[styles.safe, uiDesignMode === 'minimal' && styles.safeMinimal, uiDesignMode === 'dark' && styles.safeDark, designMode === 'photo' && styles.safePhoto, !hydrated && { opacity: 0 }, { backgroundColor: 'transparent' }]}>
@@ -5186,10 +5174,10 @@ export default function App() {
         <CThemeRibbonPreload />
         {uiDesignMode === 'chic' && !photoThemeEnabled && !isImageDesignPattern(effectiveChicPattern) && <View pointerEvents="none" style={StyleSheet.absoluteFillObject}><ChicPatternDecor pattern={effectiveChicPattern} accent={chicPalette.accent} warm={chicPalette.accentSoft} checkColor={chicCheckColor} /></View>}
         {backgroundVeilVisible && <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, { backgroundColor: backgroundVeilColor, opacity: backgroundVeilOpacity }]} />}
-        {photoTopImageUri && screen !== 'wish' ? <><PhotoReadableBand enabled={Boolean(photoBackgroundUri)} testID="photo-header-band"><Header designMode={uiDesignMode} now={now} compact chicPalette={headerChicPalette} onVoice={handleHeaderVoice} onPremium={planTier === 'premium' ? undefined : () => openPremiumFeature('voice')} onNotifications={screen === 'settings' ? () => setNoticeCenterOpen(true) : undefined} hasUnreadNotifications={screen === 'settings' && unreadNoticeCount > 0} /></PhotoReadableBand>{screen === 'settings' || firstRunDemoActive ? <View style={styles.photoThemeTopImage}><Image source={{ uri: photoTopImageUri }} resizeMode="cover" style={styles.photoThemeTopImageContent} /></View> : <PhotoTopEntry uri={photoTopImageUri} label={screen === 'home' ? 'ホームのトップ画' : screen === 'timeline' ? '予定のトップ画' : '分析のトップ画'} hint={screen === 'home' && photoEntryHint.visible} onPress={() => openScreenPhotoEntry(screen)} designMode={uiDesignMode} chicPalette={chicPalette} style={styles.photoThemeTopImage} imageStyle={styles.photoThemeTopImageContent} />}</> : <PhotoReadableBand enabled={Boolean(photoBackgroundUri)} testID="photo-header-band"><Header designMode={uiDesignMode} now={now} chicPalette={headerChicPalette} onVoice={handleHeaderVoice} onPremium={planTier === 'premium' ? undefined : () => openPremiumFeature('voice')} onNotifications={screen === 'settings' ? () => setNoticeCenterOpen(true) : undefined} hasUnreadNotifications={screen === 'settings' && unreadNoticeCount > 0} /></PhotoReadableBand>}
+        {photoTopImageUri && screen !== 'wish' ? <><PhotoReadableBand enabled={Boolean(photoBackgroundUri)} testID="photo-header-band"><Header designMode={uiDesignMode} now={now} compact chicPalette={headerChicPalette} onVoice={handleHeaderVoice} onPremium={planTier === 'premium' ? undefined : () => openPremiumFeature('voice')} onNotifications={screen === 'settings' ? () => setNoticeCenterOpen(true) : undefined} hasUnreadNotifications={screen === 'settings' && unreadNoticeCount > 0} /></PhotoReadableBand>{screen === 'settings' || firstRunDemoActive ? <View style={styles.photoThemeTopImage}><Image source={{ uri: photoTopImageUri }} resizeMode="cover" style={styles.photoThemeTopImageContent} /></View> : <PhotoTopEntry uri={photoTopImageUri} label={screen === 'home' ? 'ホームのトップ画' : screen === 'timeline' ? '予定のトップ画' : '分析のトップ画'} hint={screen === 'home' && photoEntryHint.visible} onPress={() => openScreenPhotoEntry(screen)} designMode={uiDesignMode} chicPalette={chicPalette} style={styles.photoThemeTopImage} imageStyle={styles.photoThemeTopImageContent} />}</> : <PhotoReadableBand enabled={Boolean(photoBackgroundUri)} testID="photo-header-band"><Header onPhoto={inlineCalendarPhotoEntry ? () => openScreenPhotoEntry('timeline') : undefined} designMode={uiDesignMode} now={now} chicPalette={headerChicPalette} onVoice={handleHeaderVoice} onPremium={planTier === 'premium' ? undefined : () => openPremiumFeature('voice')} onNotifications={screen === 'settings' ? () => setNoticeCenterOpen(true) : undefined} hasUnreadNotifications={screen === 'settings' && unreadNoticeCount > 0} /></PhotoReadableBand>}
 
-        {!firstRunDemoActive && !photoTopImageUri && (screen === 'home' || screen === 'timeline' || screen === 'analysis') && <PhotoTopEntry label={screen === 'home' ? 'ホームのトップ画' : screen === 'timeline' ? '予定のトップ画' : '分析のトップ画'} hint={screen === 'home' && photoEntryHint.visible} onPress={() => openScreenPhotoEntry(screen)} designMode={uiDesignMode} chicPalette={chicPalette} />}
-        <ScrollView testID="app-main-scroll" contentInsetAdjustmentBehavior={screen === 'settings' ? 'never' : undefined} automaticallyAdjustContentInsets={screen === 'settings' ? false : undefined} style={screen === 'settings' ? { overflow: 'hidden' } : undefined} contentContainerStyle={[styles.content, screen === 'settings' && { paddingTop: 24 }, screen === 'timeline' && styles.contentTimeline, statusNoticeHeight > 0 && { paddingBottom: Math.max(screen === 'timeline' ? styles.contentTimeline.paddingBottom : styles.content.paddingBottom, getBottomNavTopOffset(uiDesignMode) + 8 + statusNoticeHeight + 16) }]} keyboardShouldPersistTaps="handled">
+        {!firstRunDemoActive && !photoTopImageUri && !inlineCalendarPhotoEntry && (screen === 'home' || screen === 'timeline' || screen === 'analysis') && <PhotoTopEntry label={screen === 'home' ? 'ホームのトップ画' : screen === 'timeline' ? '予定のトップ画' : '分析のトップ画'} hint={screen === 'home' && photoEntryHint.visible} onPress={() => openScreenPhotoEntry(screen)} designMode={uiDesignMode} chicPalette={chicPalette} />}
+        <ScrollView testID="app-main-scroll" contentInsetAdjustmentBehavior={screen === 'settings' ? 'never' : undefined} automaticallyAdjustContentInsets={screen === 'settings' ? false : undefined} style={screen === 'settings' ? { overflow: 'hidden' } : undefined} contentContainerStyle={[styles.content, screen === 'settings' && { paddingTop: 24 }, screen === 'timeline' && styles.contentTimeline, inlineCalendarPhotoEntry && { paddingTop: 8 }, statusNoticeHeight > 0 && { paddingBottom: Math.max(screen === 'timeline' ? styles.contentTimeline.paddingBottom : styles.content.paddingBottom, getBottomNavTopOffset(uiDesignMode) + 8 + statusNoticeHeight + 16) }]} keyboardShouldPersistTaps="handled">
           {screen === 'home' && (
             <HomeScreen
               photoBackgroundVisible={Boolean(photoBackgroundUri)}
@@ -6196,6 +6184,7 @@ export default function App() {
 />
       </SafeAreaView>
     </View>
+    </FamilySharingProvider>
     </FocusRuntimeProvider>
   );
 }

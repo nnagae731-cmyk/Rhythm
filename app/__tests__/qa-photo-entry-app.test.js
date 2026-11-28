@@ -73,6 +73,33 @@ function closeReward(view) {
   if (remaining && Platform.OS === 'ios') act(() => remaining.props.onDismiss?.());
 }
 
+test.each([[667,false,true],[844,false,false],[667,true,false]])('予定表のカメラ行圧縮は小画面・写真未設定だけ height=%i photo=%s', async (height, hasPhoto, inline) => {
+  jest.spyOn(require('react-native'),'useWindowDimensions').mockReturnValue({width:375,height,scale:2,fontScale:1});
+  const {Header}=require('../components/Header'),{PhotoTopEntry}=require('../components/PhotoEntry');
+  const {StyleSheet}=require('react-native');
+  const photoTheme={placement:'background',...(hasPhoto?{topImageUris:{timeline:'file:///timeline.jpg'}}:{})};
+  // A configured but locked Free photo is intentionally hidden. Use Premium
+  // for the visible-banner case; the unconfigured case verifies Free gating.
+  const view=await mount({tier:hasPhoto?'premium':'free',designMode:'dark',photoTheme});
+  fireEvent.press(view.getByRole('tab',{name:'予定'}));
+  // Other time tabs retain the existing standalone entry/banners.
+  expect(view.UNSAFE_getByType(Header).props.onPhoto).toBeUndefined();
+  fireEvent.press(view.getByText('予定表'));
+  expect(Boolean(view.UNSAFE_getByType(Header).props.onPhoto)).toBe(inline);
+  const entries=view.UNSAFE_queryAllByType(PhotoTopEntry).filter(n=>n.props.label==='予定のトップ画');
+  expect(entries).toHaveLength(inline?0:1);
+  if(hasPhoto)expect(entries[0].props.uri).toBe('file:///timeline.jpg');
+  if(inline){
+    expect(StyleSheet.flatten(view.getByTestId('app-main-scroll').props.contentContainerStyle).paddingTop).toBe(8);
+    fireEvent.press(view.getByLabelText('予定のトップ画を設定'));
+    expect(view.getByRole('radio',{name:'予定のトップ画'}).props.accessibilityState.checked).toBe(true);
+    await choosePhoto(view);
+    expect(activeReward(view)).toBeTruthy();
+    expect(picker.requestMediaLibraryPermissionsAsync).not.toHaveBeenCalled();
+    expect(picker.launchImageLibraryAsync).not.toHaveBeenCalled();
+  }
+});
+
 test.each(['minimal', 'dark'])('シンプルでも控えめな入口から写真設定を開ける: %s', async designMode => {
   const view = await mount({ tier: 'premium', designMode, photoTheme: { placement: 'background', topImageUris: { home: 'file:///home.jpg', timeline: 'file:///timeline.jpg', analysis: 'file:///analysis.jpg', wish: 'file:///wish.jpg' } } });
   for (const tab of ['ToDo', '予定', '分析', '叶えたいこと']) {

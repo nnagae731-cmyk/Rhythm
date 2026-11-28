@@ -26,7 +26,7 @@ public final class RhythmFamilyModule: Module {
     }
     AsyncFunction("presentInvite") { (raw: String) async throws in
       let address = try FamilyAddress.parse(familyArguments(raw))
-      let (share, container, title) = try await FamilyStore.shared.invitation(address)
+      let (share, container, title) = try await FamilyStore.shared.invitation(address, managing: true)
       try await MainActor.run { try FamilySharingPresenter.present(share: share, container: container, title: title, group: address) }
     }
   }

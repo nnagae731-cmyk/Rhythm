@@ -72,7 +72,9 @@ export function validateEvent(input: SharedEventInput) {
 export function familySyncStatus(pending: boolean, errorCode?: number): SyncStatus { return errorCode !== undefined ? 'failed' : pending ? 'pending' : 'synced'; }
 export function canUseFamily(access: FamilyAccess, _now: number, writing = false): boolean {
   // No offline time limit (owner decision). Revocation is enforced on reconnect.
-  return access.verified && access.status === 'accepted' && access.permission !== 'none' && (!writing || access.permission === 'readWrite');
+  return access.verified === true && access.status === 'accepted' &&
+    (access.role === 'owner' || access.role === 'participant') &&
+    (access.permission === 'readOnly' || access.permission === 'readWrite') && (!writing || access.permission === 'readWrite');
 }
 export function validateTodo(input: SharedTodoInput) {
   if (!input.title.trim() || input.title.length > 500 || typeof input.done !== 'boolean' || (input.dueAt !== undefined && !time(input.dueAt))) throw Error('Invalid todo input');

@@ -236,7 +236,10 @@ test('Widget/SiriのNative保留完了を本番Appで取り込み、行動・保
  await seed([linked(),ordinary()]);pending=[{id:'native-complete',type:'completeTask',taskId:'linked'}];let view=await boot();
  await waitFor(async()=>expect((await action()).completed).toBe(true),{timeout:10000});expect((await loadRhythmState()).tasks.find(t=>t.id==='linked').done).toBe(true);
  await waitFor(()=>expect(native.saveSnapshot.mock.calls.some(c=>JSON.parse(c[0]).goal?.completedActions===1)).toBe(true),{timeout:10000});
- expect(pending).toHaveLength(0);view.unmount();view=await boot();expect((await action()).completed).toBe(true);
+ // Widget Snapshot can publish before the linked-action durability flush/ACK.
+ // Wait for the real asynchronous ACK, not merely for an earlier snapshot.
+ await waitFor(()=>expect(native.acknowledgePendingWidgetActions).toHaveBeenCalledWith(expect.arrayContaining(['native-complete'])),{timeout:10000});
+ await waitFor(()=>expect(pending).toHaveLength(0),{timeout:10000});view.unmount();view=await boot();expect((await action()).completed).toBe(true);
 },60000);
 test('通知DONEの本番コールバックも関連行動を更新し、取消処理を維持する',async()=>{
  await seed([linked(),ordinary()]);const view=await boot();const cb=Notifications.addNotificationResponseReceivedListener.mock.calls.at(-1)[0];

@@ -97,11 +97,15 @@ public actor FamilyStore: CKSyncEngineDelegate {
     guard r.recordType == "FamilyGroup", (r["isDeleted"] as? NSNumber)?.intValue != 1,
           !archive.zoneDeletes.values.contains(where: { $0.sameZone(address) }),
           !archive.pending.values.contains(where: { $0.kind == "leave" && $0.address.sameZone(address) }) else { throw familyError("Group is unavailable") }
-    if address.scope == "shared" {
-      guard let access = archive.access[address.key], access.status == "accepted", access.permission != "none" else { throw familyError("No family access") }
-      if writing && access.permission != "readWrite" { throw familyError("Family is read-only") }
-    }
+    guard let access = archive.access[address.key], access.status == "accepted",
+          ["readOnly", "readWrite"].contains(access.permission),
+          access.role == (address.scope == "private" ? "owner" : "participant") else { throw familyError("No verified family access") }
+    if writing && access.permission != "readWrite" { throw familyError("Family is read-only") }
     return r
+  }
+  private func ownerGroup(_ address: FamilyAddress) throws -> CKRecord {
+    guard address.scope == "private", archive.access[address.key]?.role == "owner" else { throw familyError("Only verified owner may manage share") }
+    return try group(address, writing: true)
   }
   private func verifyAccess(_ address: FamilyAddress) async throws {
     guard archive.zoneDeletes[address.key] == nil,
@@ -109,17 +113,15 @@ public actor FamilyStore: CKSyncEngineDelegate {
     let root = try cached(address)
     guard root.recordType == "FamilyGroup" else { throw familyError("Not a group") }
     let gen = generation
-    if address.scope == "private" {
-      guard root["creatorId"] as? String == user else { throw familyError("Different group owner") }
-      try commit(notify: archive.access[address.key]?.status != "accepted") { $0.access[address.key] = FamilyAccess(group: address, role: "owner", permission: "readWrite", status: "accepted", checkedAt: Date().timeIntervalSince1970 * 1000) }
-      return
-    }
     do {
-      let fresh = try await database("shared").record(for: address.id)
-      guard let shareID = fresh.share?.recordID, let share = try await database("shared").record(for: shareID) as? CKShare,
-            let participant = share.currentUserParticipant, participant.acceptanceStatus == .accepted, [CKShare.ParticipantPermission.readOnly, .readWrite].contains(participant.permission) else { throw familyError("Share no longer accessible") }
+      let fresh = try await database(address.scope).record(for: address.id)
+      guard let shareID = fresh.share?.recordID, let share = try await database(address.scope).record(for: shareID) as? CKShare,
+            share.publicPermission == .none,
+            let participant = share.currentUserParticipant, participant.acceptanceStatus == .accepted,
+            participant.role == (address.scope == "private" ? .owner : .privateUser),
+            [CKShare.ParticipantPermission.readOnly, .readWrite].contains(participant.permission) else { throw familyError("Share no longer accessible") }
       guard gen == generation else { throw familyError("Account changed") }
-      let access = FamilyAccess(group: address, role: "participant", permission: participant.permission == .readWrite ? "readWrite" : "readOnly", status: "accepted", checkedAt: Date().timeIntervalSince1970 * 1000)
+      let access = FamilyAccess(group: address, role: address.scope == "private" ? "owner" : "participant", permission: participant.permission == .readWrite ? "readWrite" : "readOnly", status: "accepted", checkedAt: Date().timeIntervalSince1970 * 1000)
       if access.permission == "readOnly", archive.pending.values.contains(where: { $0.kind == "save" && $0.address.sameZone(address) }) {
         try purge(address.id.zoneID, scope: address.scope)
         try commit { $0.access[address.key] = access }
@@ -131,12 +133,14 @@ public actor FamilyStore: CKSyncEngineDelegate {
     } catch {
       guard gen == generation else { throw familyError("Account changed") }
       let code = (error as? CKError)?.code
-      if code == .permissionFailure || code == .unknownItem || code == .zoneNotFound || (error as NSError).domain == "RhythmFamily" {
+      if address.scope == "shared" && (code == .permissionFailure || code == .unknownItem || code == .zoneNotFound || (error as NSError).domain == "RhythmFamily") {
         try purge(address.id.zoneID, scope: address.scope); throw error
       }
-      // Owner-approved policy: last verified access is usable offline with no
-      // time limit. A reconnect/permission failure revalidates and purges it.
-      _ = try group(address)
+      // Only a known network outage may use previously verified offline access.
+      // Unknown/authentication/service errors must not be interpreted as approval.
+      if code == .networkUnavailable || code == .networkFailure { _ = try group(address); return }
+      try commit { $0.access[address.key]?.permission = "none"; $0.syncStates[address.key] = FamilySyncState(record: address, state: "failed", errorCode: code?.rawValue ?? -1) }
+      throw error
     }
   }
   private func refreshAccess() async {
@@ -222,6 +226,10 @@ public actor FamilyStore: CKSyncEngineDelegate {
       return ["conflicts": qaConflicts, "permissionFailures": qaPermissionFailures, "automaticallySync": qaAutomaticSync]
     case "debugProbeReadOnlyWrite":
       return try await probeReadOnlyWrite(FamilyAddress.parse(args["group"]))
+    case "debugProbeShareAuthority":
+      return try await probeShareAuthority(FamilyAddress.parse(args["group"]), kind: args["kind"] as? String ?? "", confirmation: args["confirmation"] as? String ?? "")
+    case "debugProbeUninvitedAcceptance":
+      return try await probeUninvitedAcceptance(args["url"] as? String ?? "", confirmation: args["confirmation"] as? String ?? "")
 #endif
     case "initialize": return ["available": true]
     case "snapshot": return try snapshot()
@@ -261,13 +269,12 @@ public actor FamilyStore: CKSyncEngineDelegate {
       guard let name = args["displayName"] as? String, !name.isEmpty, let color = args["color"] as? String else { throw familyError("Invalid profile") }
       return try saveProfile(r, scope: a.scope, name: name, color: color).json
     case "setMemberProfile":
-      let a = try FamilyAddress.parse(args["group"]), r = try group(a, writing: true)
-      guard a.scope == "private", r["creatorId"] as? String == user,
-            let identity = args["userId"] as? String, let name = args["displayName"] as? String, !name.isEmpty,
+      let a = try FamilyAddress.parse(args["group"]), r = try ownerGroup(a)
+      guard let identity = args["userId"] as? String, let name = args["displayName"] as? String, !name.isEmpty,
             let color = args["color"] as? String else { throw familyError("Only owner may assign member profiles") }
       let participants = try await members(a)
       guard requestGeneration == generation else { throw familyError("Account changed") }
-      guard participants.contains(where: { $0["id"] as? String == identity }) else { throw familyError("Not a share participant") }
+      guard participants.contains(where: { $0["id"] as? String == identity && $0["status"] as? String == "accepted" }) else { throw familyError("Not an accepted share participant") }
       return try saveProfile(r, scope: a.scope, name: name, color: color, memberIdentity: identity).json
     case "saveEvent", "saveTodo": return try saveItem(operation, args: args).json
     case "removeRecord":
@@ -282,7 +289,7 @@ public actor FamilyStore: CKSyncEngineDelegate {
       let a = try FamilyAddress.parse(args["group"]), root = try group(a)
       let abandoned = archive.pending.values.filter { $0.address.sameZone(a) && $0.kind == "save" }
       if operation == "stopGroup" {
-        guard a.scope == "private", root["creatorId"] as? String == user else { throw familyError("Only owner can delete group") }
+        _ = try ownerGroup(a)
         try commit { next in
           next.zoneDeletes[a.key] = a
           next.access[a.key]?.status = "stopped"
@@ -411,6 +418,9 @@ public actor FamilyStore: CKSyncEngineDelegate {
   }
   func accept(_ metadata: CKShare.Metadata) async throws {
     guard metadata.containerIdentifier == Self.containerID else { throw familyError("Different CloudKit container") }
+    guard metadata.share.publicPermission == .none, metadata.participantRole == .privateUser,
+          let rootID = metadata.hierarchicalRootRecordID, rootID.recordName == "group",
+          rootID.zoneID.zoneName.hasPrefix("rhythm-family-") else { throw familyError("Only an invited private group participant may join") }
     guard metadata.participantStatus == .pending || metadata.participantStatus == .accepted else { throw familyError("Invitation is no longer usable") }
     try await prepare()
     let gen = generation
@@ -426,26 +436,24 @@ public actor FamilyStore: CKSyncEngineDelegate {
     }
     // A member's profile is explicit input via setProfile, never a fabricated name.
   }
-  func invitation(_ address: FamilyAddress, createIfMissing: Bool = true) async throws -> (CKShare, CKContainer, String) {
-    try await prepare(); _ = try group(address)
+  func invitation(_ address: FamilyAddress, managing: Bool = false) async throws -> (CKShare, CKContainer, String) {
+    try await prepare(); try await verifyAccess(address); _ = try group(address)
+    if managing { _ = try ownerGroup(address) }
     let gen = generation
     let fresh = try await database(address.scope).record(for: address.id)
     guard gen == generation else { throw familyError("Account changed") }
-    let share: CKShare
-    if let shareID = fresh.share?.recordID, let saved = try await database(address.scope).record(for: shareID) as? CKShare { share = saved }
-    else {
-      guard createIfMissing, address.scope == "private" else { throw familyError("Share no longer available") }
-      let new = CKShare(rootRecord: fresh); new.publicPermission = .none
-      new[CKShare.SystemFieldKey.title] = fresh["name"]
-      let saved = try await database("private").modifyRecords(saving: [fresh, new], deleting: [], savePolicy: .ifServerRecordUnchanged, atomically: true)
-      _ = try saved.saveResults[fresh.recordID]!.get()
-      guard let result = try saved.saveResults[new.recordID]!.get() as? CKShare else { throw familyError("Invalid share") }; share = result
-    }
+    // Never recreate a revoked/stopped share merely to display participants/UI.
+    guard let shareID = fresh.share?.recordID,
+          let share = try await database(address.scope).record(for: shareID) as? CKShare else { throw familyError("Share no longer available") }
     guard gen == generation else { throw familyError("Account changed") }
+    guard share.publicPermission == .none, let participant = share.currentUserParticipant,
+          participant.acceptanceStatus == .accepted,
+          participant.role == (address.scope == "private" ? .owner : .privateUser),
+          !managing || participant.role == .owner else { throw familyError("Private share ownership could not be verified") }
     return (share, container, fresh["name"] as? String ?? "")
   }
   private func members(_ address: FamilyAddress) async throws -> [[String: Any]] {
-    let (share, _, _) = try await invitation(address, createIfMissing: false)
+    let (share, _, _) = try await invitation(address)
     let profiles = try archive.records.values.map(unarchiveRecord).filter { $0.recordType == "FamilyMember" && $0.recordID.zoneID == address.id.zoneID && ($0["isDeleted"] as? NSNumber)?.intValue != 1 }
     return share.participants.map { p in
       let id = p.userIdentity.userRecordID?.recordName
@@ -462,7 +470,21 @@ public actor FamilyStore: CKSyncEngineDelegate {
     do {
       try await prepare()
       if address.scope == "private" {
-        _ = try await execute("stopGroup", args: ["group": address.json])
+        // The system has already deleted CKShare. Do not require that deleted
+        // share to be fetched again, or trust editable creatorId fields.
+        guard archive.access[address.key]?.role == "owner" else { throw familyError("Owner was not verified") }
+        let gen = generation
+        let root = try await database("private").record(for: address.id)
+        guard gen == generation, root.recordType == "FamilyGroup" else { throw familyError("Owner changed") }
+        let abandoned = archive.pending.values.filter { $0.address.sameZone(address) && $0.kind == "save" }
+        try commit { next in
+          next.zoneDeletes[address.key] = address
+          next.access[address.key]?.status = "stopped"
+          next.syncStates[address.key] = FamilySyncState(record: address, state: "pending")
+          for p in abandoned { next.pending[p.address.key] = nil }
+        }
+        engines["private"]?.state.remove(pendingRecordZoneChanges: abandoned.map { .saveRecord($0.address.id) })
+        engines["private"]?.state.add(pendingDatabaseChanges: [.deleteZone(address.id.zoneID)])
         try await sync()
       } else {
         try commit { $0.access[address.key]?.status = "left" }
@@ -491,7 +513,7 @@ public actor FamilyStore: CKSyncEngineDelegate {
         let root = try await database("shared").record(for: address.id)
         if let shareID = root.share?.recordID,
            let share = try await database("shared").record(for: shareID) as? CKShare,
-           let participant = share.currentUserParticipant,
+           share.publicPermission == .none, let participant = share.currentUserParticipant, participant.role == .privateUser,
            participant.acceptanceStatus == .accepted, participant.permission == .readOnly {
           readOnly = FamilyAccess(group: address, role: "participant", permission: "readOnly", status: "accepted", checkedAt: Date().timeIntervalSince1970 * 1000)
         }
@@ -502,6 +524,75 @@ public actor FamilyStore: CKSyncEngineDelegate {
     if let readOnly { try commit { $0.access[address.key] = readOnly } }
   }
 
+#if DEBUG
+  private func probeUninvitedAcceptance(_ raw: String, confirmation: String) async throws -> [String: Any] {
+    guard confirmation.hasPrefix("QA_SECURITY_"), let url = URL(string: raw), url.scheme == "https",
+          ["icloud.com", "www.icloud.com"].contains(url.host ?? ""), url.path.hasPrefix("/share/"),
+          url.user == nil, url.password == nil, url.port == nil else { throw familyError("Invalid disposable QA invitation") }
+    let gen = generation
+    let metadata: CKShare.Metadata
+    do { metadata = try await container.shareMetadata(for: url) }
+    catch {
+      guard gen == generation else { throw familyError("Account changed") }
+      let code = (error as? CKError)?.code
+      return ["serverRejected": code == .permissionFailure, "cloudKitErrorCode": code?.rawValue ?? -1, "unexpectedWrite": false, "stage": "metadata"]
+    }
+    guard gen == generation, metadata.containerIdentifier == Self.containerID, metadata.share.publicPermission == .none,
+          metadata.share[CKShare.SystemFieldKey.title] as? String == confirmation,
+          metadata.participantRole != .owner,
+          metadata.participantStatus != .pending, metadata.participantStatus != .accepted else { throw familyError("Use an uninvited account and a confirmed disposable share") }
+    do {
+      // Intentionally bypass the production invitation guard, only for this QA.
+      _ = try await container.accept(metadata)
+      guard gen == generation else { throw familyError("Account changed") }
+      return ["serverRejected": false, "unexpectedWrite": true, "requiresOwnerRecovery": true]
+    } catch {
+      guard gen == generation else { throw familyError("Account changed") }
+      let code = (error as? CKError)?.code
+      return ["serverRejected": code == .permissionFailure, "cloudKitErrorCode": code?.rawValue ?? -1, "unexpectedWrite": false, "stage": "accept"]
+    }
+  }
+
+  // Explicit destructive QA only: use a NEW, disposable QA_SECURITY_ group.
+  // It never reads personal state or inserts anything into cache/outbox.
+  private func probeShareAuthority(_ address: FamilyAddress, kind: String, confirmation: String) async throws -> [String: Any] {
+    guard address.scope == "shared", ["elevateSelf", "changeOwnerPermission", "stopGroup"].contains(kind) else { throw familyError("Invalid participant QA probe") }
+    try await verifyAccess(address)
+    let root = try group(address)
+    guard let name = root["name"] as? String, name.hasPrefix("QA_SECURITY_"), confirmation == name else { throw familyError("A disposable QA_SECURITY_ group and exact confirmation are required") }
+    let gen = generation
+    let fresh = try await database("shared").record(for: address.id)
+    guard let shareID = fresh.share?.recordID, let share = try await database("shared").record(for: shareID) as? CKShare,
+          gen == generation, share.publicPermission == .none,
+          let participant = share.currentUserParticipant, participant.role == .privateUser,
+          participant.acceptanceStatus == .accepted else { throw familyError("Not a verified private participant") }
+    if kind == "elevateSelf", participant.permission != .readOnly { throw familyError("Elevation probe requires readOnly") }
+    do {
+      if kind == "stopGroup" {
+        let result = try await database("shared").modifyRecords(saving: [], deleting: [address.id], atomically: true)
+        guard let deleted = result.deleteResults[address.id] else { throw familyError("Missing probe result") }
+        try deleted.get()
+      } else {
+        // Mutate the fetched CKShare ONLY in DEBUG, bypassing app authorization.
+        if kind == "elevateSelf" { participant.permission = .readWrite }
+        else { share.owner.permission = .readOnly }
+        let result = try await database("shared").modifyRecords(saving: [share], deleting: [], savePolicy: .ifServerRecordUnchanged, atomically: true)
+        guard let saved = result.saveResults[share.recordID] else { throw familyError("Missing probe result") }
+        _ = try saved.get()
+      }
+      guard gen == generation else { throw familyError("Account changed") }
+      // Never report success. Owner must recover/discard this disposable fixture.
+      return ["serverRejected": false, "unexpectedWrite": true, "requiresOwnerRecovery": true]
+    } catch {
+      guard gen == generation else { throw familyError("Account changed") }
+      let batch = error as? CKError
+      let itemID = kind == "stopGroup" ? address.id : share.recordID
+      let specific = (batch?.partialErrorsByItemID?[itemID] as? CKError) ?? batch
+      return ["serverRejected": specific?.code == .permissionFailure, "cloudKitErrorCode": specific?.code.rawValue ?? -1, "unexpectedWrite": false]
+    }
+  }
+
+#endif
 #if DEBUG
   private func probeReadOnlyWrite(_ address: FamilyAddress) async throws -> [String: Any] {
     guard address.scope == "shared", let user else { throw familyError("QA probe requires participant") }
@@ -554,7 +645,7 @@ extension FamilyStore {
     syncEngine.state.remove(pendingRecordZoneChanges: stale)
     var changes = syncEngine.state.pendingRecordZoneChanges.filter { change in
       guard context.options.scope.contains(change) else { return false }
-      if case .saveRecord(let id) = change, scope == "shared" {
+      if case .saveRecord(let id) = change {
         let root = FamilyAddress(scope: scope, id: CKRecord.ID(recordName: "group", zoneID: id.zoneID))
         return (try? group(root, writing: true)) != nil
       }
