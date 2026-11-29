@@ -75,8 +75,8 @@ test.each([['owner','共有を停止する','共有を停止','stopGroup'],['par
  fireEvent.press(view.getByText(label));expect(api[method]).not.toHaveBeenCalled();const buttons=alert.mock.calls.at(-1)[2];buttons.find(b=>b.style==='cancel').onPress?.();expect(api[method]).not.toHaveBeenCalled();
  act(()=>buttons.find(b=>b.text===confirm).onPress());await waitFor(()=>expect(api[method]).toHaveBeenCalledWith(root));
 });
-test('複数の実グループがある場合は追加作成や権限操作を出さない',async()=>{
- const other={...root,zoneName:'other'};const api=service(snap({records:[root,other],access:[access,{...access,group:other}]}));const view=await open(api);expect(view.getByText(/複数のグループへの参加/)).toBeTruthy();expect(view.queryByText('グループを作成する')).toBeNull();expect(api.members).not.toHaveBeenCalled();
+test('新仕様：複数の実グループを一覧表示し、選択したグループだけを管理する',async()=>{
+ const other={...root,zoneName:'other'};const api=service(snap({records:[root,other],access:[access,{...access,group:other}]}));const view=await open(api);expect(view.queryByText(/このバージョンは1グループ/)).toBeNull();expect(view.getAllByLabelText(/^グループ管理：実グループ/)).toHaveLength(2);expect(view.getByText('グループを作成')).toBeTruthy();expect(view.getByText('招待から参加')).toBeTruthy();expect(api.members).toHaveBeenCalledWith(root);expect(api.members).toHaveBeenCalledWith(other);expect(view.queryByText('共有を停止する')).toBeNull();fireEvent.press(view.getAllByLabelText(/^グループ管理：実グループ/)[1]);expect(view.getByText('共有を停止する')).toBeTruthy();
 });
 test('作成直前に別端末で参加済みになった場合は重複作成しない',async()=>{
  const api=service(snap({records:[],access:[]}));const view=await open(api);fireEvent.changeText(view.getByLabelText('共有のグループ名'),'予定');fireEvent.changeText(view.getByLabelText('共有の表示名'),'私');api.snapshot.mockResolvedValue(ok(snap()));

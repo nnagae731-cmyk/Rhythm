@@ -5160,7 +5160,7 @@ export default function App() {
 
   return (
     <FocusRuntimeProvider options={focusControllerOptions}>
-    <FamilySharingProvider enabled={hydrated && !firstRunDemoActive} headerEntryEnabled={screen === 'timeline' && !firstRunDemoActive} onImportEvent={importSharedEvent} designMode={uiDesignMode} chicPalette={chicPalette}>
+    <FamilySharingProvider premiumCanCreate={storePremiumAccess} entitlementsResolved={storeKitEntitlementsResolved} onPremium={() => openPremiumFeature()} enabled={hydrated && !firstRunDemoActive} headerEntryEnabled={screen === 'timeline' && !firstRunDemoActive} onImportEvent={importSharedEvent} designMode={uiDesignMode} chicPalette={chicPalette}>
     <View onTouchStart={noteSyncInteraction} style={{ flex: 1, backgroundColor: imageDesignBackground?.background ?? (uiDesignMode === 'chic' ? getChicPatternVisual(effectiveChicPattern, chicPalette).background : theme.colors.screenBackground) }}>
       {imageDesignBackground && imageDesignBackgroundSize && <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, { overflow: 'hidden', backgroundColor: imageDesignBackground.background }]}><Image source={imageDesignBackground.source} style={[imageDesignBackgroundSize, { position: 'absolute', top: 0, alignSelf: 'center' }]} /></View>}
       <SafeAreaView style={[styles.safe, uiDesignMode === 'minimal' && styles.safeMinimal, uiDesignMode === 'dark' && styles.safeDark, designMode === 'photo' && styles.safePhoto, !hydrated && { opacity: 0 }, { backgroundColor: 'transparent' }]}>

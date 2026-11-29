@@ -1,7 +1,8 @@
 import { dateKey } from '../schedule/dateTimeUtils';
 import { formatJapaneseDateKey } from '../schedule/dateDisplay';
-import { recordKey, type FamilyRecord, type FamilySnapshot, type RecordAddress } from './records';
-import { familySettingsGroups, type FamilySettingsMember } from './familySettingsModel';
+import { type FamilyRecord, type FamilySnapshot, type RecordAddress } from './records';
+import { type FamilySettingsMember } from './familySettingsModel';
+import { integratedSharingItems } from './sharedGroupModel';
 
 export type SharingMemberFilter = 'all' | 'self' | `member:${string}`;
 export function acceptedSharingMembers(members: FamilySettingsMember[]) {
@@ -13,12 +14,7 @@ export function acceptedSharingMembers(members: FamilySettingsMember[]) {
 }
 export function sharingItems(snapshot: FamilySnapshot | undefined, group: RecordAddress | undefined) {
   if (!snapshot || !group) return [];
-  if (!familySettingsGroups(snapshot).some(root => recordKey(root) === recordKey(group))) return [];
-  const seen = new Set<string>();
-  return snapshot.records.filter(record => {
-    if (!['SharedEvent', 'SharedTodo'].includes(record.type) || record.fields.isDeleted === 1 || record.scope !== group.scope || record.ownerName !== group.ownerName || record.zoneName !== group.zoneName) return false;
-    const key = recordKey(record); if (seen.has(key)) return false; seen.add(key); return true;
-  });
+  return integratedSharingItems(snapshot, { group });
 }
 export function matchesSharingMember(record: FamilyRecord, filter: SharingMemberFilter, userId: string) {
   return filter === 'all' || record.fields.creatorId === (filter === 'self' ? userId : filter.slice('member:'.length));

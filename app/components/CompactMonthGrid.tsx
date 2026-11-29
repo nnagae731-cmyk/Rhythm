@@ -3,7 +3,6 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { monthCells, MONTH_PERSONAL_DOT_LIMIT } from '../features/schedule/monthCalendar';
 import { formatJapaneseDateKey } from '../features/schedule/dateDisplay';
 import { ChicThemePalette, DesignMode, getThemeTokens } from '../theme';
-import { withCalendarBandAlpha } from './CalendarMarkPicker';
 
 type Props = {
   year: number; month: number; selectedDate: string; today: string;
@@ -34,7 +33,7 @@ export function CompactMonthGrid(props: Props) {
           {count > MONTH_PERSONAL_DOT_LIMIT && <Text style={[local.more, { color: theme.secondaryText }]}>+</Text>}
           {marks[cell.key] && <Text numberOfLines={1} style={local.mark}>{marks[cell.key]}</Text>}
         </View>
-        {shared.length > 0 && <View style={{ width: '100%', alignItems: 'center', gap: 1, marginTop: 1 }}>{shared.slice(0, 2).map((item, index) => <View key={index} testID={`sharing-band-${cell.key}-${index}`} style={{ width: '78%', height: 4, borderRadius: 2, borderWidth: 1, borderColor: item.color, backgroundColor: withCalendarBandAlpha(item.color, 0.24) }} />)}{shared.length > 2 && <Text style={[local.more, { color: theme.secondaryText }]}>＋{shared.length - 2}</Text>}</View>}
+        {shared.length > 0 && <View style={{ width: '100%', alignItems: 'center', gap: 1, marginTop: 1 }}>{shared.slice(0, 2).map((item, index) => <View key={index} testID={`sharing-band-${cell.key}-${index}`} style={{ width: '78%', height: 4, borderRadius: 2, borderWidth: 0.5, borderColor: theme.secondaryText, backgroundColor: item.color }} />)}{shared.length > 2 && <Text style={[local.more, { color: theme.secondaryText }]}>＋{shared.length - 2}</Text>}</View>}
       </Pressable>;
     })}</View>
   </View>;

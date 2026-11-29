@@ -14,8 +14,9 @@ import { CalendarMarks, Category, DeparturePlan, DeparturePreparationStatus, Tas
 import { CalendarMarkPicker, DesignCalendarPlanActions } from './CalendarMarkPicker';
 import { Pressable, Text, View } from 'react-native';
 import { useSharedUI } from '../features/sharing/FamilySettingsCard';
-import { SharingMemberFilters, SharingAgendaItem } from '../features/sharing/SharingViews';
-import { acceptedSharingMembers, sharingItems, sharingItemOnDate, sharingAuthor, matchesSharingMember, type SharingMemberFilter } from '../features/sharing/sharingCalendarModel';
+import { SharingMemberFilters, SharingAgendaItem, SharingGroupFilters } from '../features/sharing/SharingViews';
+import { integratedSharingItems, sharedRecordGroup, sharingGroupColor } from '../features/sharing/sharedGroupModel';
+import { acceptedSharingMembers, sharingItemOnDate, matchesSharingMember, type SharingMemberFilter } from '../features/sharing/sharingCalendarModel';
 import { recordKey } from '../features/sharing/records';
 import { CompactMonthGrid } from './CompactMonthGrid';
 import { externalEventOnDate, uniqueCalendarEvents } from '../features/schedule/monthCalendar';
@@ -132,15 +133,20 @@ export function TaskScheduleCalendar({ tasks, plans, externalEvents, now, design
   const [selectedDate, setSelectedDate] = useState(dateKey(now));
   const [scheduleFilter, setScheduleFilter] = useState<'all' | 'tasks' | 'plans'>('all');
   const sharing = useSharedUI();
+  const [selectedGroup, setSelectedGroup] = useState('all');
   const [selectedMember, setSelectedMember] = useState<SharingMemberFilter>('all');
-  const groupKey = sharing?.group ? recordKey(sharing.group) : '';
-  useEffect(() => { setSelectedMember('all'); }, [groupKey]);
-  const memberOptions = acceptedSharingMembers(sharing?.members ?? []).filter(member => !member.isSelf).map(member => `member:${member.id}`);
-  const memberFilter: SharingMemberFilter = sharing?.group && (selectedMember === 'all' || selectedMember === 'self' || memberOptions.includes(selectedMember)) ? selectedMember : 'all';
-  const showPersonal = memberFilter === 'all' || memberFilter === 'self';
+  const groupKey = JSON.stringify([sharing?.snapshot?.userId, sharing?.groups.map(recordKey).sort()]);
+  const chosenGroup = sharing?.groups.find(group => recordKey(group) === selectedGroup);
+  const groupFilter = selectedGroup === 'personal' ? 'personal' : chosenGroup ? { group: chosenGroup } : 'all';
+  const memberGroup = chosenGroup ?? (sharing?.groups.length === 1 ? sharing.groups[0] : undefined);
+  useEffect(() => { setSelectedMember('all'); }, [groupKey, selectedGroup]);
+  const groupMembers = memberGroup && sharing ? sharing.membersByGroup[recordKey(memberGroup)] ?? [] : [];
+  const memberOptions = acceptedSharingMembers(groupMembers).filter(member => !member.isSelf).map(member => `member:${member.id}`);
+  const memberFilter: SharingMemberFilter = memberGroup && selectedGroup !== 'personal' && (selectedMember === 'all' || selectedMember === 'self' || memberOptions.includes(selectedMember)) ? selectedMember : 'all';
+  const showPersonal = !chosenGroup && (memberFilter === 'all' || memberFilter === 'self');
   const personalTasks = showPersonal ? tasks : [];
   const personalPlans = showPersonal ? plans : [];
-  const sharedRecords = sharingItems(sharing?.snapshot, sharing?.group).filter(record => matchesSharingMember(record, memberFilter, sharing?.snapshot?.userId ?? '') && (scheduleFilter === 'all' || (scheduleFilter === 'tasks' ? record.type === 'SharedTodo' : record.type === 'SharedEvent')));
+  const sharedRecords = integratedSharingItems(sharing?.snapshot, groupFilter).filter(record => matchesSharingMember(record, memberFilter, sharing?.snapshot?.userId ?? '') && (scheduleFilter === 'all' || (scheduleFilter === 'tasks' ? record.type === 'SharedTodo' : record.type === 'SharedEvent')));
   const selectedSharedRecords = sharedRecords.filter(record => sharingItemOnDate(record, selectedDate, dateKey(now)));
   useEffect(() => {
     if (!focusDate) return;
@@ -250,13 +256,15 @@ export function TaskScheduleCalendar({ tasks, plans, externalEvents, now, design
         </View>
       </View>
       <ScheduleFilterChips value={scheduleFilter} designMode={designMode} chicPalette={chicPalette} onChange={setScheduleFilter} compact />
-      <SharingMemberFilters value={memberFilter} onChange={setSelectedMember} designMode={designMode} chicPalette={chicPalette} />
-      <CompactMonthGrid sharedMarkers={key => sharedRecords.filter(record => sharingItemOnDate(record, key, dateKey(now))).map(record => ({ color: sharingAuthor(record, sharing?.snapshot, sharing?.members ?? []).color ?? theme.colors.primaryAccent }))} year={year} month={month} selectedDate={selectedDate} today={dateKey(now)} designMode={designMode} chicPalette={chicPalette} marks={calendarMarks} onSelect={(key) => { setSelectedDate(key); const date = dateForReminder(key, '12:00'); setMonthDate(new Date(date.getFullYear(), date.getMonth(), 1)); }} personalCount={(key) =>
+      <SharingGroupFilters value={chosenGroup ? selectedGroup : selectedGroup === 'personal' ? 'personal' : 'all'} onChange={setSelectedGroup} designMode={designMode} chicPalette={chicPalette} />
+      {selectedGroup !== 'personal' && <SharingMemberFilters group={memberGroup} value={memberFilter} onChange={setSelectedMember} designMode={designMode} chicPalette={chicPalette} />}
+      <CompactMonthGrid sharedMarkers={key => sharedRecords.filter(record => sharingItemOnDate(record, key, dateKey(now))).map(record => { const root = sharing?.snapshot && sharedRecordGroup(sharing.snapshot, record); return { color: root ? sharingGroupColor(root) : theme.colors.primaryAccent }; })} year={year} month={month} selectedDate={selectedDate} today={dateKey(now)} designMode={designMode} chicPalette={chicPalette} marks={calendarMarks} onSelect={(key) => { setSelectedDate(key); const date = dateForReminder(key, '12:00'); setMonthDate(new Date(date.getFullYear(), date.getMonth(), 1)); }} personalCount={(key) =>
         (scheduleFilter === 'plans' ? 0 : personalTasks.filter(task => isRegularVisibleTask(task) && taskDates(task).includes(key)).length)
         + (scheduleFilter === 'tasks' ? 0 : personalPlans.filter(plan => isPlanOnDate(plan, key)).length + calendarExternalEvents.filter(event => externalEventOnDate(event, key)).length)
       } />
       <Text style={{ color: theme.colors.secondaryText, fontSize: 11, marginTop: 4 }}>● 予定・やること　下線：今日　枠：選択日</Text>
       {sharing?.group && <Text style={{ color: theme.colors.secondaryText, fontSize: 11, marginTop: 2 }}>帯：みんなの予定・やること</Text>}
+      {sharing && sharing.groups.length > 1 && <Text style={{ color: theme.colors.secondaryText, fontSize: 11 }}>帯の色：グループ　＋：省略あり（選択日の一覧で確認）</Text>}
     </View>
 
     <View style={[styles.scheduleAgendaHeader, isDark && styles.darkPanel, designMode === 'chic' && chicPalette && { backgroundColor: chicPalette.surfaceSubtle, borderColor: chicPalette.border }]}><Text style={[styles.sectionTitle, isDark && styles.darkBodyText, designMode === 'chic' && chicPalette && { color: chicPalette.textPrimary }]}>{formatJapaneseDateKey(selectedDate)} の予定</Text><Text style={[styles.sectionSub, isDark && styles.darkMutedText, designMode === 'chic' && chicPalette && { color: chicPalette.textSecondary }]}>{visibleSelectedTasks.length + visibleSelectedCompletedTasks.length + visibleSelectedPlans.length + visibleSelectedExternalEvents.length + selectedSharedRecords.length}件</Text></View>

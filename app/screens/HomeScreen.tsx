@@ -9,6 +9,7 @@ import { categories } from '../features/tasks/taskUtils';
 import { OnboardingHint } from '../features/onboarding/OnboardingHint';
 import { TaskListSheet } from '../components/TaskListSheet';
 import { selectCurrentTask, selectNextUpcomingItem } from '../features/tasks/taskSelectors';
+import { SharedTodoSection } from '../features/sharing/SharingViews';
 type TaskSortOrder = 'recommended' | 'scheduled' | 'priority' | 'created';
 const taskSortOptions: { id: TaskSortOrder; label: string }[] = [
   { id: 'recommended', label: 'おすすめ' },
@@ -349,6 +350,7 @@ export function HomeScreen({
         </React.Fragment>
       ); })}
       </>}
+      {homeTab !== 'routine' && <SharedTodoSection selectionMode={selectionMode} now={now} mode={homeTab === 'now' ? 'now' : 'list'} designMode={designMode} chicPalette={chicPalette} />}
       <Modal visible={categoryPickerOpen} transparent animationType="fade" onRequestClose={() => setCategoryPickerOpen(false)}>
         <Pressable style={styles.bucketModalBackdrop} onPress={() => setCategoryPickerOpen(false)}>
           <Pressable style={[styles.bucketModalCard, { backgroundColor: popupSurface, borderColor: popupBorder }]} onPress={(event) => event.stopPropagation()}>

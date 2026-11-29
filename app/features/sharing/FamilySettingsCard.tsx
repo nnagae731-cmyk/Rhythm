@@ -1,19 +1,23 @@
 import React, { createContext, useContext, useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, AppState, InteractionManager, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { familySharing, type FamilyResult } from './familySharing';
+import { familySharing, type FamilyResult, type FamilyItemCommit } from './familySharing';
+import { createSharingTrace, type SharingTrace } from './sharingPerformance';
 import { canUseFamily, recordKey, type FamilySnapshot, type FamilyRecord, type FamilyAccess, type RecordAddress, type SharedEventInput, type SharedTodoInput } from './records';
 import { SharedItemEditor } from './SharedItemEditor';
+import { SharingHelp } from './SharingHelp';
 import { unchangedSharedItem } from './sharedItemDraft';
 import type { SharedImportRequest } from './sharedEventImport';
 import { familyMemberStatusLabel, familySettingsGroups, familySettingsSyncLabel, familySettingsMembers, type FamilySettingsMember } from './familySettingsModel';
 import { acceptedSharingMembers, sharingItemTime } from './sharingCalendarModel';
+import { sameSharingZone, sharingGroupAccess, sharingGroupColor, sharingGroupLabel, sharingMembershipCount, sharingOwnedCount, sharingAdmissionDecision, sharedRecordGroup } from './sharedGroupModel';
 import { ChicThemePalette, DesignMode, getThemeTokens } from '../../theme';
 
-type Props = { designMode: DesignMode; chicPalette?: ChicThemePalette; api?: typeof familySharing; onImportEvent?: (request: SharedImportRequest) => Promise<void> };
+type Props = { designMode: DesignMode; chicPalette?: ChicThemePalette; api?: typeof familySharing; onImportEvent?: (request: SharedImportRequest) => Promise<void>; premiumCanCreate?: boolean; entitlementsResolved?: boolean; onPremium?: () => void };
 type SharedUI = {
   snapshot?: FamilySnapshot; group?: FamilyRecord; access?: FamilyAccess; members: FamilySettingsMember[];
+  groups: FamilyRecord[]; membersByGroup: Record<string, FamilySettingsMember[]>;
   loading: boolean; status: string; needsReview: boolean; canWrite: boolean; canOpen: boolean; headerEntryEnabled: boolean;
-  openSettings: () => void; openItem: (record: RecordAddress) => void; openCreate: (kind: 'event' | 'todo') => void;
+  openSettings: () => void; openItem: (record: RecordAddress) => void; openCreate: (kind: 'event' | 'todo', target?: RecordAddress) => void; toggleTodo: (record: RecordAddress) => Promise<boolean>;
 };
 const SharingContext = createContext<SharedUI | null>(null);
 export function useSharedUI() { return useContext(SharingContext); }
@@ -21,27 +25,41 @@ export function SharingPreviewBoundary({ children }: { children: React.ReactNode
 
 const failure = '共有を確認できませんでした。通信状態を確認して、もう一度お試しください。';
 const profileColors = [['青', '#83B5F4'], ['緑', '#7DCEA8'], ['紫', '#B29FE8'], ['桃', '#F3A4C0'], ['橙', '#F3BC76'], ['赤', '#F58B8B']] as const;
+class AdmissionError extends Error { constructor(readonly code: string) { super(code); } }
+const admissionCopy = (code: string) => code === 'premiumRequired' ? 'Free・デザイン買い切りで所有できるグループは1個です。Premiumでは最大5個を作成できます。招待からの参加は無料です。' : code === 'limitReached' ? '所有・参加を合わせて最大5グループです。既存のグループはそのまま利用できます。' : code === 'newBuild' ? 'このビルドでは追加グループの上限を確認できません。対応ビルドへの更新後に作成・参加してください。既存の共有は利用できます。' : '参加・退出などの状態を確認しています。同期後にもう一度お試しください。';
 
 /** One state source and one sheet for settings, calendar and Today. */
-export function FamilySharingProvider({ designMode, chicPalette, api = familySharing, enabled = true, headerEntryEnabled = false, onImportEvent, children }: Props & { enabled?: boolean; headerEntryEnabled?: boolean; children: React.ReactNode }) {
+export function FamilySharingProvider({ designMode, chicPalette, api = familySharing, enabled = true, headerEntryEnabled = false, onImportEvent, premiumCanCreate = false, entitlementsResolved = true, onPremium, children }: Props & { enabled?: boolean; headerEntryEnabled?: boolean; children: React.ReactNode }) {
   const theme = getThemeTokens(designMode, chicPalette?.id ?? 'cool').colors;
   const palette = designMode === 'chic' ? chicPalette : undefined;
   const colors = { text: palette?.textPrimary ?? theme.primaryText, muted: palette?.textSecondary ?? theme.secondaryText,
     surface: palette?.cardSurface ?? theme.surface, border: palette?.border ?? theme.border, accent: palette?.accentStrong ?? theme.primaryAccent };
   const [expanded, setExpanded] = useState(false);
+  const [managedKey, setManagedKey] = useState<string>();
+  const selectedGroupKey = useRef('');
+  const [admissionPanel, setAdmissionPanel] = useState<'create' | 'join'>();
+  const [createTarget, setCreateTarget] = useState<'event' | 'todo'>();
+  const [membersByGroup, setMembersByGroup] = useState<Record<string, FamilySettingsMember[]>>({});
+  const memberMapRef = useRef<Record<string, FamilySettingsMember[]>>({});
+  const admissionSupported = useRef(false);
+  const metadataSupported = useRef(false);
+  const [rename, setRename] = useState<string>();
   const [selectedItem, setSelectedItem] = useState<RecordAddress>();
   const [editor, setEditor] = useState<{ kind: 'event' | 'todo'; original?: FamilyRecord; groupKey: string; userId: string; createNeedsReview?: boolean }>();
   const [profileExpanded, setProfileExpanded] = useState(false);
   const [memberEditor, setMemberEditor] = useState<{ id: string; name: string; color: string; groupKey: string; userId: string }>();
   const [closingForNative, setClosingForNative] = useState(false);
   const afterDismiss = useRef<(() => Promise<unknown>) | undefined>(undefined);
-  const engaged = enabled || expanded || Boolean(selectedItem) || Boolean(editor) || closingForNative;
-  const openSettings = useCallback(() => { setEditor(undefined); setSelectedItem(undefined); setProfileExpanded(false); setExpanded(true); }, []);
-  const openItem = useCallback((record: RecordAddress) => { setEditor(undefined); setExpanded(false); setSelectedItem(record); }, []);
-  const closeSheet = () => { Keyboard.dismiss(); setMemberEditor(undefined); setEditor(undefined); setExpanded(false); setSelectedItem(undefined); };
-  const flushDismiss = useCallback(() => { const task = afterDismiss.current; afterDismiss.current = undefined; if (task) void task().finally(() => setClosingForNative(false)); }, []);
+  const paintTrace = useRef<SharingTrace | undefined>(undefined), editorTrace = useRef<SharingTrace | undefined>(undefined), modalTrace = useRef<SharingTrace | undefined>(undefined);
+  const engaged = enabled || expanded || Boolean(selectedItem) || Boolean(editor) || Boolean(createTarget) || closingForNative;
+  const openSettings = useCallback(() => { setEditor(undefined); setSelectedItem(undefined); setCreateTarget(undefined); setManagedKey(undefined); setAdmissionPanel(undefined); setProfileExpanded(false); setExpanded(true); }, []);
+  const openItem = useCallback((record: RecordAddress) => { const source = snapshotRef.current; const target = source && sharedRecordGroup(source, record); if (!target) return; selectGroup(target); setEditor(undefined); setCreateTarget(undefined); setExpanded(false); setSelectedItem(record); }, []);
+  const closeSheet = () => { Keyboard.dismiss(); setCreateTarget(undefined); setMemberEditor(undefined); setEditor(undefined); setExpanded(false); setSelectedItem(undefined); };
+  const flushDismiss = useCallback(() => { modalTrace.current?.mark('modal_dismissed'); modalTrace.current = undefined; const task = afterDismiss.current; afterDismiss.current = undefined; if (task) void task().finally(() => setClosingForNative(false)); }, []);
 
   const [snapshot, setSnapshot] = useState<FamilySnapshot>();
+  const snapshotRef = useRef<FamilySnapshot | undefined>(undefined);
+  const localCommitSupported = useRef(false), mutationRevision = useRef(0);
   const [members, setMembers] = useState<FamilySettingsMember[]>([]);
   const [memberError, setMemberError] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -59,45 +77,59 @@ export function FamilySharingProvider({ designMode, chicPalette, api = familySha
   const identity = useRef('');
   const profileHydrated = useRef(''), profileDirty = useRef(false);
   const generation = useRef(0);
-  const clear = () => { setSnapshot(undefined); setMembers([]); };
-  const refresh = useCallback(async (): Promise<void> => {
+  const clear = () => { snapshotRef.current = undefined; localCommitSupported.current = false; admissionSupported.current = false; metadataSupported.current = false; setRename(undefined); memberMapRef.current = {}; setMembersByGroup({}); setSnapshot(undefined); setMembers([]); };
+  useEffect(() => { paintTrace.current?.mark('react_commit'); paintTrace.current = undefined; }, [snapshot]);
+  useEffect(() => { if (!editor) { editorTrace.current?.mark('editor_closed'); editorTrace.current = undefined; } }, [editor]);
+  const refresh = useCallback(async (trace?: SharingTrace): Promise<void> => {
     if (!alive.current) return;
     if (reading.current || writing.current) { refreshAgain.current = true; return; }
     refreshAgain.current = false;
     reading.current = true;
+    const refreshStarted = globalThis.performance?.now?.() ?? Date.now();
     const token = generation.current;
+    const revision = mutationRevision.current;
+    const currentRead = () => alive.current && token === generation.current && revision === mutationRevision.current;
     setLoading(true);
     try {
-      const available = await api.availability();
-      if (!alive.current || token !== generation.current) return;
+      const available = trace ? await trace.measure('refresh_availability', () => api.availability()) : await api.availability();
+      if (!currentRead()) return;
       if (!available.ok || !available.value.available) {
         clear(); setError(available.ok || available.code === 'unavailable' ? 'この環境ではiCloudの共有を利用できません。個人の機能はそのまま使えます。' : failure); return;
       }
-      const result = await api.snapshot();
-      if (!alive.current || token !== generation.current) return;
+      localCommitSupported.current = available.value.localItemCommitVersion === 1 && typeof api.commitItem === 'function';
+      admissionSupported.current = available.value.groupAdmissionVersion === 1;
+      metadataSupported.current = available.value.groupMetadataVersion === 1 && typeof api.setGroupName === 'function';
+      const result = trace ? await trace.measure('refresh_snapshot', () => trace.id ? api.snapshot(trace.id) : api.snapshot()) : await api.snapshot();
+      if (!currentRead()) return;
       if (!result.ok) { clear(); setError(failure); return; }
       const next = result.value, groups = familySettingsGroups(next);
       const key = JSON.stringify([next.userId, groups.map(recordKey).sort()]);
       const identityChanged = identity.current !== key;
-      if (identityChanged) { setMemberEditor(undefined); setEditor(undefined); setGroupName(''); setDisplayName(''); setColor(initialColor.current); setInviteURL(''); setNotice(''); setOperationError(''); setMembers([]); identity.current = key; profileHydrated.current = ''; profileDirty.current = false; }
-      setSnapshot(next); setError('');
-      if (groups.length === 1) {
-        const participants = await api.members(groups[0]!);
-        if (!alive.current || token !== generation.current) return;
-        if (participants.ok) {
-          const displayedMembers = familySettingsMembers(next, groups[0]!, participants.value);
+      if (identityChanged) setRename(undefined);
+      if (identityChanged) { memberMapRef.current = {}; setMembersByGroup({}); selectedGroupKey.current = ''; setMemberEditor(undefined); setEditor(undefined); setCreateTarget(undefined); setAdmissionPanel(undefined); setManagedKey(undefined); setGroupName(''); setDisplayName(''); setColor(initialColor.current); setInviteURL(''); setNotice(''); setOperationError(''); setMembers([]); identity.current = key; profileHydrated.current = ''; profileDirty.current = false; }
+      snapshotRef.current = next; setSnapshot(next); setError('');
+      if (groups.length > 0) {
+        const responses = await Promise.all(groups.map(async root => ({ root, result: trace ? await trace.measure('refresh_members', () => api.members(root)) : await api.members(root) })));
+        if (!currentRead()) return;
+        const map = Object.fromEntries(responses.filter(item => item.result.ok).map(item => [recordKey(item.root), familySettingsMembers(next, item.root, item.result.ok ? item.result.value : [])]));
+        memberMapRef.current = map; setMembersByGroup(map);
+        const target = groups.find(root => recordKey(root) === selectedGroupKey.current) ?? groups[0]!;
+        selectedGroupKey.current = recordKey(target);
+        const displayedMembers = map[recordKey(target)];
+        if (displayedMembers) {
           setMembers(displayedMembers); setMemberError(false);
-          if (identityChanged || (profileHydrated.current !== key && !profileDirty.current)) {
+          const profileKey = JSON.stringify([key, recordKey(target)]);
+          if (identityChanged || (profileHydrated.current !== profileKey && !profileDirty.current)) {
             const own = displayedMembers.find(member => member.isSelf);
             setDisplayName(own?.displayName ?? '');
             if (own?.color) setColor(own.color);
-            if (own && (own.displayName || own.color)) profileHydrated.current = key;
+            if (own && (own.displayName || own.color)) profileHydrated.current = profileKey;
           }
         }
         else { setMembers([]); setMemberError(true); }
-      } else { setMembers([]); setMemberError(false); }
-    } catch { if (alive.current && token === generation.current) { clear(); setError(failure); } }
-    finally { if (token === generation.current) { reading.current = false; if (alive.current) setLoading(false); if (refreshAgain.current) { refreshAgain.current = false; void Promise.resolve().then(() => { if (alive.current) void refresh(); }); } } }
+      } else { memberMapRef.current = {}; setMembersByGroup({}); setMembers([]); setMemberError(false); }
+    } catch { if (currentRead()) { clear(); setError(failure); } }
+    finally { trace?.mark('refresh', (globalThis.performance?.now?.() ?? Date.now()) - refreshStarted); if (token === generation.current) { reading.current = false; if (alive.current) setLoading(false); if (refreshAgain.current) { refreshAgain.current = false; void Promise.resolve().then(() => { if (alive.current) void refresh(trace); }); } } }
   }, [api]);
 
   useEffect(() => {
@@ -112,39 +144,84 @@ export function FamilySharingProvider({ designMode, chicPalette, api = familySha
   }, [engaged, api, refresh]);
 
   const groups = snapshot ? familySettingsGroups(snapshot) : [];
-  const group = groups.length === 1 ? groups[0] : undefined;
+  const group = groups.find(root => recordKey(root) === selectedGroupKey.current) ?? groups[0];
+  const showGroupDetail = groups.length <= 1 || Boolean(managedKey);
   const access = snapshot?.access.find(item => group && recordKey(item.group) === recordKey(group));
   const canWrite = Boolean(access && canUseFamily(access, Date.now(), true));
   const owner = access?.role === 'owner';
   const ownMember = members.find(member => member.isSelf);
-  const busy = loading || working;
-  const pending = Boolean(snapshot && (snapshot.pendingCount > 0 || snapshot.syncStates.some(item => item.state !== 'synced')));
+  // Background refresh may run beside a new operation. Native rechecks account,
+  // actual CKShare and the record version; revision guards discard stale reads.
+  const busy = working || (loading && !snapshot);
+  const pending = Boolean(snapshot && (snapshot.admissionPending || snapshot.syncStates.some(item => item.record?.recordName === 'group' && item.state !== 'synced') || (!admissionSupported.current && snapshot.pendingCount > 0)));
 
-  async function perform(action: () => Promise<FamilyResult<unknown>>, message: string): Promise<boolean> {
-    if (writing.current || reading.current) return false;
+  async function perform(action: () => Promise<FamilyResult<unknown>>, message: string, localItem = false, trace?: SharingTrace): Promise<boolean> {
+    if (writing.current || (reading.current && !snapshotRef.current)) return false;
     const token = generation.current;
+    mutationRevision.current += 1;
     writing.current = true; setWorking(true); setNotice(''); setOperationError('');
     try {
       const result = await action();
+      trace?.mark(result.ok ? 'durable_api_returned' : 'operation_failed');
       if (!alive.current || token !== generation.current) return false;
-      if (!result.ok) setOperationError(result.code === 'unavailable' ? 'iCloudを利用できません。個人の機能はそのまま使えます。' : failure);
+      if (!result.ok) { setOperationError(['limitReached', 'premiumRequired', 'checking'].includes(result.code) ? admissionCopy(result.code) : result.code === 'unavailable' ? 'iCloudを利用できません。個人の機能はそのまま使えます。' : failure); if (result.code === 'premiumRequired') requestPremium(); }
       else setNotice(message);
       return result.ok;
-    } catch { if (alive.current && token === generation.current) setOperationError(failure); return false; }
-    finally { writing.current = false; if (alive.current) { setWorking(false); await refresh(); } }
+    } catch (error) { if (alive.current && token === generation.current) { setOperationError(error instanceof AdmissionError ? admissionCopy(error.code) : failure); if (error instanceof AdmissionError && error.code === 'premiumRequired') requestPremium(); } return false; }
+    finally {
+      writing.current = false;
+      if (alive.current) {
+        setWorking(false);
+        // Administrative operations deliberately retain their existing wait.
+        if (localItem) { trace?.mark('refresh_deferred'); void refresh(trace); }
+        else await refresh();
+      }
+    }
   }
-  async function freshGroup(requireWriting = false) {
-    const result = await api.snapshot();
+  async function freshContext(requireWriting = false, trace?: SharingTrace) {
+    const result = trace ? await trace.measure('preflight_snapshot', () => trace.id ? api.snapshot(trace.id) : api.snapshot()) : await api.snapshot();
     if (!result.ok || result.value.userId !== snapshot?.userId) throw Error('Account changed');
     const roots = familySettingsGroups(result.value);
     const match = roots.find(root => group && recordKey(root) === recordKey(group));
     const currentAccess = result.value.access.find(item => match && recordKey(item.group) === recordKey(match));
-    if (roots.length !== 1 || !match || (requireWriting && (!currentAccess || !canUseFamily(currentAccess, 0, true)))) throw Error('Access changed');
-    return match;
+    if (!match || (requireWriting && (!currentAccess || !canUseFamily(currentAccess, 0, true)))) throw Error('Access changed');
+    return { group: match, snapshot: result.value };
   }
-  async function assertNoGroup() {
+  async function freshGroup(requireWriting = false) { return (await freshContext(requireWriting)).group; }
+  async function commitItem(request: FamilyItemCommit, trace: SharingTrace) {
+    const token = generation.current, revision = mutationRevision.current;
+    const result = await trace.measure('native_commit', () => api.commitItem({ ...request, traceId: trace.id }));
+    if (result.ok) {
+      // The receipt is a Native durable local commit, NOT a server sync ack.
+      if (!alive.current || token !== generation.current || revision !== mutationRevision.current || result.value.snapshot.userId !== snapshotRef.current?.userId) throw Error('Account changed');
+      snapshotRef.current = result.value.snapshot;
+      paintTrace.current = trace; setSnapshot(result.value.snapshot); trace.mark('local_state_updated');
+    }
+    return result;
+  }
+  function selectGroup(target: FamilyRecord) {
+    setRename(undefined);
+    selectedGroupKey.current = recordKey(target); setManagedKey(recordKey(target));
+    const displayed = memberMapRef.current[recordKey(target)] ?? [];
+    setMembers(displayed); setMemberError(!memberMapRef.current[recordKey(target)]);
+    setMemberEditor(undefined); setProfileExpanded(false); setAdmissionPanel(undefined);
+    profileDirty.current = false; profileHydrated.current = '';
+    const own = displayed.find(member => member.isSelf); setDisplayName(own?.displayName ?? ''); setColor(own?.color ?? initialColor.current);
+  }
+  function requestPremium() {
+    if (!onPremium || afterDismiss.current) return;
+    afterDismiss.current = async () => { onPremium(); }; setClosingForNative(true); closeSheet();
+    if (Platform.OS !== 'ios') InteractionManager.runAfterInteractions(flushDismiss);
+  }
+  async function assertAdmission(operation: 'create' | 'join') {
     const result = await api.snapshot();
-    if (!result.ok || familySettingsGroups(result.value).length || result.value.pendingCount > 0) throw Error('Group already exists or pending');
+    if (!result.ok || result.value.userId !== snapshotRef.current?.userId) throw Error('Account changed');
+    // Only Native can resolve which group this URL belongs to. At the cap, an
+    // already-accepted invite must remain a fetch, not a new membership.
+    if (operation === 'join' && admissionSupported.current) return;
+    const decision = sharingAdmissionDecision(result.value, { premium: premiumCanCreate, resolved: entitlementsResolved }, undefined, operation);
+    if (decision !== 'allowed') throw new AdmissionError(decision);
+    if (!admissionSupported.current && sharingMembershipCount(result.value) > 0) throw new AdmissionError('newBuild');
   }
   async function saveMemberProfile() {
     const draft = memberEditor;
@@ -161,7 +238,8 @@ export function FamilySharingProvider({ designMode, chicPalette, api = familySha
   }
   const panelStyle = { borderColor: colors.border, backgroundColor: colors.surface };
   const text = { color: colors.text }, muted = { color: colors.muted };
-  const status = error || operationError || memberError || groups.length > 1 ? '再確認が必要です' : snapshot ? familySettingsSyncLabel(snapshot) : loading ? '確認中' : '未利用';
+  const syncLabel = snapshot ? familySettingsSyncLabel(snapshot) : loading ? '確認中' : '未利用';
+  const status = error || operationError || memberError ? '再確認が必要です' : working ? '同期中' : syncLabel === '同期待ち' ? '未送信' : syncLabel;
   const button = (label: string, action: () => void, disabled = false, destructive = false) => <Pressable accessibilityRole="button" accessibilityState={{ disabled: disabled || busy }} disabled={disabled || busy} onPress={action} style={[local.button, { borderColor: colors.border, opacity: disabled || busy ? 0.5 : 1 }]}><Text style={{ color: destructive ? theme.danger : colors.accent, fontSize: 14, fontWeight: '700' }}>{label}</Text></Pressable>;
   const inputStyle = [local.input, { borderColor: colors.border, color: colors.text, backgroundColor: theme.secondarySurface }];
   const profile = <>
@@ -178,37 +256,46 @@ export function FamilySharingProvider({ designMode, chicPalette, api = familySha
     if (Platform.OS !== 'ios') InteractionManager.runAfterInteractions(flushDismiss);
   };
   const confirmExit = () => Alert.alert(owner ? '共有を停止しますか？' : '共有グループから退出しますか？',
-    owner ? 'このグループの共有予定・TODOはメンバーも利用できなくなります。個人データは変更しません。' : 'このグループの共有データを利用できなくなります。個人データは変更しません。',
+    owner ? `「${group ? sharingGroupLabel(group, groups) : ''}」の共有予定・TODOはメンバーも利用できなくなります。個人データや他のグループは変更しません。` : `「${group ? sharingGroupLabel(group, groups) : ''}」の共有データを利用できなくなります。個人データや他のグループは変更しません。`,
     [{ text: 'キャンセル', style: 'cancel' }, { text: owner ? '共有を停止' : '退出する', style: 'destructive', onPress: () => { void perform(async () => { const target = await freshGroup(); return owner ? api.stopGroup(target) : api.leaveGroup(target); }, '操作を受け付けました。同期状態をご確認ください。'); } }]);
   const selected = group && snapshot?.records.find(record => selectedItem && recordKey(record) === recordKey(selectedItem) && record.fields.isDeleted !== 1 && record.scope === group.scope && record.zoneName === group.zoneName && record.ownerName === group.ownerName && ['SharedTodo', 'SharedEvent'].includes(record.type));
-  const startEditor = (kind: 'event' | 'todo', original?: FamilyRecord) => {
-    if (!group || !snapshot || !canWrite || busy) return;
+  const startEditor = (kind: 'event' | 'todo', original?: FamilyRecord, requested?: RecordAddress) => {
+    const target = requested ? groups.find(root => recordKey(root) === recordKey(requested)) : group;
+    if (!target || !snapshot || !sharingGroupAccess(snapshot, target, true) || busy) return;
+    selectGroup(target); setCreateTarget(undefined);
     setNotice(''); setOperationError(''); setExpanded(false);
     if (!original) setSelectedItem(undefined);
-    setEditor({ kind, original, groupKey: recordKey(group), userId: snapshot.userId });
+    setEditor({ kind, original, groupKey: recordKey(target), userId: snapshot.userId });
   };
-  const saveItem = async (input: SharedEventInput | SharedTodoInput) => {
+  const saveItem = async (input: SharedEventInput | SharedTodoInput, suppliedTrace?: SharingTrace) => {
     if (!editor || editor.createNeedsReview) return false;
+    const trace = suppliedTrace ?? createSharingTrace(editor.kind === 'event' ? 'saveEvent' : 'saveTodo');
     let attemptedWrite = false;
     const accepted = await perform(async () => {
-      const target = await freshGroup(true), latest = await api.snapshot();
-      if (!latest.ok || latest.value.userId !== editor.userId || recordKey(target) !== editor.groupKey) throw Error('Access changed');
-      if (editor.original && !unchangedSharedItem(editor.original, latest.value.records.find(record => recordKey(record) === recordKey(editor.original!)))) throw Error('Record changed');
+      if (localCommitSupported.current) {
+        if (!group || recordKey(group) !== editor.groupKey || snapshotRef.current?.userId !== editor.userId) throw Error('Access changed');
+        attemptedWrite = true;
+        return commitItem(editor.kind === 'event' ? { group, userId: editor.userId, original: editor.original, kind: 'saveEvent', input: input as SharedEventInput } : { group, userId: editor.userId, original: editor.original, kind: 'saveTodo', input: input as SharedTodoInput }, trace);
+      }
+      const { group: target, snapshot: latest } = await freshContext(true, trace);
+      if (latest.userId !== editor.userId || recordKey(target) !== editor.groupKey) throw Error('Access changed');
+      if (editor.original && !unchangedSharedItem(editor.original, latest.records.find(record => recordKey(record) === recordKey(editor.original!)))) throw Error('Record changed');
       attemptedWrite = true;
-      return editor.kind === 'event' ? api.saveEvent(target, input as SharedEventInput) : api.saveTodo(target, input as SharedTodoInput);
-    }, '保存を受け付けました。同期状態をご確認ください。');
-    if (accepted) setEditor(undefined);
+      return trace.measure('native_commit_legacy', () => editor.kind === 'event' ? api.saveEvent(target, input as SharedEventInput) : api.saveTodo(target, input as SharedTodoInput));
+    }, '端末に保存しました。同期状態をご確認ください。', true, trace);
+    if (accepted) { editorTrace.current = trace; if (!selectedItem) modalTrace.current = trace; setEditor(undefined); }
     else if (attemptedWrite && !editor.original) setEditor(current => current === editor ? { ...current, createNeedsReview: true } : current);
     return accepted;
   };
   const removeItem = () => {
     if (!selected || !canWrite) return;
     const original = selected;
-    Alert.alert('この共有データを削除しますか？', 'メンバーの共有一覧からも削除されます。個人データは変更しません。', [{ text: 'キャンセル', style: 'cancel' }, { text: '削除する', style: 'destructive', onPress: () => { void perform(async () => {
-      await freshGroup(true); const latest = await api.snapshot();
-      if (!latest.ok || latest.value.userId !== snapshot?.userId || !unchangedSharedItem(original, latest.value.records.find(record => recordKey(record) === recordKey(original)))) throw Error('Record changed');
-      return api.removeRecord(original);
-    }, '削除を受け付けました。同期状態をご確認ください。').then(accepted => { if (accepted) setSelectedItem(undefined); }); } }]);
+    Alert.alert('この共有データを削除しますか？', 'メンバーの共有一覧からも削除されます。個人データは変更しません。', [{ text: 'キャンセル', style: 'cancel' }, { text: '削除する', style: 'destructive', onPress: () => { const trace = createSharingTrace('removeRecord'); void perform(async () => {
+      if (localCommitSupported.current && group && snapshot) return commitItem({ kind: 'removeRecord', group, userId: snapshot.userId, original }, trace);
+      const { snapshot: latest } = await freshContext(true, trace);
+      if (latest.userId !== snapshot?.userId || !unchangedSharedItem(original, latest.records.find(record => recordKey(record) === recordKey(original)))) throw Error('Record changed');
+      return trace.measure('native_commit_legacy', () => api.removeRecord(original));
+    }, '削除を端末に保存しました。同期状態をご確認ください。', true, trace).then(accepted => { if (accepted) { modalTrace.current = trace; setSelectedItem(undefined); } }); } }]);
   };
   const importItem = () => {
     if (!selected || selected.type !== 'SharedEvent' || !group || !snapshot || !onImportEvent || afterDismiss.current || busy) return;
@@ -217,20 +304,29 @@ export function FamilySharingProvider({ designMode, chicPalette, api = familySha
     setClosingForNative(true); closeSheet();
     if (Platform.OS !== 'ios') InteractionManager.runAfterInteractions(flushDismiss);
   };
-  const changeTodo = () => {
-    if (!selected || !canWrite) return;
-    void perform(async () => {
-      const target = await freshGroup(true), latest = await api.snapshot();
-      if (!latest.ok || latest.value.userId !== snapshot?.userId) throw Error('Access changed');
-      const current = latest.value.records.find(record => recordKey(record) === recordKey(selected) && record.type === 'SharedTodo' && record.fields.isDeleted !== 1);
+  const changeTodo = (requested?: RecordAddress): Promise<boolean> => {
+    const source = snapshotRef.current, currentRecord = requested ? source?.records.find(item => recordKey(item) === recordKey(requested) && item.fields.isDeleted !== 1 && item.type === 'SharedTodo') : selected;
+    const targetGroup = source && currentRecord ? sharedRecordGroup(source, currentRecord) : undefined;
+    if (!currentRecord || !source || !targetGroup || !sharingGroupAccess(source, targetGroup, true)) return Promise.resolve(false);
+    const trace = createSharingTrace('toggleTodo');
+    return perform(async () => {
+      const live = localCommitSupported.current ? snapshotRef.current : undefined;
+      const result = live ? { ok: true as const, value: live } : await trace.measure('preflight_snapshot', () => trace.id ? api.snapshot(trace.id) : api.snapshot());
+      if (!result.ok) throw Error('Snapshot unavailable');
+      const context = { group: targetGroup, snapshot: result.value };
+      const target = context.group, latest = context.snapshot;
+      if (latest.userId !== source.userId || !sharingGroupAccess(latest, target, true)) throw Error('Access changed');
+      const current = latest.records.find(record => recordKey(record) === recordKey(currentRecord) && record.type === 'SharedTodo' && record.fields.isDeleted !== 1 && sameSharingZone(record, target));
       if (!current) throw Error('Todo unavailable');
-      return api.saveTodo(target, { id: current.recordName, title: String(current.fields.title), done: current.fields.done !== 1, ...(typeof current.fields.dueAt === 'number' ? { dueAt: current.fields.dueAt } : {}) });
-    }, '完了状態の変更を受け付けました。');
+      const input = { id: current.recordName, title: String(current.fields.title), done: current.fields.done !== 1, ...(typeof current.fields.dueAt === 'number' ? { dueAt: current.fields.dueAt } : {}) };
+      if (localCommitSupported.current) return commitItem({ group: target, userId: latest.userId, original: current, kind: 'saveTodo', input }, trace);
+      return trace.measure('native_commit_legacy', () => api.saveTodo(target, input));
+    }, '完了状態を端末に保存しました。', true, trace);
   };
-  const context: SharedUI = { snapshot, group, access, members, loading, status, needsReview: Boolean(error || operationError || memberError || groups.length > 1 || status === '同期失敗'), canWrite, canOpen: !closingForNative, headerEntryEnabled, openSettings, openItem, openCreate: kind => startEditor(kind) };
+  const context: SharedUI = { snapshot, group, groups, access, members, membersByGroup, loading, status, needsReview: Boolean(error || operationError || memberError || status === '同期失敗'), canWrite, canOpen: !closingForNative, headerEntryEnabled, openSettings, openItem, toggleTodo: record => changeTodo(record), openCreate: (kind, target) => { const writable = groups.filter(root => snapshot && sharingGroupAccess(snapshot, root, true)); if (!target && writable.length > 1) { setCreateTarget(kind); setSelectedItem(undefined); setExpanded(false); } else startEditor(kind, undefined, target ?? writable[0]); } };
   return <SharingContext.Provider value={context}>
     {children}
-    <Modal visible={expanded || Boolean(selectedItem) || Boolean(editor)} animationType="slide" presentationStyle="pageSheet" onRequestClose={closeSheet} onDismiss={flushDismiss}>
+    <Modal visible={expanded || Boolean(selectedItem) || Boolean(editor) || Boolean(createTarget)} animationType="slide" presentationStyle="pageSheet" onRequestClose={closeSheet} onDismiss={flushDismiss}>
       <SafeAreaView testID="sharing-settings-sheet" style={{ flex: 1, backgroundColor: theme.screenBackground }}>
         <View style={[local.heading, { borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.border }]}>
           <Text accessibilityRole="header" style={[local.title, text, { flex: 1 }]}>{editor ? '共有データの入力' : selectedItem ? '共有の詳細' : '共有設定'}</Text>
@@ -241,9 +337,10 @@ export function FamilySharingProvider({ designMode, chicPalette, api = familySha
           {loading && <Text accessibilityRole="progressbar" style={muted}>共有を確認しています…</Text>}
           {error ? <Text accessibilityRole="alert" style={[local.copy, { color: theme.danger }]}>{error}</Text> : null}
           {operationError ? <Text accessibilityRole="alert" style={[local.copy, { color: theme.danger }]}>{operationError}</Text> : null}
-          {notice ? <Text accessibilityRole="alert" style={[local.copy, text]}>{notice}</Text> : null}
-          {editor ? group ? <SharedItemEditor key={`${editor.kind}:${editor.original?.recordName ?? 'new'}`} kind={editor.kind} original={editor.original} designMode={designMode} chicPalette={chicPalette} readOnly={!canWrite} retryBlocked={editor.createNeedsReview} onSave={saveItem} onCancel={() => setEditor(undefined)} /> : <Text style={text}>現在の権限では共有データを変更できません。入力は送信していません。</Text> : selectedItem ? selected ? <>
+          {notice ? <Text accessibilityLiveRegion="polite" style={[local.copy, text]}>{notice}</Text> : null}
+          {createTarget ? <><Text style={[local.title, text]}>登録先のグループを選ぶ</Text><Text style={[local.copy, muted]}>選んだ1グループのメンバーに表示されます。</Text>{groups.filter(root => snapshot && sharingGroupAccess(snapshot, root, true)).map(root => <View key={recordKey(root)}>{button(sharingGroupLabel(root, groups), () => startEditor(createTarget, undefined, root))}</View>)}</> : editor ? group ? <><Text style={[local.copy, muted]}>登録先：{sharingGroupLabel(group, groups)}</Text><SharedItemEditor key={`${editor.groupKey}:${editor.kind}:${editor.original?.recordName ?? 'new'}`} kind={editor.kind} original={editor.original} designMode={designMode} chicPalette={chicPalette} readOnly={!canWrite} retryBlocked={editor.createNeedsReview} onSave={saveItem} onCancel={() => setEditor(undefined)} /></> : <Text style={text}>現在の権限では共有データを変更できません。入力は送信していません。</Text> : selectedItem ? selected ? <>
             <Text accessibilityRole="header" style={[local.title, text]}>{String(selected.fields.title)}</Text>
+            {group && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><View style={{ width: 8, height: 16, borderRadius: 3, backgroundColor: sharingGroupColor(group), borderWidth: 1, borderColor: colors.muted }} /><Text style={[local.copy, muted]}>{sharingGroupLabel(group, groups)}</Text></View>}
             <Text style={[local.copy, muted]}>{selected.type === 'SharedTodo' ? '共有TODO' : '共有予定'} · {sharingItemTime(selected)}</Text>
             <Text style={[local.copy, muted]}>{status} · {canWrite ? '編集可能' : '閲覧専用'}</Text>
             {typeof selected.fields.location === 'string' && <Text style={text}>{selected.fields.location}</Text>}
@@ -254,25 +351,38 @@ export function FamilySharingProvider({ designMode, chicPalette, api = familySha
             {selected.type === 'SharedTodo' && <>
               <Text style={text}>{selected.fields.done === 1 ? '完了' : '未完了'}</Text>
               {selected.fields.completedBy && <Text style={muted}>完了者：{members.find(member => member.id === selected.fields.completedBy || (member.isSelf && selected.fields.completedBy === snapshot?.userId))?.displayName || '名前未設定'}</Text>}
-              {canWrite && button(selected.fields.done === 1 ? '完了を取り消す' : '完了にする', changeTodo)}
+              {canWrite && button(selected.fields.done === 1 ? '完了を取り消す' : '完了にする', () => { void changeTodo(); })}
             </>}
           </> : <Text style={text}>この共有データは利用できなくなりました。</Text> : <>
-      {groups.length > 1 && <Text style={[local.copy, text]}>複数のグループへの参加が確認されました。このバージョンは1グループの管理に対応しています。追加作成はできません。</Text>}
+      {groups.length > 1 && !showGroupDetail && <><Text style={[local.title, text]}>参加中のグループ</Text>{groups.map(root => {
+        const a = snapshot?.access.find(access => recordKey(access.group) === recordKey(root)), participants = membersByGroup[recordKey(root)];
+        return <Pressable key={recordKey(root)} accessibilityRole="button" accessibilityLabel={`グループ管理：${sharingGroupLabel(root, groups)}`} onPress={() => selectGroup(root)} style={[local.member, { borderColor: colors.border, minHeight: 64 }]}><View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: sharingGroupColor(root), borderWidth: 1, borderColor: colors.muted }} /><View style={{ flex: 1 }}><Text style={[local.label, text]}>{sharingGroupLabel(root, groups)}</Text><Text style={[local.copy, muted]}>{participants ? `${acceptedSharingMembers(participants).length}人参加` : '参加人数を確認中'} · {a?.role === 'owner' ? 'オーナー' : a?.permission === 'readWrite' ? '編集可能' : '閲覧専用'}</Text></View><Text style={muted}>›</Text></Pressable>;
+      })}</>}
       {!snapshot && !loading && button('再確認する', () => { void refresh(); })}
-      {snapshot && !group && groups.length === 0 && <>
+      {snapshot && <>
+        <Text style={[local.copy, muted]}>所属 {sharingMembershipCount(snapshot)} / 5グループ · 所有 {sharingOwnedCount(snapshot)}個（新規作成上限：{premiumCanCreate ? 5 : 1}個）</Text>
+        {snapshot.admissionIssue && <Text style={[local.copy, { color: theme.danger }]}>{admissionCopy(snapshot.admissionIssue)}</Text>}
+        {groups.length > 0 && <View style={{ gap: 6 }}>{button('グループを作成', () => { setProfileExpanded(false); setAdmissionPanel(current => current === 'create' ? undefined : 'create'); })}{button('招待から参加', () => { setProfileExpanded(false); setAdmissionPanel(current => current === 'join' ? undefined : 'join'); })}</View>}
         {pending ? <Text style={[local.copy, text]}>退出・共有停止などの反映を待っています。追加作成する前に同期を確認してください。</Text> : <>
           {snapshot.access.some(item => ['left', 'revoked', 'stopped'].includes(item.status)) && <Text style={[local.copy, muted]}>以前の共有は退出・停止、または権限が失効しています。</Text>}
+          {(groups.length === 0 || admissionPanel === 'create') && <>
           <Text style={[local.label, text]}>グループ名</Text><TextInput accessibilityLabel="共有のグループ名" placeholder="例：共有の予定" placeholderTextColor={colors.muted} value={groupName} onChangeText={setGroupName} maxLength={100} editable={!busy} style={inputStyle} />
-          {profile}
-          {button('グループを作成する', () => { void perform(async () => { await assertNoGroup(); return api.createGroup(groupName, displayName, color); }, 'グループを作成しました。招待からメンバーを追加できます。'); }, !groupName.trim() || !displayName.trim() || !/^#[0-9a-f]{6}$/i.test(color))}
+          {group ? <><Text style={[local.label, text]}>新しいグループでの表示名</Text><TextInput accessibilityLabel="作成時の表示名" value={displayName} onChangeText={setDisplayName} maxLength={100} editable={!busy} style={inputStyle} /></> : profile}
+          {button('グループを作成する', () => { void perform(async () => { await assertAdmission('create'); return admissionSupported.current ? api.createGroup(groupName, displayName, color, { ownerLimit: premiumCanCreate && entitlementsResolved ? 5 : 1 }) : api.createGroup(groupName, displayName, color); }, 'グループを作成しました。招待からメンバーを追加できます。'); }, !groupName.trim() || !displayName.trim() || !/^#[0-9a-f]{6}$/i.test(color))}
+          </>}
+          {(groups.length === 0 || admissionPanel === 'join') && <>
           <Text style={[local.label, text]}>招待を受け取った方</Text><Text style={[local.copy, muted]}>メンバーから届いたiCloudの招待リンクを開いて参加できます。失敗した場合は、リンクをもう一度開くか下に貼り付けてください。</Text>
           <TextInput accessibilityLabel="共有の招待リンク" placeholder="https://www.icloud.com/share/…" placeholderTextColor={colors.muted} value={inviteURL} onChangeText={setInviteURL} autoCapitalize="none" autoCorrect={false} editable={!busy} style={inputStyle} />
-          {button('招待リンクから参加する', () => { void perform(async () => { await assertNoGroup(); return api.acceptURL(inviteURL.trim()); }, '招待を受け付けました。同期して参加状態を確認してください。'); }, !inviteURL.trim())}
+          {button('招待リンクから参加する', () => { void perform(async () => { await assertAdmission('join'); return api.acceptURL(inviteURL.trim()); }, '招待を受け付けました。同期して参加状態を確認してください。'); }, !inviteURL.trim())}
+          </>}
         </>}
       </>}
 
-      {group && <>
+      {group && showGroupDetail && <>
+        {groups.length > 1 && button('グループ一覧に戻る', () => { setManagedKey(undefined); setMemberEditor(undefined); setProfileExpanded(false); })}
         <Text accessibilityRole="header" style={[local.title, text]}>{String(group.fields.name)}</Text>
+        {owner && metadataSupported.current && button('グループ名を変更', () => setRename(String(group.fields.name)))}
+        {owner && rename !== undefined && <><TextInput accessibilityLabel="変更するグループ名" value={rename} onChangeText={setRename} maxLength={100} style={inputStyle} editable={!busy} />{button('グループ名を保存', () => { void perform(async () => { const target = await freshGroup(true); const result = await api.snapshot(); if (!result.ok || !result.value.access.some(access => recordKey(access.group) === recordKey(target) && access.role === 'owner' && canUseFamily(access, 0, true))) throw Error('Owner changed'); return api.setGroupName(target, rename); }, 'グループ名を変更しました。').then(saved => { if (saved) setRename(undefined); }); }, !rename.trim())}{button('名前の変更をキャンセル', () => setRename(undefined))}</>}
         <Text testID="sharing-sheet-status" style={[local.copy, muted]}>{status} · {owner ? 'オーナー' : '参加者'} · {access?.permission === 'readWrite' ? '編集可能' : '閲覧専用'}</Text>
         {memberError ? <Text style={[local.copy, muted]}>参加者を確認できません。再確認してください。</Text> : members.map((member, index) => <View key={member.id ?? `invitation-${index}`} style={[local.member, { borderColor: colors.border }]}>
           <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: member.color ?? colors.border, borderWidth: 1, borderColor: colors.muted }} />
@@ -294,7 +404,8 @@ export function FamilySharingProvider({ designMode, chicPalette, api = familySha
         </>}
       </>}
       {snapshot && button('同期して再確認する', () => { void perform(() => api.sync(), '同期処理を実行しました。表示されている状態をご確認ください。'); })}
-      {group && button(owner ? '共有を停止する' : '共有グループから退出する', confirmExit, false, true)}
+      <SharingHelp textColor={colors.text} mutedColor={colors.muted} accentColor={colors.accent} />
+      {group && showGroupDetail && button(owner ? '共有を停止する' : '共有グループから退出する', confirmExit, false, true)}
       <Text style={[local.copy, muted]}>共有の基本機能は無料です。個人の予定・TODO・日記はメンバーに共有されません。共有する内容は、共有予定・共有TODOとして登録してください。</Text>
       </>}
         </ScrollView>
@@ -309,7 +420,7 @@ function SharingSettingsEntry({ designMode, chicPalette }: Props) {
   const theme = getThemeTokens(designMode, chicPalette?.id ?? 'cool').colors;
   const palette = designMode === 'chic' ? chicPalette : undefined;
   const count = acceptedSharingMembers(sharing?.members ?? []).length;
-  const subtitle = sharing?.needsReview ? '再確認が必要です' : sharing?.group ? (count ? count + '人参加 · ' + sharing.status : '参加状態を確認中 · ' + sharing.status) : '予定・やることをメンバーと共有';
+  const subtitle = sharing?.needsReview ? '再確認が必要です' : sharing && sharing.groups.length > 1 ? `${sharing.groups.length}グループ · ${sharing.status}` : sharing?.group ? (count ? count + '人参加 · ' + sharing.status : '参加状態を確認中 · ' + sharing.status) : '予定・やることをメンバーと共有';
   return <Pressable accessibilityRole="button" accessibilityLabel="共有設定を開く" disabled={!sharing?.canOpen} onPress={sharing?.openSettings} style={[local.card, local.heading, { borderColor: palette?.border ?? theme.border, backgroundColor: palette?.cardSurface ?? theme.surface }]}>
     <View style={{ flex: 1 }}><Text style={[local.title, { color: palette?.textPrimary ?? theme.primaryText }]}>共有設定</Text><Text style={[local.copy, { color: palette?.textSecondary ?? theme.secondaryText }]}>{subtitle}</Text></View>
     <Text style={{ color: palette?.accentStrong ?? theme.primaryAccent }}>›</Text>

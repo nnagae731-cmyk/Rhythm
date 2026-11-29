@@ -7,10 +7,11 @@ import { getDepartureMoments } from '../schedule/scheduleConflict';
 import { getMapSearchTarget, openMapSearch } from '../departure/mapSearch';
 import { sharedEventPlan, sharedEventInput, sharedTodoInput } from './sharedItemDraft';
 import type { FamilyRecord, SharedEventInput, SharedTodoInput } from './records';
+import { createSharingTrace, type SharingTrace } from './sharingPerformance';
 
 export function SharedItemEditor({ kind, original, designMode, chicPalette, onSave, onCancel, readOnly = false, retryBlocked = false }: {
   kind: 'event' | 'todo'; original?: FamilyRecord; designMode: DesignMode; chicPalette?: ChicThemePalette;
-  onSave: (input: SharedEventInput | SharedTodoInput) => Promise<boolean>; onCancel: () => void; readOnly?: boolean; retryBlocked?: boolean;
+  onSave: (input: SharedEventInput | SharedTodoInput, trace?: SharingTrace) => Promise<boolean>; onCancel: () => void; readOnly?: boolean; retryBlocked?: boolean;
 }) {
   const colors = getThemeTokens(designMode, chicPalette?.id ?? 'cool').colors;
   const [plan, setPlan] = useState(() => sharedEventPlan(kind === 'event' ? original : undefined));
@@ -24,13 +25,15 @@ export function SharedItemEditor({ kind, original, designMode, chicPalette, onSa
   const field = (label: string, value: string, change: (value: string) => void, maxLength: number, placeholder?: string) => <View style={{ gap: 6, marginBottom: 10 }}><Text style={{ color: colors.primaryText, fontSize: 13, fontWeight: '700' }}>{label}</Text><TextInput accessibilityLabel={label} value={value} onChangeText={change} editable={!saving} maxLength={maxLength} multiline={label === '共有予定のメモ'} placeholder={placeholder} placeholderTextColor={colors.secondaryText} autoCapitalize="none" style={{ minHeight: label === '共有予定のメモ' ? 80 : 44, borderWidth: 1, borderColor: colors.border, borderRadius: 10, padding: 10, color: colors.primaryText, backgroundColor: colors.surface }} /></View>;
   const submit = async () => {
     if (savingRef.current || readOnly || retryBlocked) return false;
+    const trace = createSharingTrace(kind === 'event' ? 'saveEvent' : 'saveTodo');
     savingRef.current = true; setSaving(true); setError('');
     try {
       const input = kind === 'event' ? sharedEventInput(plan, note, original) : sharedTodoInput(title, dueDate, dueTime, original);
-      const accepted = await onSave(input);
+      trace.mark('input_validated');
+      const accepted = await onSave(input, trace);
       if (!accepted) setError('保存できませんでした。入力は残しています。権限や最新の共有状態をご確認ください。');
       return accepted;
-    } catch (e) { setError(e instanceof Error ? e.message : '入力内容を確認してください。'); return false; }
+    } catch (e) { trace.mark('input_or_save_failed'); setError(e instanceof Error ? e.message : '入力内容を確認してください。'); return false; }
     finally { savingRef.current = false; setSaving(false); }
   };
   return <View testID="shared-item-editor">

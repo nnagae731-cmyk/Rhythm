@@ -1,5 +1,6 @@
 import type { FamilyResult } from './familySharing';
 import type { RecordAddress } from './records';
+import { readSharingTimings, clearSharingTimings } from './sharingPerformance';
 
 export type FamilyDebugAdapter = { perform(operation: string, json: string): Promise<string> };
 type Diagnostics = { conflicts: number; permissionFailures: number; automaticallySync?: boolean };
@@ -17,6 +18,8 @@ export function createFamilyDebugTools(adapter: FamilyDebugAdapter | null, enabl
     catch { return { ok: false, code: 'failed', message: 'Family QA operation failed.' }; }
   }
   return {
+    performance: () => enabled ? readSharingTimings() : [],
+    clearPerformance: () => { if (enabled) clearSharingTimings(); },
     setAutomaticSync: (enabled: boolean) => call<{ automaticallySync: boolean }>('debugSetAutomaticSync', { enabled }),
     sendPending: () => call<Diagnostics>('debugSendPending'),
     diagnostics: () => call<Diagnostics>('debugDiagnostics'),

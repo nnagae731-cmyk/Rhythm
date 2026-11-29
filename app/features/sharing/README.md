@@ -1,5 +1,11 @@
 # 家族共有（CloudKit基盤）
 
+**一時区切り（最新）**：69 suites / 959 tests、型・iOS JS export・diff check PASS。実装・自動検証完了だが、今回のNativeコンパイル・最終実機QAは未完了。再検証後の復元ポイントcommit/pushとToDo改修への移行は承認済み。追加EAS Buildは保留。共有全体の完成ではない。最新QA/計測/制約は `docs/sharing-multi-group-simplified.md`, `docs/sharing-save-response.md`。以下の過去のcommit禁止/ToDo着手禁止は今回の指示で読み替える。
+
+**最新の複数グループ仕様（以下の過去記録より優先）**：Free所有1/Premium所有5、招待参加は無料、全員合計5。終了後も既存全グループ利用を維持し選択ロックなし。共通Sheet/カレンダー/別共有ToDoセクションへ統合し、個人集計に混ぜない。グループ色はzoneNameから自動、色同期レコードなし。Nativeの新規追加gate/名前変更/プロフィールscope分離には新Nativeビルドが必要で今回は未実行。実装・検証結果・最終QAは `docs/sharing-multi-group-simplified.md`。保存応答改善も継続。追加依存・EAS Build・commit・push・Production deployなし。
+
+2026-11-29保存応答改善：旧Native経路の重複snapshotを削減し、itemの保存後refreshを操作待ちから分離。新Native commitItemは実CKShare/account/group/version確認とatomic outbox永続化後のlocal snapshotを返す（capabilityがない既存ビルドは旧経路）。全68 suites/920件PASS。計測方法・実機ms/Native未検証の境界は`docs/sharing-save-response.md`。依存追加・追加Build・commit/pushなし。複数グループの画面統合等は別途継続中。
+
 最新状況（2026-11-29）：879件PASSの現実装についてcommit/pushが承認された。Nativeビルド68ceff0cは成功、QA1〜35はオーナー申告で合格（29/30の前提条件は追加確認）。QA36〜42と残存リリースQAは未検証であり、共有全体の完成扱いにはしない。招待手順の改善・グループ数の仕様・複数グループでのowner/participant兼用UIは残課題。詳細は`docs/RHYTHM_HANDOFF.md`冒頭を優先する。
 
 自動検証の最新結果：66 suites / 879 tests PASS（841＋38）、typecheck・iOS JS export・diff check PASS。Nativeコンパイル・実CloudKit・実広告・2台最終QAは未検証で、共有全体の完成を意味しない。

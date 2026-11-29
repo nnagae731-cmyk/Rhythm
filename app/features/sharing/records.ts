@@ -8,7 +8,7 @@ export type FamilyRecord = RecordAddress & {
 };
 export type SyncStatus = 'synced' | 'pending' | 'failed';
 export type FamilyAccess = { group: RecordAddress; role: 'owner' | 'participant'; permission: 'readWrite' | 'readOnly' | 'none'; status: 'accepted' | 'left' | 'revoked' | 'stopped'; checkedAt: number; verified: boolean };
-export type FamilySnapshot = { userId: string; records: FamilyRecord[]; pendingCount: number; syncStates: Array<{ record: RecordAddress; state: SyncStatus; errorCode?: number }>; access: FamilyAccess[] };
+export type FamilySnapshot = { userId: string; records: FamilyRecord[]; pendingCount: number; syncStates: Array<{ record: RecordAddress; state: SyncStatus; errorCode?: number }>; access: FamilyAccess[]; admissionIssue?: 'limitReached' | 'premiumRequired' | 'checking' | null; admissionPending?: boolean };
 export type SharedEventInput = { id?: string; title: string; location?: string; note?: string } & (
   { allDay: false; startAt: number; endAt: number; timeZoneID: string } |
   { allDay: true; startDate: string; endDateExclusive: string }

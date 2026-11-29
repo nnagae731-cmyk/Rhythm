@@ -1,5 +1,27 @@
 # Rhythm Full Handoff
 
+## 2026-11-29 共有の実装復元ポイントとToDo着手条件変更（最優先）
+
+69 suites / 959 tests、型チェック・iOS JS export・diff check PASS。共有は「実装・自動検証完了、Nativeコンパイル・最終実機QA未完了」。最終QA・保存応答の実機計測・CloudKit制約は `docs/sharing-multi-group-simplified.md` と `docs/sharing-save-response.md` に保持。オーナーは再検証後の共有復元ポイントcommit/pushを承認し、その後ToDo登録/演出改修へ進む条件へ変更した。共有最終QA完了をToDo着手条件とする古い指示は置換。追加Buildは保留・Production禁止、ToDo改修後のcommit/pushは別承認。個人/共有データ分離と959件の検証内容を維持し、ビジョンボード本体は対象外。
+
+## 2026-11-29 複数グループ簡素化（以下の旧課金/解約方式より優先）
+
+Free/デザイン所有1、Premium所有5、招待参加は無料で全員所属合計5。Premium終了後も全既存group利用/管理を維持し、1つ選択/ロックは実装しない。共通Sheet一覧、カレンダー/日別/みんなの今日統合、ToDo今/一覧の独立共有セクション、明示的な1つの登録先、グループ自動色、Premium案内を接続。Nativeに実CKShare役割からの所属照合/作成受諾gate/予約とowner名前変更、プロフィールscope分離を追加。既存保存応答改善を維持。課金上限は通常クライアント制御でserver-hard保証ではない。個人/KVS/達成/通知/Widget/Live Activityのデータ経路を維持。詳細・最終検証・2台QAは `docs/sharing-multi-group-simplified.md`。Nativeコンパイル・新実機QAは未検証、追加Build/commit/push/Production deployなし。共有全体は未完了。
+
+## 2026-11-29 共有保存レスポンス改善（最新）
+
+複数グループ先行変更（900件）を保護して追加。保存前snapshot2回→旧Native互換経路は1回へ、item保存後refreshを待たず編集終了。Nativeにcapability version付きcommitItemを追加し、実CKShare認可＋account/group/version照合→既存atomic record/outbox保存→通信なしのローカルsnapshot receiptを返す。新API失敗を旧APIで再送しない。背景refreshのrevision/generationガードと連続完了取消を追加。個人保存/KVS/通知/Widget/Live Activityには変更なし。重要な退出/停止等にitem早期終了を適用しない。
+
+全68 suites / 920 tests PASS（900＋20、185.197秒）、型チェック・最終iOS JS export（1208 modules/35 assets）・diff check PASS。JS/Nativeのopt-in匿名段階計測を追加したが、実機ms/100〜300ms目標/Nativeコンパイル/強制終了復元/権限競合/複数group実同時通信は未検証。既存Nativeビルドでは互換経路のみ、新APIには後日承認されるビルドが必要。依存追加・EAS Build・commit・push・Production deployなし。手順と検証境界は`docs/sharing-save-response.md`。複数グループUI/Native上限/色保存等の先行残作業は継続する。
+
+## 2026-11-29 複数グループ追加指示：調査・先行モデル実装中（最新）
+
+基準main `468f27f`、開始時clean。新指示で複数グループ/通常ToDoへの共有表示を追加する。Free1・Premium5はオーナー承認済み。Premium終了後も「通常閲覧/編集/表示/取り込みは選択した1グループ、切り替え自由、非選択も退出/停止/招待・権限・メンバー管理を維持、所属/データ/未送信を保持し再加入で全利用復帰」の具体案を承認済み。まだ利用制限は未実装であり、仕様承認を実装完了と混同しない。
+
+今回の先行変更は招待・参加方法の折りたたみ案内と、複合アドレスによる統合読取・グループ権限/同期/メンバー/所属数/色/ToDo対象日判定の純粋関数・回帰テスト。現行NativeのOS受諾に上限gateはなく、グループ指定syncも未対応。UI guardを単に解除していない。複数グループUI/Native上限/色保存/ToDo画面は後続。調査10項目と終了時比較は`docs/sharing-multi-group-plan.md`を参照。個人Task/達成/通知/Widget/Live Activity、KVS・保存形式は変更なし。追加EAS Build・commit・push・Production deployは未承認で実施しない。
+
+先行変更の検証：67 suites / 900 tests PASS（879＋21、202.649秒）、typecheck、iOS JS export（1207 modules/35 assets）、diff check PASS。既存テストの削除・期待値変更なし。今回のNative変更/追加実機QAはなく、複数グループ機能全体の完了ではない。
+
 ## 2026-11-29 現時点の保存・push承認と残課題（最新）
 
 オーナーが現在の879テストPASS実装のcommit・mainへのpushを承認。これは共有機能全体の完成承認ではない。以下の古い「commit/push禁止」「最終QA未着手」は現状に合わせて読み替える。

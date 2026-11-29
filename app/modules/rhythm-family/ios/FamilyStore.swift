@@ -16,8 +16,12 @@ public actor FamilyStore: CKSyncEngineDelegate {
   private var syncTaskID: UUID?
   private var syncRevision = 0
   private var generation = 0
+  private var admissionReservation: UUID?
+  private var admissionIssue: String?
 #if DEBUG
   private var qaAutomaticSync = true
+  private var performanceEnabled = false
+  private var syncTimingStarts: [String: TimeInterval] = [:]
   private var qaConflicts = 0
   private var qaPermissionFailures = 0
 #endif
@@ -31,13 +35,23 @@ public actor FamilyStore: CKSyncEngineDelegate {
   }
 
   private func database(_ scope: String) -> CKDatabase { scope == "private" ? container.privateCloudDatabase : container.sharedCloudDatabase }
-  private func commit(notify: Bool = true, _ body: (inout FamilyArchive) throws -> Void) throws {
+  private func commit(notify: Bool = true, trace: String? = nil, _ body: (inout FamilyArchive) throws -> Void) throws {
     guard healthy, let file else { throw familyError("Sharing storage is unavailable") }
     var next = archive
     try body(&next)
-    try JSONEncoder().encode(next).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    let encodingStart = ProcessInfo.processInfo.systemUptime
+    let bytes = try JSONEncoder().encode(next)
+    sharingTiming(trace, "local_serialize", encodingStart)
+    let diskStart = ProcessInfo.processInfo.systemUptime
+    try bytes.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    sharingTiming(trace, "local_atomic_write", diskStart)
     archive = next
     if notify { NotificationCenter.default.post(name: Self.changed, object: nil) }
+  }
+  private func sharingTiming(_ trace: String?, _ stage: String, _ start: TimeInterval) {
+#if DEBUG
+    if let trace { NSLog("[RhythmSharingPerf] trace=%@ stage=%@ durationMs=%.2f", trace, stage, (ProcessInfo.processInfo.systemUptime - start) * 1000) }
+#endif
   }
   func prepare() async throws {
     guard try await container.accountStatus() == .available else { throw familyError("iCloud unavailable") }
@@ -74,8 +88,10 @@ public actor FamilyStore: CKSyncEngineDelegate {
     syncTask?.cancel(); syncTask = nil; syncTaskID = nil
     let old = Array(engines.values)
     engines = [:]; user = nil; file = nil; archive = FamilyArchive(); healthy = true
+    admissionReservation = nil; admissionIssue = nil
 #if DEBUG
     qaAutomaticSync = true; qaConflicts = 0; qaPermissionFailures = 0
+    syncTimingStarts = [:]
 #endif
     // Never await cancellation inside the engine's own delegate callback.
     for engine in old { Task { await engine.cancelOperations() } }
@@ -106,6 +122,53 @@ public actor FamilyStore: CKSyncEngineDelegate {
   private func ownerGroup(_ address: FamilyAddress) throws -> CKRecord {
     guard address.scope == "private", archive.access[address.key]?.role == "owner" else { throw familyError("Only verified owner may manage share") }
     return try group(address, writing: true)
+  }
+  // Product limits are client-side admission rules, NOT CloudKit ACLs. The
+  // caller's ownerLimit comes from the app's existing StoreKit entitlement;
+  // it never grants access to another user's group or changes CKShare roles.
+  private func reserveAdmission() throws -> UUID {
+    guard admissionReservation == nil else { throw familyError("Another admission is being checked") }
+    let id = UUID(); admissionReservation = id; return id
+  }
+  private func releaseAdmission(_ id: UUID) { if admissionReservation == id { admissionReservation = nil } }
+  private func rejectAdmission(_ issue: String) throws -> Never {
+    admissionIssue = issue
+    NotificationCenter.default.post(name: Self.changed, object: nil)
+    throw NSError(domain: "RhythmFamilyAdmission", code: issue == "limitReached" ? 1 : issue == "premiumRequired" ? 2 : 3)
+  }
+  private func checkAdmission(ownerLimit: Int? = nil, existingGroup: FamilyAddress? = nil) async throws -> Bool {
+    let gen = generation
+    if !archive.zoneDeletes.isEmpty || archive.pending.values.contains(where: { $0.kind == "leave" }) { try rejectAdmission("checking") }
+    var total = Set<String>(), owned = Set<String>()
+    for scope in ["private", "shared"] {
+      let zones = try await database(scope).allRecordZones()
+      guard gen == generation else { throw familyError("Account changed") }
+      for zone in zones where zone.zoneID.zoneName.hasPrefix("rhythm-family-") {
+        let id = CKRecord.ID(recordName: "group", zoneID: zone.zoneID)
+        do {
+          let root = try await database(scope).record(for: id)
+          guard gen == generation else { throw familyError("Account changed") }
+          guard root.recordType == "FamilyGroup" else { throw familyError("Unrecognized group root") }
+          guard let shareID = root.share?.recordID else { continue }
+          guard let share = try await database(scope).record(for: shareID) as? CKShare else { throw familyError("Unrecognized group share") }
+          guard gen == generation else { throw familyError("Account changed") }
+          guard share.publicPermission == .none else { throw familyError("Public sharing is not allowed") }
+          guard let participant = share.currentUserParticipant, participant.acceptanceStatus == .accepted,
+                participant.role == (scope == "private" ? .owner : .privateUser) else { continue }
+          let key = FamilyAddress(scope: scope, id: id).key
+          total.insert(key); if participant.role == .owner { owned.insert(key) }
+        } catch let error as CKError where error.code == .unknownItem || error.code == .zoneNotFound {
+          // Orphan zone from an interrupted initial creation is not membership.
+          continue
+        }
+      }
+    }
+    guard gen == generation else { throw familyError("Account changed") }
+    if let existingGroup, total.contains(existingGroup.key) { admissionIssue = nil; return true }
+    if total.count >= 5 { try rejectAdmission("limitReached") }
+    if let ownerLimit, owned.count >= ownerLimit { try rejectAdmission(ownerLimit == 1 ? "premiumRequired" : "limitReached") }
+    admissionIssue = nil
+    return false
   }
   private func verifyAccess(_ address: FamilyAddress) async throws {
     guard archive.zoneDeletes[address.key] == nil,
@@ -147,11 +210,16 @@ public actor FamilyStore: CKSyncEngineDelegate {
     let groups = archive.addresses.values.filter { $0.recordName == "group" }
     for a in groups { do { try await verifyAccess(a) } catch { log(error) } }
   }
-  private func put(_ record: CKRecord, scope: String) throws {
+  private func put(_ record: CKRecord, scope: String, trace: String? = nil) throws {
+    let archiveStart = ProcessInfo.processInfo.systemUptime
     let a = FamilyAddress(scope: scope, id: record.recordID), data = try archiveRecord(record)
+    sharingTiming(trace, "record_archive", archiveStart)
     let p = FamilyPending(address: a, kind: "save", record: data, mutationId: record["mutationId"] as? String ?? "")
-    try commit { $0.records[a.key] = data; $0.addresses[a.key] = a; $0.pending[a.key] = p; $0.syncStates[a.key] = FamilySyncState(record: a, state: "pending") }
+    // Record + durable outbox + pending status are in the SAME atomic write.
+    try commit(trace: trace) { $0.records[a.key] = data; $0.addresses[a.key] = a; $0.pending[a.key] = p; $0.syncStates[a.key] = FamilySyncState(record: a, state: "pending") }
+    let enqueueStart = ProcessInfo.processInfo.systemUptime
     enqueue(p)
+    sharingTiming(trace, "outbox_enqueue", enqueueStart)
   }
   private func purge(_ zone: CKRecordZone.ID, scope: String) throws {
     let keys = archive.addresses.filter { $0.value.scope == scope && $0.value.id.zoneID == zone }.map(\.key)
@@ -189,16 +257,27 @@ public actor FamilyStore: CKSyncEngineDelegate {
     }
   }
   func execute(_ operation: String, args: [String: Any]) async throws -> Any {
+    var trace: String?
+#if DEBUG
+    if let candidate = args["_traceId"] as? String, candidate.range(of: "^share-[0-9]+-[0-9]+$", options: .regularExpression) != nil { trace = candidate; performanceEnabled = true }
+#endif
+    let nativeStart = ProcessInfo.processInfo.systemUptime
+    defer { sharingTiming(trace, "native_api", nativeStart) }
     if operation == "availability" {
-      return ["available": (try? await container.accountStatus()) == .available]
+      return ["available": (try? await container.accountStatus()) == .available, "localItemCommitVersion": 1, "groupAdmissionVersion": 1, "groupMetadataVersion": 1]
     }
+    let prepareStart = ProcessInfo.processInfo.systemUptime
     do { try await prepare() } catch {
       if (try? await container.accountStatus()) != .available { return ["unavailable": true] }
       throw error
     }
+    sharingTiming(trace, "account_prepare", prepareStart)
     let requestGeneration = generation
+    if operation == "commitItem", args["userId"] as? String != user { throw familyError("Account changed") }
+    let permissionStart = ProcessInfo.processInfo.systemUptime
     if operation == "snapshot" { await refreshAccess() }
     if let raw = args["group"] { try await verifyAccess(FamilyAddress.parse(raw)) }
+    sharingTiming(trace, "permission_ckshare", permissionStart)
     guard requestGeneration == generation else { throw familyError("Account changed") }
     switch operation {
 #if DEBUG
@@ -238,6 +317,11 @@ public actor FamilyStore: CKSyncEngineDelegate {
       guard let name = args["name"] as? String, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, name.count <= 100,
             let display = args["displayName"] as? String, !display.isEmpty, display.count <= 100,
             let color = args["color"] as? String, color.range(of: "^#[0-9a-fA-F]{6}$", options: .regularExpression) != nil, let user else { throw familyError("Invalid group") }
+      let reservation = try reserveAdmission(); defer { releaseAdmission(reservation) }
+      let ownerLimit = (args["ownerLimit"] as? NSNumber)?.intValue ?? 1
+      guard [1, 5].contains(ownerLimit) else { throw familyError("Invalid owner creation limit") }
+      do { _ = try await checkAdmission(ownerLimit: ownerLimit) }
+      catch let error as NSError where error.domain == "RhythmFamilyAdmission" { return ["admission": admissionIssue ?? "checking"] }
       let gen = generation
       let zone = CKRecordZone(zoneName: "rhythm-family-" + UUID().uuidString)
       _ = try await database("private").save(zone)
@@ -259,11 +343,34 @@ public actor FamilyStore: CKSyncEngineDelegate {
       guard let raw = args["url"] as? String, let url = URL(string: raw), url.scheme == "https", ["icloud.com", "www.icloud.com"].contains(url.host ?? ""), url.path.hasPrefix("/share/"), url.user == nil, url.password == nil, url.port == nil else { throw familyError("Invalid invitation URL") }
       let metadata = try await container.shareMetadata(for: url)
       guard requestGeneration == generation else { throw familyError("Account changed") }
-      try await accept(metadata); return true
+      do { try await accept(metadata) }
+      catch let error as NSError where error.domain == "RhythmFamilyAdmission" { return ["admission": admissionIssue ?? "checking"] }
+      return true
     case "members":
       let result = try await members(FamilyAddress.parse(args["group"]))
       guard requestGeneration == generation else { throw familyError("Account changed") }
       return result
+    case "setGroupName":
+      let a = try FamilyAddress.parse(args["group"])
+      _ = try ownerGroup(a)
+      guard let name = args["name"] as? String, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, name.count <= 100,
+            archive.pending[a.key] == nil else { throw familyError("Invalid name or group update pending") }
+      let fresh = try await database("private").record(for: a.id)
+      guard requestGeneration == generation, fresh.recordType == "FamilyGroup", let shareID = fresh.share?.recordID,
+            let share = try await database("private").record(for: shareID) as? CKShare else { throw familyError("Share changed") }
+      guard requestGeneration == generation, share.publicPermission == .none,
+            share.currentUserParticipant?.role == .owner, share.currentUserParticipant?.acceptanceStatus == .accepted else { throw familyError("Only owner may rename a group") }
+      fresh["name"] = name.trimmingCharacters(in: .whitespacesAndNewlines) as CKRecordValue; stampFamilyRecord(fresh)
+      share[CKShare.SystemFieldKey.title] = name.trimmingCharacters(in: .whitespacesAndNewlines) as CKRecordValue
+      // Optimistic server tags protect concurrent participant/permission edits.
+      // Never rebuild a CKShare or overwrite its participants to rename it.
+      let changes = try await database("private").modifyRecords(saving: [fresh, share], deleting: [], savePolicy: .ifServerRecordUnchanged, atomically: true)
+      guard let rootResult = changes.saveResults[fresh.recordID], let shareResult = changes.saveResults[share.recordID] else { throw familyError("Incomplete group rename response") }
+      let saved = try rootResult.get(); _ = try shareResult.get()
+      guard requestGeneration == generation else { throw familyError("Account changed") }
+      let bytes = try archiveRecord(saved)
+      try commit { $0.records[a.key] = bytes; $0.addresses[a.key] = a; $0.syncStates[a.key] = FamilySyncState(record: a, state: "synced") }
+      return a.json
     case "setProfile":
       let a = try FamilyAddress.parse(args["group"]), r = try group(a, writing: true)
       guard let name = args["displayName"] as? String, !name.isEmpty, let color = args["color"] as? String else { throw familyError("Invalid profile") }
@@ -276,7 +383,40 @@ public actor FamilyStore: CKSyncEngineDelegate {
       guard requestGeneration == generation else { throw familyError("Account changed") }
       guard participants.contains(where: { $0["id"] as? String == identity && $0["status"] as? String == "accepted" }) else { throw familyError("Not an accepted share participant") }
       return try saveProfile(r, scope: a.scope, name: name, color: color, memberIdentity: identity).json
-    case "saveEvent", "saveTodo": return try saveItem(operation, args: args).json
+    case "commitItem":
+      let a = try FamilyAddress.parse(args["group"]), root = try group(a, writing: true)
+      guard args["userId"] as? String == user,
+            let kind = args["kind"] as? String, ["saveEvent", "saveTodo", "removeRecord"].contains(kind) else { throw familyError("Invalid item commit") }
+      // No await from the version check through durable commit and receipt.
+      // A concurrent engine callback cannot replace the checked record here.
+      var original: CKRecord?
+      if let expected = args["original"] as? [String: Any] {
+        guard let name = expected["recordName"] as? String, !name.isEmpty,
+              let type = expected["type"] as? String, ["SharedEvent", "SharedTodo"].contains(type),
+              let mutation = expected["mutationId"] as? String, !mutation.isEmpty else { throw familyError("Invalid expected record") }
+        let address = FamilyAddress(scope: a.scope, id: CKRecord.ID(recordName: name, zoneID: a.id.zoneID))
+        let current = try cached(address)
+        guard current.recordType == type, current.parent?.recordID == root.recordID,
+              (current["isDeleted"] as? NSNumber)?.intValue != 1, current["mutationId"] as? String == mutation else { throw familyError("Record changed; review before retrying") }
+        original = current
+      }
+      let committed: FamilyAddress
+      if kind == "removeRecord" {
+        guard let original else { throw familyError("Missing original record") }
+        original["isDeleted"] = NSNumber(value: 1); stampFamilyRecord(original)
+        try put(original, scope: a.scope, trace: trace)
+        committed = FamilyAddress(scope: a.scope, id: original.recordID)
+      } else {
+        guard let input = args["input"] as? [String: Any],
+              (input["id"] as? String) == original?.recordID.recordName,
+              original == nil || original?.recordType == (kind == "saveEvent" ? "SharedEvent" : "SharedTodo") else { throw familyError("Record identity changed") }
+        committed = try saveItem(kind, args: args, trace: trace)
+      }
+      let snapshotStart = ProcessInfo.processInfo.systemUptime
+      let local = try snapshot()
+      sharingTiming(trace, "local_snapshot", snapshotStart)
+      return ["record": committed.json, "snapshot": local]
+    case "saveEvent", "saveTodo": return try saveItem(operation, args: args, trace: trace).json
     case "removeRecord":
       let a = try FamilyAddress.parse(args["record"]), r = try cached(a)
       guard ["SharedTodo", "SharedEvent"].contains(r.recordType), let parent = r.parent else { throw familyError("Not a shared item") }
@@ -313,7 +453,7 @@ public actor FamilyStore: CKSyncEngineDelegate {
     default: throw familyError("Unknown family operation")
     }
   }
-  private func saveItem(_ operation: String, args: [String: Any]) throws -> FamilyAddress {
+  private func saveItem(_ operation: String, args: [String: Any], trace: String? = nil) throws -> FamilyAddress {
     let a = try FamilyAddress.parse(args["group"]), root = try group(a, writing: true)
     guard let input = args["input"] as? [String: Any], let title = input["title"] as? String, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, title.count <= 500, let user else { throw familyError("Invalid item") }
     let type = operation == "saveEvent" ? "SharedEvent" : "SharedTodo"
@@ -356,7 +496,7 @@ public actor FamilyStore: CKSyncEngineDelegate {
       if !done { record["completedBy"] = nil }
       else if !wasDone { record["completedBy"] = user as CKRecordValue }
     }
-    stampFamilyRecord(record); try put(record, scope: a.scope); return address
+    stampFamilyRecord(record); try put(record, scope: a.scope, trace: trace); return address
   }
   private func snapshot() throws -> [String: Any] {
     let hidden = Array(archive.zoneDeletes.values) + archive.pending.values.filter { $0.kind == "leave" }.map(\.address)
@@ -385,7 +525,7 @@ public actor FamilyStore: CKSyncEngineDelegate {
       return ["group": $0.group.json, "role": $0.role, "permission": $0.permission, "status": $0.status, "checkedAt": $0.checkedAt,
               "verified": $0.status == "accepted" && $0.permission != "none"]
     }
-    return ["userId": user ?? "", "records": records, "pendingCount": archive.pending.count + archive.zoneDeletes.count, "syncStates": syncStates, "access": access]
+    return ["userId": user ?? "", "records": records, "pendingCount": archive.pending.count + archive.zoneDeletes.count, "syncStates": syncStates, "access": access, "admissionIssue": admissionIssue as Any? ?? NSNull(), "admissionPending": !archive.zoneDeletes.isEmpty || archive.pending.values.contains(where: { $0.kind == "leave" })]
   }
   func sync() async throws {
     syncRevision += 1
@@ -424,7 +564,14 @@ public actor FamilyStore: CKSyncEngineDelegate {
     guard metadata.participantStatus == .pending || metadata.participantStatus == .accepted else { throw familyError("Invitation is no longer usable") }
     try await prepare()
     let gen = generation
-    if metadata.participantStatus != .accepted { _ = try await container.accept(metadata) }
+    let reservation: UUID?
+    if metadata.participantStatus != .accepted { reservation = try reserveAdmission() } else { reservation = nil }
+    defer { if let reservation { releaseAdmission(reservation) } }
+    if metadata.participantStatus != .accepted {
+      // Invitations never require a Premium entitlement, only the common cap.
+      let alreadyJoined = try await checkAdmission(existingGroup: FamilyAddress(scope: "shared", id: rootID))
+      if !alreadyJoined { _ = try await container.accept(metadata) }
+    }
     guard gen == generation else { throw familyError("Account changed") }
     let zone = metadata.share.recordID.zoneID
     try commit { next in next.access = next.access.filter { !($0.value.group.scope == "shared" && $0.value.group.id.zoneID == zone) } }
@@ -434,6 +581,7 @@ public actor FamilyStore: CKSyncEngineDelegate {
     for a in archive.addresses.values where a.scope == "shared" && a.recordName == "group" {
       if let root = try? group(a, writing: true) { try ensureProfile(root, scope: a.scope) }
     }
+    admissionIssue = nil
     // A member's profile is explicit input via setProfile, never a fabricated name.
   }
   func invitation(_ address: FamilyAddress, managing: Bool = false) async throws -> (CKShare, CKContainer, String) {
@@ -454,7 +602,11 @@ public actor FamilyStore: CKSyncEngineDelegate {
   }
   private func members(_ address: FamilyAddress) async throws -> [[String: Any]] {
     let (share, _, _) = try await invitation(address)
-    let profiles = try archive.records.values.map(unarchiveRecord).filter { $0.recordType == "FamilyMember" && $0.recordID.zoneID == address.id.zoneID && ($0["isDeleted"] as? NSNumber)?.intValue != 1 }
+    let profiles = try archive.records.compactMap { entry -> CKRecord? in
+      guard let source = archive.addresses[entry.key], source.sameZone(address) else { return nil }
+      let record = try unarchiveRecord(entry.value)
+      return record.recordType == "FamilyMember" && (record["isDeleted"] as? NSNumber)?.intValue != 1 ? record : nil
+    }
     return share.participants.map { p in
       let id = p.userIdentity.userRecordID?.recordName
       let profile = id.flatMap { identity in profiles.first { $0["userId"] as? String == identity } }
@@ -680,6 +832,21 @@ extension FamilyStore {
   }
   public func handleEvent(_ event: CKSyncEngine.Event, syncEngine: CKSyncEngine) async {
     guard healthy, let scope = scope(of: syncEngine) else { return }
+#if DEBUG
+    if performanceEnabled {
+      // Aggregate engine/network intervals, deliberately NOT attributed to the
+      // last item trace: batches may contain multiple groups and operations.
+      switch event {
+      case .willFetchChanges: syncTimingStarts[scope + "-fetch"] = ProcessInfo.processInfo.systemUptime
+      case .willSendChanges: syncTimingStarts[scope + "-send"] = ProcessInfo.processInfo.systemUptime
+      case .didFetchChanges:
+        if let start = syncTimingStarts.removeValue(forKey: scope + "-fetch") { sharingTiming("engine-" + scope, "cloud_fetch", start) }
+      case .didSendChanges:
+        if let start = syncTimingStarts.removeValue(forKey: scope + "-send") { sharingTiming("engine-" + scope, "cloud_send", start) }
+      default: break
+      }
+    }
+#endif
     var needsReset = false
     var permissionFailures = Set<FamilyAddress>()
     do {

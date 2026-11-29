@@ -9,6 +9,8 @@ import { PremiumGuideFeatureId } from '../premiumGuide';
 import { PremiumTaskTemplate } from '../taskTemplates';
 import { categories, normalizeEstimatedMinutes, priorities, repeatOptions } from '../features/tasks/taskUtils';
 import { parseSmartTaskInput, SmartTaskParseResult } from '../features/tasks/smartTaskInput';
+import { useSharedUI } from '../features/sharing/FamilySettingsCard';
+import { sharingGroupAccess } from '../features/sharing/sharedGroupModel';
 function TaskSettingRow({ id, label, description, value, expanded, onPress, primary, secondary, accent, border }: { id: string; label: string; description: string; value: string; expanded: boolean; onPress: () => void; primary: string; secondary: string; accent: string; border: string }) {
   return <Pressable testID={`task-setting-${id}`} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ expanded }} onPress={onPress} style={{ minHeight: 64, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: border, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 6 }}>
     <View style={{ flex: 1, minWidth: 150 }}><Text style={{ color: primary, fontSize: 15, lineHeight: 23, fontWeight: '700' }}>{label}</Text><Text style={{ color: secondary, fontSize: 13, lineHeight: 20, marginTop: 2 }}>{description}</Text></View>
@@ -17,6 +19,18 @@ function TaskSettingRow({ id, label, description, value, expanded, onPress, prim
 }
 
 export function TaskModal({ visible, task, templates, savedTemplates, designMode, chicPalette, planTier, onPremium, onClose, onOpenBulkAdd, onOpenVoice, onSave, initialDraft, readOnlyPreview = false, previewSection, guideOverlay, styles: baseStyles, helpers, components }: { task?: Task; visible: boolean; templates: string[]; savedTemplates: PremiumTaskTemplate[]; designMode: DesignMode; chicPalette?: ChicThemePalette; planTier: PlanTier; onPremium: (featureId?: PremiumGuideFeatureId) => void; onClose: () => void; onOpenBulkAdd?: () => void; onOpenVoice?: () => void; onSave: (title: string, category: Category, priority: Priority, remindDate?: string, remindAt?: string, deadlineDate?: string, deadlineTime?: string, deadlineNotifyBefore?: number, navigationEnabled?: boolean, preparationMinutes?: number, travelMinutes?: number, bufferMinutes?: number, repeatRule?: RepeatRule, nudgeMode?: NudgeMode, scheduledDate?: string, scheduledTime?: string, endAt?: string, isRoutine?: boolean, subtasks?: Subtask[], estimatedMinutes?: number, listItems?: TaskListItem[]) => void; initialDraft?: { title?: string; scheduledDate?: string; scheduledTime?: string; repeatRule?: RepeatRule; priority?: Priority; isRoutine?: boolean }; readOnlyPreview?: boolean; previewSection?: 'savedTemplates'; guideOverlay?: React.ReactNode; styles: any; helpers: any; components: any }) {
+  const sharing = useSharedUI();
+  const [closingForShared, setClosingForShared] = useState(false);
+  const pendingShared = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => { if (visible) { setClosingForShared(false); pendingShared.current = undefined; } }, [visible]);
+  const finishSharedDismiss = () => { const action = pendingShared.current; pendingShared.current = undefined; if (action) { onClose(); action(); } };
+  const requestSharedTodo = () => {
+    if (!sharing || pendingShared.current || !sharing.groups.some(group => sharing.snapshot && sharingGroupAccess(sharing.snapshot, group, true))) return;
+    // Keep this component mounted until its own native onDismiss fires. Never
+    // copy the personal draft into the shared editor or stack native modals.
+    pendingShared.current = () => sharing.openCreate('todo'); setClosingForShared(true);
+    if (Platform.OS !== 'ios') InteractionManager.runAfterInteractions(finishSharedDismiss);
+  };
   const { getThemeTokens, todayInputValue, hasPremiumAccess, dateForReminder, dateKey, formatLiveTime, summarizePremiumTaskTemplate } = helpers;
   const { CompactNumberSetting } = components;
   const theme = getThemeTokens(designMode, chicPalette?.id ?? 'cool');
@@ -282,6 +296,7 @@ export function TaskModal({ visible, task, templates, savedTemplates, designMode
           <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={[styles.modalScroll, isDark && styles.taskModalScrollDark]}>
           <View style={styles.modalHandle} />
           <Text style={[styles.modalTitle, taskPrimaryText, designMode === 'dark' && styles.modalTitleDark]}>{task ? 'タスクを編集' : '新しいタスク'}</Text>
+          {!task && !isRoutine && !readOnlyPreview && Boolean(sharing?.groups.length) && <><Text style={{ color: theme.colors.secondaryText, fontSize: 12 }}>登録先：自分だけ（非公開）</Text><Pressable accessibilityRole="button" accessibilityLabel="共有ToDoの登録に切り替える" onPress={requestSharedTodo} disabled={!sharing?.groups.some(group => sharing.snapshot && sharingGroupAccess(sharing.snapshot, group, true))} style={{ minHeight: 44, justifyContent: 'center' }}><Text style={{ color: taskAccent, fontSize: 13 }}>共有ToDoを登録する（入力はコピーしません）</Text></Pressable></>}
           <Text style={{ color: theme.colors.secondaryText, fontSize: 14, lineHeight: 22, marginBottom: 12 }}>やることだけで登録できます。ほかの設定は必要なときだけ。</Text>
           <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8 }}><Text style={[styles.fieldLabel, taskPrimaryText, designMode === 'dark' && styles.fieldLabelDark]}>やること・ToDoメモ</Text><Text style={{ color: taskAccent, fontSize: 12, fontWeight: '500' }}>必須</Text></View>
           <View style={styles.voiceAddInputRow}>
@@ -352,5 +367,5 @@ export function TaskModal({ visible, task, templates, savedTemplates, designMode
       </Pressable>
       </KeyboardAvoidingView>
   );
-  return readOnlyPreview ? <View style={{ width: '100%' }} pointerEvents={guideOverlay ? 'box-none' : 'none'}>{modalContent}</View> : <Modal visible={visible} transparent animationType="slide" onRequestClose={closeForm}>{modalContent}</Modal>;
+  return readOnlyPreview ? <View style={{ width: '100%' }} pointerEvents={guideOverlay ? 'box-none' : 'none'}>{modalContent}</View> : <Modal visible={visible && !closingForShared} transparent animationType="slide" onDismiss={finishSharedDismiss} onRequestClose={closeForm}>{modalContent}</Modal>;
 }
