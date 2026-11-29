@@ -1,5 +1,75 @@
 # Rhythm Full Handoff
 
+## 復元ポイントの承認（2026-11-29）
+
+ユーザーの「コミットpushして」により、下記の出発サポート改修・安全性補強・不要コード整理・検証資料をmainへcommit/pushすることが承認された。89 suites/1393 tests・型・iOS JS export・差分PASS。Nativeコンパイル/実機QA未完了の実装段階チェックポイントであり、完成/リリース承認ではない。Build・Production反映は実行しない。以降の「未commit」「commit/pushなし」は各段階当時の履歴として読む。
+
+## 2026-11-29 A〜H出発カード仕上げ（Native/最終実機QA未完了）
+
+実カードの状態別文言・操作を純粋モデルへ集約。Bの5分/10分、Dの元の出発予定時刻への再通知を既存保存→通知再照合に接続。Eの余裕消費/Fの遅刻を区別し、実出発時刻なしの架空ETA/到着保存を拒否。不正時刻は確認導線。Photoパレット、52pt以上・折返し操作を維持。未使用shareアイコン分岐を整理し、旧データ/招待/共有構造は保護。
+
+DEVの設定→Onboarding Capture Studio→出発状態から固定A〜Hの実カードを表示可能。本番保存/通知へ接続せず、テーマは選択中のものを再利用。JS全柄生成と実機視覚QAを混同しない。基準88 suites/1353件からの最終検証結果と実機手順は `schedule-departure-rework-progress.md` に記録する。main `3a58ec6`、未commit。追加依存/Native/Build/commit/push/deployなし。一括登録/広告/Visionへはまだ着手しない。
+
+最終検証：89 suites / 1393 tests PASS（1353維持＋40件、263.902秒）。型・iOS JS export（1224 modules/35 assets、`fd5ad65c8a1317f0868e7de9e50c8a12`）・diff/新規空白PASS。実機表示/OS通知/背景・共有Nativeのコンパイルと統合QAは引き続き未完了。
+
+## 2026-11-29 時計/利用権境界と全体整理（最終実機QA未完了）
+
+起動/復帰/利用権/意味のある時計変化の再照合を一本化し、二重取消と重複root読込みを整理。既存30秒clockを使用、新timerなし。保存証拠・hydration/時計世代をNative await後も確認。Premium終了では高度通知を取消し、基本通知と予定データを保持。対応中の前日予定/未来の延期期限を復元する。予約済み一覧から予定表だけ/削除済みの孤立出発通知も取消し、個人ToDo等は保護。実OSの即時停止/確実配信は保証しない。
+
+TypeScript全体の未使用候補を棚卸しし、5ファイルの未使用import34件を整理。共通契約/動的・Native参照/旧データは一括削除しない。追加テスト22件。最終結果/詳細と実機手順は `docs/schedule-departure-rework-progress.md` を参照。
+
+最終検証：88 suites / 1353 tests PASS（1331維持＋22件、256.298秒、skip/失敗なし）。型チェック・iOS JS export（1222 modules / 35 assets、`bd798da62a4c7e1dccbc2e5a96761c2e`）・差分/新規空白チェックPASS。実OS/Native未検証は引き続き未完了として扱う。
+
+main `3a58ec6`、前段含め未commit。Native/依存/EAS Build/commit/push/Production deployなし。A〜H画面/操作の仕上げと全テーマ・実iOS通知/背景・共有Nativeの統合コンパイル/実機QAは未完了。共有/ToDo達成演出を完成扱いにせず、一括登録/広告・Vision等へまだ移行しない。
+
+## 2026-11-29 保存失敗後の通知復旧・旧準備状態・不要配線整理
+
+保存Hookに現在の実保存成功だけを通知する任意callbackを追加。準備/出発/再通知の未完了再照合を予定/日付/設定/hydration世代/行動の保存証拠で集約し、通常の再保存や後続の成功から復旧する。失敗中や古い書込から通知操作を始めず、保存後処理の失敗で保存成功を取り消さない。未書込内容を終了後に復元できるとは保証せず、既存未保存警告を維持。
+
+新規準備操作の旧日付なしmapへの二重書込を廃止し、旧値の保存/読込は保持。カード/予定表は日付付きの事実を使用し、旧値だけなら要確認。実時刻を補完しない。未使用の個人共有stub/propsを削除し、場所専用`PlanLocationActions`へ整理。地図/旧リンク読み込みと生成停止/CloudKit招待/AI明示書き出しを保護。READMEの古い残作業重複も整理した。
+
+main `3a58ec6`、前段含め未commit。Native/依存/Build/commit/push/Production deployなし。追加テスト21件、最終検証と実機手順は `docs/schedule-departure-rework-progress.md` を参照。時計/日付/タイムゾーン/Premium終了境界と実機/Native QAは残るため、完成扱い・一括登録/広告フェーズへの移行はまだしない。
+
+最終検証：87 suites / 1331 tests PASS（1310維持＋21件、259.041秒、skip/失敗なし）。型チェック・iOS JS export（1221 modules / 35 assets、`05aa6ff973399495b6b919d81233c231`）・差分/新規空白チェックPASS。実機/OS通知/Nativeは未検証のまま区別する。
+
+## 2026-11-29 延期待ちの見込み・段階別通知操作（全体未完了）
+
+準備延期待ちをETAへ反映し、出発延期と準備の重複加算を防止。実出発/今から出発では待ちなし。カード/実RecoveryModal/連絡文/Root照合を共通化し、約束や予定出発は変更しない。通知を5段階の操作カテゴリへ分け、旧カテゴリを維持。新しいforeground操作は対象予定のプレビューを開くだけで実行記録を捏造しない。起動前回答の既存キュー・Premium/対象/現在状態照合・重複抑制・Modal待機を使用。予定Modalは実onDismissまで保持して遷移する。実OS動作/背景実行は未検証。
+
+main `3a58ec6`、前段と今回差分は未commit。Nativeソース/追加依存/EAS Build/commit/push/Production deployなし。追加回帰30件、最終結果と実機追加QAは `docs/schedule-departure-rework-progress.md` を参照。一般保存失敗復旧・旧status互換・時計/権限競合と統合実機QAが残り、一括登録/広告へはまだ進めない。
+
+最終検証：87 suites / 1310 tests PASS（1280件維持＋30件、254.475秒、skip/失敗なし）。型チェック・iOS JS export（1221 modules / 35 assets、`e7ff1082641b4d5ed368cd339794db29`）・差分/新規空白チェックPASS。実機/Native未検証は引き続き未完了として扱う。
+
+## 2026-11-29 延期通知の保存・復元を追加（Phase E未完成）
+
+既存BehaviorEventへ絶対延期期限/段階/予定snapshotを追加。アプリ内・通知は同じ保存先行ハンドラーを使用。committed rootから延期を復元し、期限切れを再延長せず、取消/予約失敗は既存マーカーで復帰時にも再照合。置換前/旧形式follow-upの回答は拒否、元の約束/出発予定や実行事実を変更しない。保存失敗の明示再試行は同一ID/期限。追加依存・Native変更・Build/commit/pushなし。main `3a58ec6`、前段差分と今回差分は未commit。
+
+全体のPhase C/Eと実機QAは未完了。段階別通知操作、延期待ちを含む見込み、一般行動の保存失敗復旧、旧statusの日付互換と時計/権限競合が残る。今回の最終テスト/型/export結果と実機追加項目は `docs/schedule-departure-rework-progress.md` を参照。共有・ToDo演出・一括登録/広告の先行実装は変更しない。
+
+今回の最終検証：86 suites / 1280 tests PASS（1258→1280、22追加、253.229秒）。型チェック・iOS JS export（1221 modules / 35 assets、`94195b48b8e76067e9a5e9e5316f68fb`）・差分/新規空白チェックPASS。未検証のNative/実OS動作はPASS扱いにしない。
+
+## 2026-11-29 到着見込みと立て直しを接続（全体の実機QA未完了）
+
+到着/主カードの未commit差分を保持して続行。共通`arrivalEstimate.ts`で「現在＋残り準備＋移動」を計算し、余裕を二重加算しない。準備の経過は目安で、0分でも実完了を作らず、実出発後は実時刻＋移動で固定。見込み調整は既存個人履歴の`adjust_support`へ日付/設定つきで保存し、約束・通知時刻は変えない。
+
+RecoveryModalはプレビュー/Root保存完了待ち/入力保持再試行を実装。「今から出発」は既存の実出発処理。「予定時刻を変更」は自身のonDismiss後に既存予定フォームで明示保存。旧`newArrival`/古い対象/別日指示をRootでも拒否。連絡文は編集・OS選択コピー・共有のみで、送信済み/連絡済みを記録しない。GUIDE文言と実read-onlyプレビュー、履歴の新ラベルを更新し、初回状態/分析集計は変更しない。
+
+残りは全通知回答/正確な延期復旧/旧status互換/実機Modal・テーマ・通知・時差・利用権・KVS同期。見込みだけの反映で通知時刻が変わるとは説明しない。mainは`3a58ec6`、現差分は未commit。追加Native/依存/Build/commit/push/Production deployなし。共有Nativeコンパイル/最終実機QAも未完了。音声一括は除外、＋カード/広告は予定・出発サポート後。
+
+全検証中に、古いrenderの保存effectが新操作の保存receiptを早期失効する既存競合を専用テストで再現。settings receiptへ一時的なrender順序トークンを追加し、真の上書き失効と古い書込からの誤成功防止を維持して修正。保存形式/キーは変更なし。立て直し出発の再保存成功後の通知取消も補強。中間全件検証/先行bundleを最終PASS扱いにせず、補強後の一式を取り直す。
+
+最終結果：85 suites / 1258 tests PASS（247.15秒、旧1225＋33）、型・iOS JS export・差分/新規ファイル空白チェックPASS。1220 modules / 35 assets、bundle `0d0d00a5b87fa617a2abb8416e187352`、thread workspace `outputs/departure-recovery-verified-ios`。中間失敗を除外せず原因を修正し、最終一式を完走。実機QA未実施。現差分は未commitで、Build/commit/pushなし。
+
+## 2026-11-29 明示到着と主カード選択を実装（最終実機QA未完了）
+
+復元ポイント`3a58ec6`のclean状態から着手。実出発後のPremium逆算カードに「到着した」。対象ID/日付/実出発の根拠を確認し、既存Rootへ到着イベントと任意の出発記録`arrivedAt`を保存する。出発時刻/定刻判定/約束時刻/分析を変えない。保存中・失敗時はカードを残し、同じ到着の再保存に対応。保存後だけ次へ移り、元予定は予定表へ残す。出発記録の到着マーカーで90日履歴整理後の復活を防止し、既存保持上限は維持。
+
+日付別キーと純粋な選択処理で、未対応なら次の行動時刻を優先し、画面内の手動選択/進行中を保持。日跨ぎの進行中、到着後の切替、期限付きToDoの下部表示と手動選択を維持。再表示時は実行動から選択し、複数進行時の以前の手動選択を厳密に永続復元する構成ではない。
+
+新規Native/依存/保存基盤なし。現在差分は未commit、Build/commit/push/Production deploy未実行。ETA/立て直し・全通知行動/延期復旧・旧status互換・全テーマ/実機QAは残る。資料の過去の「到着未着手」は当時の状態として読み、この節/feature README/進捗資料を優先。音声一括除外と次工程の＋カード/広告条件は変更しない。
+
+最終検証：84 suites / 1225 tests PASS（238.053秒、旧1209＋16）、型・iOS JS export・差分/新規ファイル末尾空白チェックPASS。1219 modules / 35 assets、bundle `01ee64b14d4043a97f31c2ad1d9b0db3`、thread workspace `outputs/departure-arrival-selection-verified-ios`。保持期間補強前の途中テスト/先行exportは最終検証に数えず、補強後の固定ソースで取り直した。実機QA未実施。
+
 ## 2026-11-29 実装途中の復元ポイント（ユーザー承認）
 
 ユーザーのcommit・push指示により、この記録を含む予定/出発改修の現在差分をmainへ保存する。出発サポート全体の完成・リリース承認ではない。直前の検証は83 suites / 1209 tests PASS、型・iOS JS export・差分チェックPASS。コードはその検証時点から変更せず、保存前にorigin/mainとの競合と差分を再確認。以下の「未commit/pushなし」は各段階当時の記録として読む。

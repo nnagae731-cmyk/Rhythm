@@ -1,5 +1,5 @@
 import { normalizeTaskDateKey } from '../schedule/scheduleConflict';
-import { RepeatRule, Task } from '../../types';
+import { Task } from '../../types';
 import * as Calendar from 'expo-calendar';
 import { advanceDateValue, dateForReminder, dateKey, shiftDateKey } from '../schedule/dateTimeUtils';
 import { advanceDateBySteps, nextFutureOccurrence, repeatSeriesKey } from './repeatDateUtils';

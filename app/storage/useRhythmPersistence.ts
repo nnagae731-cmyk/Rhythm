@@ -10,10 +10,20 @@ export type RhythmPersistenceDeps = {
   createSnapshot: () => PersistedState;
   wishMonths: WishMonthMap;
   setSavedJournalMonths: React.Dispatch<React.SetStateAction<WishMonthMap>>;
+  /** Optional post-commit work; failure here must never reclassify a durable save. */
+  onCommitted?: (state: PersistedState) => void;
 };
 
 export function useRhythmPersistence(deps: RhythmPersistenceDeps) {
   const { hydrated, hydratedRef, createSnapshot, wishMonths, setSavedJournalMonths } = deps;
+  // Ordering token only: never persisted. A passive effect from an older render
+  // must not reject a receipt registered after that render's snapshot was built.
+  const renderVersionRef = React.useRef(0);
+  const renderVersion = ++renderVersionRef.current;
+  const onCommittedRef = React.useRef(deps.onCommitted);
+  onCommittedRef.current = deps.onCommitted;
+  const mountedRef = React.useRef(true);
+  useEffect(() => { mountedRef.current = true; return () => { mountedRef.current = false; }; }, []);
 
   const persistenceDisabledRef = React.useRef(false);
 
@@ -35,11 +45,16 @@ export function useRhythmPersistence(deps: RhythmPersistenceDeps) {
 
   const pendingWishSavesRef = React.useRef<Array<{ expected?: WishMonthMap; resolve: () => void; reject: (error: Error) => void }>>([]);
 
-  const pendingSettingsSavesRef = React.useRef<Array<{ matches: (state: PersistedState) => boolean; resolve: () => void; reject: (error: Error) => void }>>([]);
+  const pendingSettingsSavesRef = React.useRef<Array<{ matches: (state: PersistedState) => boolean; registeredRender: number; resolve: () => void; reject: (error: Error) => void }>>([]);
+  const notifyCommitted = (state: PersistedState) => {
+    if (!mountedRef.current || persistenceDisabledRef.current || latestPersistedStateRef.current !== state) return;
+    try { onCommittedRef.current?.(state); }
+    catch (error) { console.warn('Post-save reconciliation failed; saved data remains committed.', error); }
+  };
 
   const waitForSettingsSave = (matches: (state: PersistedState) => boolean) => new Promise<void>((resolve, reject) => {
     if (!hydratedRef.current || persistenceDisabledRef.current) { reject(new Error('保存データを確認できません')); return; }
-    pendingSettingsSavesRef.current.push({ matches, resolve, reject });
+    pendingSettingsSavesRef.current.push({ matches, registeredRender: renderVersionRef.current, resolve, reject });
   });
 
   const settleSettingsSave = (state: PersistedState, error?: unknown, snapshotPending = pendingSettingsSavesRef.current) => {
@@ -54,7 +69,7 @@ export function useRhythmPersistence(deps: RhythmPersistenceDeps) {
     latestPersistedStateRef.current = state;
     latestPersistedWishMonthsRef.current = wishMonths;
     if (persistenceDisabledRef.current) return;
-    const supersededSettingsSaves = pendingSettingsSavesRef.current.filter((item) => !item.matches(state));
+    const supersededSettingsSaves = pendingSettingsSavesRef.current.filter((item) => item.registeredRender < renderVersion && !item.matches(state));
     pendingSettingsSavesRef.current = pendingSettingsSavesRef.current.filter((item) => !supersededSettingsSaves.includes(item));
     supersededSettingsSaves.forEach((item) => item.reject(new Error('保存中に設定が変更されました。もう一度お試しください。')));
     const supersededWishSaves = pendingWishSavesRef.current.filter((item) => item.expected && item.expected !== wishMonths);
@@ -73,6 +88,7 @@ export function useRhythmPersistence(deps: RhythmPersistenceDeps) {
         const unsettled = pendingForSnapshot.filter((item) => pendingWishSavesRef.current.includes(item));
         pendingWishSavesRef.current = pendingWishSavesRef.current.filter((item) => !unsettled.includes(item));
         unsettled.forEach((item) => item.resolve());
+        notifyCommitted(state);
       }).catch((error) => {
         if (!persistenceDisabledRef.current) { setPersistenceIssue('write'); setPersistenceRetrying(false); }
         settleSettingsSave(state, error, pendingSettingsForSnapshot);
@@ -111,6 +127,7 @@ export function useRhythmPersistence(deps: RhythmPersistenceDeps) {
           const unsettled = pendingForSnapshot.filter((item) => pendingWishSavesRef.current.includes(item));
           pendingWishSavesRef.current = pendingWishSavesRef.current.filter((item) => !unsettled.includes(item));
           unsettled.forEach((item) => item.resolve());
+          notifyCommitted(pending);
         }).catch((error) => {
           if (!persistenceDisabledRef.current) { setPersistenceIssue('write'); setPersistenceRetrying(false); }
           settleSettingsSave(pending, error, pendingSettingsForSnapshot);

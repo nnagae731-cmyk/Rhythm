@@ -70,6 +70,35 @@ function card(overrides = {}) {
  const view = render(<DepartureCountdownCard plan={plan} now={at('11:00')} planTier="premium" designMode="minimal" prepared={false} departed={false} styles={{}} helpers={{ ...dt, ...utils, ...theme, getMapSearchTarget: () => '', openMapSearch: jest.fn() }} onPrepare={onPrepare} onDepart={onDepart} onStill={jest.fn()} onRecover={jest.fn()} onShare={jest.fn()} onPremium={jest.fn()} onEdit={jest.fn()} onDelete={jest.fn()} {...overrides} />);
  return { view, onPrepare, onDepart };
 }
+
+test.each(['preparing','prepared'])('旧日付なし状態%sは事実へ変換せず確認する',legacy=>{
+ const {getPreparationPresentation}=require('../features/departure/departureSupportState');
+ expect(getPreparationPresentation([],plan.id,plan.date,legacy)).toEqual({status:undefined,needsConfirmation:true});
+});
+test.each([{departurePlanId:'other'},{departurePlanDate:'2000-01-01'}])('別予定/別日の事実を現在の準備状態にしない %j',update=>{
+ const {getPreparationPresentation}=require('../features/departure/departureSupportState');
+ expect(getPreparationPresentation([{type:'departure_preparation_completed',departurePlanId:plan.id,departurePlanDate:plan.date,...update}],plan.id,plan.date,'prepared')).toEqual({status:undefined,needsConfirmation:true});
+});
+test.each([['departure_preparation_started','preparing'],['departure_preparation_completed','prepared']])('日付付き事実%sは旧値より優先する', (type,status)=>{
+ const {getPreparationPresentation}=require('../features/departure/departureSupportState');
+ expect(getPreparationPresentation([{type,departurePlanId:plan.id,departurePlanDate:plan.date}],plan.id,plan.date,'prepared')).toEqual({status,needsConfirmation:false});
+});
+test.each(['departure_started','departure_arrived'])('終了段階%sで旧準備確認へ戻らない', type=>{
+ const {getPreparationPresentation}=require('../features/departure/departureSupportState');
+ expect(getPreparationPresentation([{type,departurePlanId:plan.id,departurePlanDate:plan.date}],plan.id,plan.date,'prepared').needsConfirmation).toBe(false);
+});
+test.each([undefined,'invalid',{}])('不正/存在しない旧準備状態%jを補完しない',legacy=>{
+ const {getPreparationPresentation}=require('../features/departure/departureSupportState');
+ expect(getPreparationPresentation([],plan.id,plan.date,legacy)).toEqual({status:undefined,needsConfirmation:false});
+});
+test('実カードも再通知待ちを含む到着見込みを示し、準備済みにはしない', () => {
+ const context = require('../features/departure/arrivalEstimate').getDepartureEstimateContext(plan, at('11:00'));
+ const { view } = card({ estimateContext: { ...context, deferrals: { preparationUntil: at('11:10').toISOString() } } });
+ expect(view.getByText('再通知の待ち 約10分を含む見込みです')).toBeTruthy();
+ expect(view.getByText('遅刻見込み10分')).toBeTruthy();expect(view.getByText('予定を立て直す')).toBeTruthy();
+ expect(view.queryByText('準備ができた')).toBeNull();expect(view.queryByText('移動中')).toBeNull();
+});
+
 test('実カードでは開始後に準備完了ボタン、完了後に出発ボタンを出す', () => {
  const { view, onPrepare, onDepart } = card({ prepared: true, status: 'preparing' });
  fireEvent.press(view.getByText('準備ができた'));
@@ -83,5 +112,5 @@ test('予定出発・到着時刻を過ぎても実カードに移動中や架�
  const { view } = card({ now: at('12:05') });
  expect(view.queryByText('移動中')).toBeNull();
  expect(view.queryAllByText('✓')).toHaveLength(0);
- expect(view.getByText('到着見込みを確認しましょう')).toBeTruthy();
+ expect(view.getByText('遅刻見込み65分')).toBeTruthy();
 });

@@ -7,6 +7,39 @@ const {STORAGE_KEY}=require('../storage/rhythmState');
 const {loadRhythmState}=require('../storage/rhythmStorage');
 const {useRhythmPersistence}=require('../storage/useRhythmPersistence');
 const originalWrite=storage.setItem.getMockImplementation();
+
+test('保存確定通知は失敗中には発火せず、同じ内容の再保存成功後にだけ発火する',async()=>{
+ const committed=jest.fn();storage.setItem.mockRejectedValueOnce(Error('disk failed'));
+ const view=mount({onCommitted:committed});
+ await act(async()=>jest.advanceTimersByTime(80));expect(committed).not.toHaveBeenCalled();expect(view.result.current.persistenceIssue).toBe('write');
+ act(()=>view.result.current.setSaveRetry(n=>n+1));await act(async()=>jest.advanceTimersByTime(80));
+ expect(committed).toHaveBeenCalledTimes(1);expect(committed.mock.calls[0][0]).toEqual(await loadRhythmState());expect(view.result.current.persistenceIssue).toBeUndefined();
+});
+test('保存後処理が失敗しても保存成功やreceiptを失敗へ戻さない',async()=>{
+ const view=mount({onCommitted:()=>{throw Error('notification failed');}}),done=jest.fn(),failed=jest.fn();
+ view.result.current.waitForSettingsSave(()=>true).then(done,failed);
+ await act(async()=>jest.advanceTimersByTime(80));
+ expect(done).toHaveBeenCalledTimes(1);expect(failed).not.toHaveBeenCalled();expect(view.result.current.persistenceIssue).toBeUndefined();
+ expect((await loadRhythmState()).tasks[0].id).toBe('one');expect(console.warn.mock.calls.some(args=>String(args[0]).includes('Post-save'))).toBe(true);
+});
+test('保存中に後続の状態へ進んだ場合、古い書込から保存確定後処理を走らせない',async()=>{
+ let release;const gate=new Promise(resolve=>{release=resolve;});storage.setItem.mockImplementationOnce((k,v)=>gate.then(()=>originalWrite(k,v)));
+ const committed=jest.fn(),view=mount({onCommitted:committed});
+ try{
+  await act(async()=>jest.advanceTimersByTime(80));
+  const newer={tasks:[{id:'newer'}],wishMonths:view.props.wishMonths};view.rerender({...view.props,createSnapshot:()=>newer});
+  await act(async()=>{release();await gate;});expect(committed).not.toHaveBeenCalled();
+  await act(async()=>jest.advanceTimersByTime(80));expect(committed).toHaveBeenCalledWith(newer);
+ }finally{release();}
+});
+test('background保存でも最新callbackを使用し、unmount後の確定通知を止める',async()=>{
+ const first=jest.fn(),latest=jest.fn(),view=mount({onCommitted:first});
+ view.rerender({...view.props,onCommitted:latest});
+ await act(async()=>lifecycle('background'));expect(first).not.toHaveBeenCalled();expect(latest).toHaveBeenCalledTimes(1);
+ let release;const gate=new Promise(resolve=>{release=resolve;});storage.setItem.mockImplementationOnce((k,v)=>gate.then(()=>originalWrite(k,v)));
+ act(()=>view.result.current.setSaveRetry(n=>n+1));await act(async()=>jest.advanceTimersByTime(80));
+ view.unmount();await act(async()=>{release();await gate;});expect(latest).toHaveBeenCalledTimes(1);
+});
 let lifecycle;
 function mount(extra={}){
  const wishMonths={},task={id:'one',title:'初期TODO',done:false};
@@ -65,4 +98,33 @@ test('失敗後の同内容再試行でもsnapshotを新規生成し、成功後
  expect(view.result.current.latestPersistedStateRef.current).not.toBe(failedSnapshot);expect(view.props.createSnapshot).toHaveBeenCalledTimes(2);
  await act(async()=>jest.advanceTimersByTime(80));expect(view.result.current.persistenceIssue).toBeUndefined();expect(view.result.current.persistenceRetrying).toBe(false);expect((await loadRhythmState()).tasks[0].title).toBe('初期TODO');
  storage.setItem.mockRejectedValueOnce(Error('second failure'));act(()=>view.result.current.setSaveRetry(n=>n+1));await act(async()=>jest.advanceTimersByTime(80));expect(Alert.alert).toHaveBeenCalledTimes(2);
+});
+
+test('古いrenderの保存effectは、そのrender後に登録された新しい操作を失効させない',async()=>{
+ const done=jest.fn(),failed=jest.fn(),wishMonths={},hydratedRef={current:true},setSavedJournalMonths=jest.fn();
+ renderHook(()=>{
+  const[title,setTitle]=React.useState('before');
+  const createSnapshot=React.useCallback(()=>({tasks:[{id:'race',title,done:false}],wishMonths}),[title]);
+  const writer=useRhythmPersistence({hydrated:true,hydratedRef,createSnapshot,wishMonths,setSavedJournalMonths});
+  React.useLayoutEffect(()=>{if(title==='before'){writer.waitForSettingsSave(state=>state.tasks[0].title==='after').then(done,failed);setTitle('after');}},[title]);
+  return writer;
+ });
+ await act(async()=>jest.advanceTimersByTime(100));
+ expect(failed).not.toHaveBeenCalled();expect(done).toHaveBeenCalledTimes(1);expect((await loadRhythmState()).tasks[0].title).toBe('after');
+});
+
+test('一度も反映されず別の変更に置き換わった操作は、次のrenderで失効する',async()=>{
+ const view=mount(),failed=jest.fn();view.result.current.waitForSettingsSave(state=>state.tasks[0].title==='never-applied').catch(failed);
+ const createSnapshot=()=>({tasks:[{id:'one',title:'different'}],wishMonths:view.props.wishMonths});
+ await act(async()=>view.rerender({...view.props,createSnapshot}));expect(failed).toHaveBeenCalledWith(expect.any(Error));
+});
+
+test('書込開始後に登録した同値の保存待ちは、古い書込から成功扱いにしない',async()=>{
+ let release;const gate=new Promise(resolve=>{release=resolve;});storage.setItem.mockImplementationOnce((key,value)=>gate.then(()=>originalWrite(key,value)));
+ const view=mount(),done=jest.fn(),failed=jest.fn();
+ try{
+  await act(async()=>jest.advanceTimersByTime(80));view.result.current.waitForSettingsSave(state=>state.tasks[0].id==='one').then(done,failed);
+  await act(async()=>{release();await gate;});expect(done).not.toHaveBeenCalled();expect(failed).not.toHaveBeenCalled();
+  act(()=>view.result.current.setSaveRetry(n=>n+1));await act(async()=>jest.advanceTimersByTime(80));expect(done).toHaveBeenCalledTimes(1);
+ }finally{release();}
 });

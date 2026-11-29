@@ -4,9 +4,15 @@ export type DepartureCheckIn = {
   planTitle: string;
   date: string;
   departedAt: string;
+  /** Explicit arrival only; retained with the departure record after event-history cleanup. */
+  arrivedAt?: string;
   plannedLeaveAt: string;
   onTime: boolean;
 };
+
+export function hasRecordedArrival(record?: DepartureCheckIn): boolean {
+  return Boolean(record?.arrivedAt && Number.isFinite(Date.parse(record.arrivedAt)));
+}
 
 export function createDepartureCheckIn(args: {
   planId: string;

@@ -1,6 +1,7 @@
 import { formatJapaneseDateKey } from '../features/schedule/dateDisplay';
 import React, { useEffect, useMemo, useState } from 'react';
 import { BehaviorEvent } from '../behaviorEvents';
+import { getPreparationPresentation } from '../features/departure/departureSupportState';
 import { DepartureCheckIn } from '../departureCheckIn';
 import { getDeparturePlanMode, getPlanScheduledTime, isArrivalReversePlan } from '../features/departure/departurePlanMode';
 import { dateForReminder, dateKey, formatLiveTime, getTargetDate, parseClock } from '../features/schedule/dateTimeUtils';
@@ -191,8 +192,8 @@ export function TaskScheduleCalendar({ tasks, plans, externalEvents, now, design
     const key = item.id ? `${item.id}:${planDateKey(item)}` : undefined;
     const checkIn = Boolean(key && planDayState.checkIns.has(key));
     const departed = Boolean(key && planDayState.departed.has(key));
-    const prepared = item.id ? departurePreparationStatuses[item.id] : undefined;
-    return checkIn ? '出発済み' : departed ? '移動中' : prepared === 'prepared' ? '準備完了' : prepared === 'preparing' ? '準備中' : '未準備';
+    const preparation = getPreparationPresentation(behaviorEvents, item.id ?? '', planDateKey(item), item.id ? departurePreparationStatuses[item.id] : undefined);
+    return checkIn ? '出発済み' : departed ? '移動中' : preparation.status === 'prepared' ? '準備完了' : preparation.status === 'preparing' ? '準備中' : preparation.needsConfirmation ? '準備状態を確認' : '未準備';
   };
   const getStatusPalette = (status: string) => status === '出発済み'
       ? { backgroundColor: isDark ? '#203A35' : '#DDF3E5', color: isDark ? '#7ED6C4' : '#27714A' }

@@ -32,6 +32,12 @@ export async function ensureNotifications() {
     });
   }
 
+  await registerNotificationActions();
+  return true;
+}
+
+/** No permission prompt: also register new categories when restoring existing reminders. */
+export async function registerNotificationActions() {
   await Notifications.setNotificationCategoryAsync('TASK_ACTIONS', [
     {
       identifier: 'DONE',
@@ -46,12 +52,29 @@ export async function ensureNotifications() {
   ]);
   await Notifications.setNotificationCategoryAsync('DEPARTURE_ACTIONS', [
     { identifier: 'DEPARTED', buttonTitle: '出発した', options: { opensAppToForeground: false } },
-    { identifier: 'DEPARTURE_SNOOZE', buttonTitle: 'まだ', options: { opensAppToForeground: false } },
+    { identifier: 'DEPARTURE_SNOOZE', buttonTitle: '5分後に再通知', options: { opensAppToForeground: false } },
   ]);
   await Notifications.setNotificationCategoryAsync('PREPARATION_ACTIONS', [
     { identifier: 'PREPARING', buttonTitle: '準備を始める', options: { opensAppToForeground: false } },
-    { identifier: 'PREPARE_LATER', buttonTitle: 'まだ', options: { opensAppToForeground: false } },
+    { identifier: 'PREPARE_LATER', buttonTitle: '10分後に再通知', options: { opensAppToForeground: false } },
     { identifier: 'PREPARATION_SNOOZE', buttonTitle: '5分後に再通知', options: { opensAppToForeground: false } },
+  ]);
+  // Preserve legacy categories for already delivered notifications.
+  await Notifications.setNotificationCategoryAsync('PREPARATION_EARLY_ACTIONS', [
+    { identifier: 'PREPARING', buttonTitle: '今から準備', options: { opensAppToForeground: false } },
+    { identifier: 'PREPARE_LATER', buttonTitle: 'あと10分', options: { opensAppToForeground: false } },
+  ]);
+  await Notifications.setNotificationCategoryAsync('PREPARATION_DUE_ACTIONS', [
+    { identifier: 'PREPARING', buttonTitle: '準備を始める', options: { opensAppToForeground: false } },
+    { identifier: 'PREPARATION_SNOOZE', buttonTitle: 'あと5分', options: { opensAppToForeground: false } },
+  ]);
+  await Notifications.setNotificationCategoryAsync('DEPARTURE_READY_ACTIONS', [
+    { identifier: 'PREPARED', buttonTitle: '準備できた', options: { opensAppToForeground: false } },
+    { identifier: 'STILL_PREPARING', buttonTitle: 'まだ準備中', options: { opensAppToForeground: true } },
+  ]);
+  await Notifications.setNotificationCategoryAsync('DEPARTURE_LATE_ACTIONS', [
+    { identifier: 'DEPARTED', buttonTitle: '今から出発', options: { opensAppToForeground: false } },
+    { identifier: 'RECOVER', buttonTitle: '立て直す', options: { opensAppToForeground: true } },
   ]);
   return true;
 }

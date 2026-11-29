@@ -10,6 +10,8 @@ export type BehaviorEventType =
   | 'focus_completed'
   | 'departure_preparation_started'
   | 'departure_preparation_completed'
+  | 'departure_arrived'
+  | 'departure_snoozed'
   | 'departure_started';
 
 export type BehaviorEventSource = 'manual' | 'notification' | 'system';
@@ -31,6 +33,10 @@ export type BehaviorEvent = {
   departureSupportVersion?: 1;
   notificationInstanceId?: string;
   notificationAction?: NotificationAction;
+  /** Exact local snooze intent, saved with the action before notification work. */
+  departureSnoozePhase?: 'preparation' | 'departure';
+  departureSnoozeUntil?: string;
+  departureRevision?: string;
   scheduledAt?: string;
   actualAt?: string;
   taskCompletionDate?: string;
@@ -138,6 +144,10 @@ export function createDeparturePreparationCompletedEvent(args: { planId: string;
 
 export function createDepartureStartedEvent(args: { planId: string; planTitle: string; planDate: string; scheduledAt: Date; actualAt: Date; source?: BehaviorEventSource }): BehaviorEvent {
   return event(`departure_started:${args.planId}:${args.planDate}`, 'departure_started', args.source ?? 'manual', args.actualAt, { departurePlanId: args.planId, departurePlanTitleSnapshot: args.planTitle, departurePlanDate: args.planDate, scheduledAt: args.scheduledAt.toISOString(), actualAt: args.actualAt.toISOString(), deltaMinutes: calculateDeltaMinutes(args.scheduledAt, args.actualAt) });
+}
+
+export function createDepartureArrivedEvent(args: { planId: string; planTitle: string; planDate: string; actualAt: Date }): BehaviorEvent {
+  return event(`departure_arrived:${args.planId}:${args.planDate}`, 'departure_arrived', 'manual', args.actualAt, { departurePlanId: args.planId, departurePlanTitleSnapshot: args.planTitle, departurePlanDate: args.planDate, actualAt: args.actualAt.toISOString() });
 }
 
 export function createFocusStartedEvent(args: { sessionId: string; taskId?: string; taskTitle?: string; plannedDurationMinutes: number; occurredAt: Date }): BehaviorEvent {

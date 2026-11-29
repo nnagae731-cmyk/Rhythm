@@ -5,8 +5,10 @@ import { usePhotoEntryHint } from './features/onboarding/usePhotoEntryHint';
 import { PhotoEntrySheet, PhotoTopEntry } from './components/PhotoEntry';
 import { useRhythmPersistence } from './storage/useRhythmPersistence';
 import { usePhotoTheme } from './features/photo/usePhotoTheme';
-import { ensureNotifications, scheduleAffirmationNotification } from './features/notifications/notificationSetup';
-import { type DepartureNotificationAction, departureNotificationActions } from './features/departure/departureNotifications';
+import { ensureNotifications, registerNotificationActions, scheduleAffirmationNotification } from './features/notifications/notificationSetup';
+import { type DepartureNotificationAction, departureNotificationActions, departureCategoryForStage } from './features/departure/departureNotifications';
+import { getDepartureEstimateContext } from './features/departure/arrivalEstimate';
+import { departureClockChanged, sampleDepartureClock, departureReconciliationIds, type DepartureClockSample } from './features/departure/departureReconciliation';
 import { getInitialNormalizedCrop } from './features/photo/topImageCrop';
 import { INITIAL_APP_NOTICES } from './components/NoticeModals';
 import { type ModalPalette, popupSheetStyle } from './components/modalPalette';
@@ -27,10 +29,10 @@ import * as Notifications from 'expo-notifications';
 import * as StoreReview from 'expo-store-review';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect, useMemo, useState } from 'react';
-import { ChicCheckColor, ChicPattern, ChicThemePalette, DesignMode, chicCheckColorChoices, getChicCheckColor, getDesignCheckColorLabel, getDesignCheckThemeTokens, getDesignPatternThemeTokens, getThemeTokens, normalizeChicCheckColor, normalizeChicPattern } from './theme';
-import { RecoveryRecord } from './recovery';
+import { ChicCheckColor, ChicPattern, DesignMode, chicCheckColorChoices, getChicCheckColor, getDesignCheckThemeTokens, getThemeTokens, normalizeChicCheckColor, normalizeChicPattern } from './theme';
+import { RecoveryRecord, isCurrentRecoveryRecord } from './recovery';
 import { FocusSession } from './focusSession';
-import { createDepartureCheckIn, DepartureCheckIn } from './departureCheckIn';
+import { createDepartureCheckIn, hasRecordedArrival, DepartureCheckIn } from './departureCheckIn';
 import { getEffectiveChicPattern, getEffectiveNudgeMode, hasPremiumAccess, PlanTier } from './premiumAccess';
 import { AnalysisScreen } from './AnalysisScreen';
 import { BThemeRibbonDecoration, BThemeRibbonPreload } from './components/BThemeRibbonDecoration';
@@ -43,7 +45,7 @@ import { sharedImportProgress, sharedImportUnlocked } from './features/ads/share
 import { useSharedEventImport } from './features/sharing/useSharedEventImport';
 import { HomeScreen } from './screens/HomeScreen';
 import { canRecordPreparation, getDepartureSupportFacts } from './features/departure/departureSupportState';
-import { createDeparturePreparationCompletedEvent } from './behaviorEvents';
+import { createDepartureArrivedEvent, createDeparturePreparationCompletedEvent } from './behaviorEvents';
 import { acceptsDepartureNotificationAction, departureNotificationRevision, shouldScheduleDepartureStage, type DepartureNotificationContext } from './features/departure/departureNotificationPolicy';
 import { DepartureCountdownCard, TimelineScreen } from './screens/TimelineScreen';
 import { DesignAppliedPreview, SettingsScreen } from './screens/SettingsScreen';
@@ -57,7 +59,7 @@ import { mergeTaskMemoEdit, taskWithUnifiedMemos } from './features/tasks/taskMe
 import { BulkTaskModal } from './components/BulkTaskModal';
 import { DeparturePlanForm } from './components/DeparturePlanForm';
 import { AffirmationSettingsCard, MAX_AFFIRMATIONS } from './components/AffirmationSettingsCard';
-import { PremiumFeatureIcon, PremiumModal, type PremiumFeatureIconName } from './components/PremiumModal';
+import { PremiumFeatureIcon, PremiumModal } from './components/PremiumModal';
 import { PremiumTrialStarted, useRhythmStoreKit } from './features/purchases/useRhythmStoreKit';
 import { STORE_PRODUCT_IDS } from './features/purchases/storeProducts';
 import { RewardedAccessModal, RewardedAccessResult } from './components/RewardedAccessModal';
@@ -65,6 +67,7 @@ import { BottomNav, getBottomNavTopOffset } from './components/BottomNav';
 import { NotificationManagerCard } from './components/NotificationManagerCard';
 import { OnboardingCarousel } from './features/onboarding/OnboardingCarousel';
 import { OnboardingCaptureStudio } from './features/onboarding/OnboardingCaptureStudio';
+import { departureCardExample } from './features/departure/departureCardExamples';
 import { OnboardingHint } from './features/onboarding/OnboardingHint';
 import { FREE_GUIDE_TOUR, PREMIUM_GUIDE_TOUR } from './features/onboarding/onboardingSteps';
 import type { IntroCardId, OnboardingFeatureId } from './features/onboarding/onboardingSteps';
@@ -73,11 +76,12 @@ import { RecoveryModal } from './components/RecoveryModal';
 import { DesignCustomizeModal } from './components/DesignCustomizeModal';
 import { TravelAppsSettingsCard } from './components/TravelAppsSettingsCard';
 import { styles } from './styles/appStyles';
-import { Affirmation, AffirmationCustomText, AppNotice, AppNoticeCategory, CalendarMarks, Category, DeparturePlan, DeparturePreparationStatus, FocusPersistedState, LiveActivityCustomizationSettings, LiveActivityDisplayOptions, MonthlyReflectionCard, MonthlyReview, MonthlyWishState, MonoPattern, NudgeMode, PersistedState, PhotoThemePhotoTarget, PhotoThemeSettings, Priority, RepeatRule, Screen, SharedEvent, SharedParticipantPrefs, Subtask, Task, TaskBucket, TaskListItem, ThemeMode, TimeTab, WidgetSettings, WidgetSize, WidgetType, WishAction, WishMonthMap } from './types';
+import { Affirmation, AffirmationCustomText, AppNotice, CalendarMarks, Category, DeparturePlan, DeparturePreparationStatus, FocusPersistedState, LiveActivityCustomizationSettings, LiveActivityDisplayOptions, MonthlyReflectionCard, MonthlyReview, MonthlyWishState, MonoPattern, NudgeMode, PersistedState, PhotoThemePhotoTarget, PhotoThemeSettings, Priority, RepeatRule, Screen, SharedEvent, SharedParticipantPrefs, Subtask, Task, TaskBucket, TaskListItem, TimeTab, WidgetSettings, WidgetSize, WidgetType, WishAction, WishMonthMap } from './types';
 import { isOneOffWishTask, linkedWishAction, readWishTaskOrigin, sameWishTaskOrigin, taskChangesAfterWishEdit, wishMonthsAfterTaskCompletion, wishTaskForActionDeletion } from './features/wish/wishTaskLink';
 import { initialPlan } from './storage/rhythmState';
 import { DEFAULT_TRAVEL_APP_SETTINGS, normalizeTravelAppSettings, TravelAppSettings } from './features/travel/travelApps';
 import { loadRhythmState, loadPreSyncBackupState, readCommittedRhythmStateBody } from './storage/rhythmStorage';
+import { latestDepartureSnooze, departureStageDeferred, departureSnoozeRequest, type DepartureNotificationTiming } from './features/departure/departureSnooze';
 import { parseRhythmStateBody } from './storage/rhythmStateValidation';
 import { consumeCalendarImportCredit, readCommittedRewardedAccessState } from './features/ads/rewardedAccessStorage';
 import { readCalendarImportReceipt, recordCalendarImportReceipt, clearCalendarImportReceipt, type CalendarImportReceipt } from './features/ads/calendarImportReceipt';
@@ -106,52 +110,29 @@ import type { RoutineArchive } from './types';
 import { SharedEventScreen } from './SharedEventScreen';
 import { TopImageCropModal } from './components/TopImageCropModal';
 import { AIShareSheet } from './components/AIShareSheet';
-import { cropRectToPixels, displayToNormalizedRect, getContainBounds, getInitialCropRect, NormalizedCropRect } from './features/photo/topImageCrop';
 import { cleanupUnreferencedManagedPhotos, collectReferencedManagedPhotoUris, deleteManagedPhotoUri, deleteTemporaryPhotoUri, isPersistedPhotoAvailable, persistPhotoUri, rebaseManagedPhotoUris, isDisplayPhotoAvailable } from './features/photo/persistentPhoto';
 import { pruneBehaviorEvents, pruneFocusSessions, pruneRecoveryHistory, pruneRoutineArchives } from './features/storage/historyCleanup';
-import { canUseNotifications, getNotificationPermissionAction, getNotificationPermissionStatus, requestRhythmNotificationPermission } from './features/notifications/notificationPermission';
+import { canUseNotifications, getNotificationPermissionStatus } from './features/notifications/notificationPermission';
 import { addHours, canCreateWish, canCreateWishAction, canImportCalendar, canStartPremiumDesignTrial, isPremiumDesignTrialActive, isPremiumDesignUnlocked, isWidgetPhotoUnlockActive } from './features/ads/rewardedAccessLogic';
 import { getRequiredAds, RewardedFeatureId } from './features/ads/rewardedAccess';
 import { DEFAULT_REWARDED_ACCESS_STATE, isRewardedAccessLoadFailure, loadRewardedAccessState, RewardedAccessState, saveRewardedAccessState } from './features/ads/rewardedAccessStorage';
 import { applyEarnedReward, assertRewardStorageWritable, clearEarnedReward, EarnedRewardReceipt, recordEarnedReward, recoverEarnedReward } from './features/ads/earnedRewardStorage';
 import { cancelPendingFocusCompletionNotifications } from './features/focus/focusNotifications';
 import { cancelPremiumTrialReminder, schedulePremiumTrialReminder } from './features/notifications/premiumTrialReminder';
-import { buildAffirmationContent, buildDeadlineTitle, buildDepartureFollowUpContent, buildDepartureReminderContent, buildDepartureStageContent, buildScheduleSwitchContent, buildTaskActionContent, buildTaskReminderTitle, buildRoutineRemainingContent } from './features/notifications/notificationContent';
+import { buildDeadlineTitle, buildDepartureFollowUpContent, buildDepartureReminderContent, buildDepartureStageContent, buildScheduleSwitchContent, buildTaskActionContent, buildTaskReminderTitle, buildRoutineRemainingContent } from './features/notifications/notificationContent';
 import { cancelPendingAffirmationNotifications, cancelPendingAffirmationNotificationsUnsafe } from './features/notifications/affirmationNotifications';
-import { FocusControllerContext, FocusRuntimeProvider, useFocusController, type FocusController, type FocusModeProps } from './features/focus/useFocusController';
-import {
-  Alert,
-  ActivityIndicator,
-  AppState,
-  useColorScheme,
-  Image,
-
-  Keyboard,
-  KeyboardAvoidingView,
-  InteractionManager,
-  Linking,
-  Modal,
-  Platform,
-  Pressable,
-  SafeAreaView,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  useWindowDimensions,
-  View,
-  type DimensionValue,
-} from 'react-native';
+import { FocusRuntimeProvider } from './features/focus/useFocusController';
+import { Alert, AppState, useColorScheme, Image, Keyboard, KeyboardAvoidingView, InteractionManager, Linking, Modal, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { colors } from './styles/colors';
-import { parseClock, dateForClock, dateKey, dateForReminder, todayInputValue, deadlineLabel, getTargetDate, formatLiveDate, formatLiveTime, countdownToClock, countdownToDate } from './features/schedule/dateTimeUtils';
+import { dateForClock, dateKey, dateForReminder, todayInputValue, deadlineLabel, formatLiveDate, formatLiveTime, countdownToClock, countdownToDate } from './features/schedule/dateTimeUtils';
 import { getTaskStatus, isTaskSkippedOnDate, getTodayRemainingRoutines, normalizeRoutineResumeDate, routineResumeScheduledDate, buildNextRepeatedTask, calendarEventOccurrenceKey, normalizeCalendarTitle, completeTasksAndCollectEvents } from './features/tasks/repeatUtils';
 import { getChicPatternVisual, getNightSkyPalette, getNightSkyThemeTokens } from './features/design/designVisuals';
 import { TimeTabButton } from './components/TimeTabButton';
-import { withCalendarBandAlpha, CalendarMarkPicker, DesignCalendarPlanActions } from './components/CalendarMarkPicker';
+import { CalendarMarkPicker } from './components/CalendarMarkPicker';
 import { CompactNumberSetting, ThemeColorSelector } from './components/SettingsControls';
-import { getFocusCompletionAlertCopy, playCompletionSound, triggerHaptic } from './features/feedback/completionFeedback';
-import { designFloralAssets, designPatternChoices, designBackgroundAssets, isImageDesignPattern } from './features/design/designAssets';
-import { normalizeTaskDateKey, normalizePlanDate, planDateKey, isPlanOnDate, isRegularVisibleTask, ScheduleConflict, findScheduleConflict, ScheduleSwitchCandidate, findScheduleSwitchCandidate, getDepartureMoments, getPlanCountdownAt } from './features/schedule/scheduleConflict';
+import { playCompletionSound, triggerHaptic } from './features/feedback/completionFeedback';
+import { designFloralAssets, designBackgroundAssets, isImageDesignPattern } from './features/design/designAssets';
+import { normalizeTaskDateKey, normalizePlanDate, planDateKey, ScheduleConflict, findScheduleConflict, ScheduleSwitchCandidate, findScheduleSwitchCandidate, getDepartureMoments, getPlanCountdownAt } from './features/schedule/scheduleConflict';
 import { getMapSearchTarget, openMapSearch } from './features/departure/mapSearch';
 import { isCheckChicPattern, ChicPatternDecor } from './components/PatternDecor';
 import { MonoLooseLeafBackground, MonoChicBackground } from './components/MonoBackgrounds';
@@ -263,6 +244,9 @@ export default function App() {
   const tasksRef = React.useRef<Task[]>([]);
   const scheduleTaskNotificationsRef = React.useRef<(task: Task) => Promise<void>>(async () => undefined);
   const scheduleDepartureNotificationsRef = React.useRef<(planId: string) => Promise<void>>(async () => undefined);
+  const departureCommitObserverRef = React.useRef<(state: PersistedState) => void>(() => undefined);
+  const pendingDepartureCommitsRef = React.useRef(new Map<string, { epoch: number; date: string; revision: string; matches: (state: Partial<PersistedState>) => boolean }>());
+  const departureSnoozeSavesRef = React.useRef(new Map<string, { event: BehaviorEvent; epoch: number; saving: boolean; signature?: string }>());
   const departureActionsAlive = React.useRef(true);
   useEffect(() => { departureActionsAlive.current = true; return () => { departureActionsAlive.current = false; }; }, []);
   const navigateWithinAppRef = React.useRef<(nextScreen: Screen) => void>(() => undefined);
@@ -318,11 +302,14 @@ export default function App() {
   }>>([]);
   const [plan, setPlan] = useState<DeparturePlan>(initialPlan);
   const [planEditorOpen, setPlanEditorOpen] = useState(false);
+  const [planEditorPresented, setPlanEditorPresented] = useState(false);
   const [departurePlans, setDeparturePlans] = useState<DeparturePlan[]>([]);
   const departurePlansRef = React.useRef<DeparturePlan[]>([]);
   const [departureCheckIns, setDepartureCheckIns] = useState<DepartureCheckIn[]>([]);
   const departureCheckInsRef = React.useRef<DepartureCheckIn[]>([]);
   const [departurePreparationStatuses, setDeparturePreparationStatuses] = useState<Record<string, DeparturePreparationStatus>>({});
+  const [arrivalSaves, setArrivalSaves] = useState<Record<string, { epoch: number; status: 'saving' | 'failed' }>>({});
+  const arrivalSavesRef = React.useRef(arrivalSaves);
   const [widgetSize, setWidgetSize] = useState<WidgetSize>('medium');
   const [widgetSettings, setWidgetSettings] = useState<WidgetSettings>(DEFAULT_WIDGET_SETTINGS);
   const widgetPhotoSyncedUriRef = React.useRef<string | undefined>(undefined);
@@ -369,6 +356,9 @@ export default function App() {
   const [photoEntryTarget, setPhotoEntryTarget] = useState<PhotoThemePhotoTarget>();
   const [travelApps, setTravelApps] = useState<TravelAppSettings>(DEFAULT_TRAVEL_APP_SETTINGS);
   const [recoveryHistory, setRecoveryHistory] = useState<RecoveryRecord[]>([]);
+  const recoveryHistoryRef = React.useRef(recoveryHistory);
+  useEffect(() => { recoveryHistoryRef.current = recoveryHistory; }, [recoveryHistory]);
+  const recoverySavingRef = React.useRef(new Set<string>());
   const [focusSessions, setFocusSessions] = useState<FocusSession[]>([]);
   const [aiShareOpen, setAiShareOpen] = useState(false);
   const [aiShareWishId, setAiShareWishId] = useState<string>();
@@ -381,7 +371,6 @@ export default function App() {
   const [routineArchives, setRoutineArchives] = useState<RoutineArchive[]>([]);
   const pendingBehaviorEventsRef = React.useRef<BehaviorEvent[]>([]);
   const pendingNotificationBehaviorActionsRef = React.useRef<Array<{ notificationInstanceId: string; action: NotificationAction; taskId?: string; actualAt: Date }>>([]);
-  const pendingDepartureFollowUpsRef = React.useRef(new Set<string>());
   const pendingSharedEventPacketsRef = React.useRef<SharedEvent[]>([]);
   const pendingSharedEventTokensRef = React.useRef<string[]>([]);
   const [wishMonths, setWishMonthsState] = useState<WishMonthMap>({});
@@ -414,6 +403,9 @@ export default function App() {
   const [sharedEventToken, setSharedEventToken] = useState<string>();
   const [sharedEventOpen, setSharedEventOpen] = useState(false);
   const [recoveryTargetPlanId, setRecoveryTargetPlanId] = useState<string>();
+  const [pendingDepartureRecovery, setPendingDepartureRecovery] = useState<{ planId: string; action: DepartureNotificationAction; context?: DepartureNotificationContext; epoch: number }>();
+  const departureRecoveryRequestsRef = React.useRef(new Set<string>());
+  const departureCategoriesReadyRef = React.useRef<Promise<unknown> | undefined>(undefined);
   const [taskTemplates, setTaskTemplates] = useState<string[]>(['朝の支度', '持ち物を確認', '連絡を返す', '薬を飲む']);
   const [savedTaskTemplates, setSavedTaskTemplates] = useState<PremiumTaskTemplate[]>([]);
   // The pattern is decorative only; the selected Design color owns the UI
@@ -443,6 +435,17 @@ export default function App() {
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
   const [now, setNow] = useState(new Date());
+  const departureClockRef = React.useRef<DepartureClockSample | undefined>(undefined);
+  const departureClockGenerationRef = React.useRef(0);
+  const [departureClockRevision, setDepartureClockRevision] = useState(0);
+  useEffect(() => {
+    const next = sampleDepartureClock(now, typeof performance !== 'undefined' ? performance.now() : undefined);
+    if (departureClockChanged(departureClockRef.current, next)) {
+      departureClockGenerationRef.current += 1;
+      setDepartureClockRevision(departureClockGenerationRef.current);
+    }
+    departureClockRef.current = next;
+  }, [now]);
   const [tomorrowPrepPromptedDate, setTomorrowPrepPromptedDate] = useState<string | undefined>();
   const tomorrowPrepPromptedDateRef = React.useRef<string | undefined>(undefined);
   const [routineRemainingNotifiedDate, setRoutineRemainingNotifiedDate] = useState<string | undefined>();
@@ -499,7 +502,9 @@ export default function App() {
   }, []);
   const [hydrated, setHydrated] = useState(false);
   const createPersistedSnapshot = React.useCallback((): PersistedState => ({ tasks, plan, departurePlans, widgetSize, widgetSettings, showCompleted, completionIcon, designMode, monoAppearance, monoPattern, hapticsEnabled, premiumTrialReminderEnabled, liveActivityEnabled, liveActivityDisplayOptions, liveActivityCustomization, reviewPromptedAt, readNoticeIds: [...new Set(readNoticeIds)], tomorrowPrepPromptedDate, routineRemainingNotifiedDate, taskTemplates, savedTaskTemplates, chicPattern, chicCheckColor, recoveryHistory: pruneRecoveryHistory(recoveryHistory), focusSessions: pruneFocusSessions(focusSessions), focusState, focusCustomDurationMinutes, departureCheckIns, behaviorEvents: pruneBehaviorEvents(behaviorEvents), wishMonths: normalizeWishMonthsForSave(wishMonths), calendarMarks, calendarImportCalendarIds, calendarImportKnownCalendarIds, sharedEvents, sharedParticipantIdsByToken, sharedParticipantPrefsByToken, departurePreparationStatuses, affirmations, affirmationCustomTexts, photoTheme, travelApps, designCustomizePurchased, routineArchives: pruneRoutineArchives(routineArchives), voiceUsage: normalizeVoiceUsage(voiceUsage, dateKey()) }), [tasks, plan, departurePlans, widgetSize, widgetSettings, showCompleted, completionIcon, designMode, monoAppearance, monoPattern, hapticsEnabled, premiumTrialReminderEnabled, liveActivityEnabled, liveActivityDisplayOptions, liveActivityCustomization, reviewPromptedAt, readNoticeIds, tomorrowPrepPromptedDate, routineRemainingNotifiedDate, taskTemplates, savedTaskTemplates, chicPattern, chicCheckColor, recoveryHistory, focusSessions, focusState, focusCustomDurationMinutes, departureCheckIns, behaviorEvents, wishMonths, calendarMarks, calendarImportCalendarIds, calendarImportKnownCalendarIds, sharedEvents, sharedParticipantIdsByToken, sharedParticipantPrefsByToken, departurePreparationStatuses, affirmations, affirmationCustomTexts, photoTheme, travelApps, designCustomizePurchased, routineArchives, voiceUsage]);
-  const { persistenceDisabledRef, persistenceIssue, setPersistenceIssue, hydrationRetry, setHydrationRetry, setSaveRetry, persistenceRetrying, setPersistenceRetrying, pendingWishSavesRef, latestPersistedStateRef, waitForSettingsSave } = useRhythmPersistence({ hydrated, hydratedRef, createSnapshot: createPersistedSnapshot, wishMonths, setSavedJournalMonths });
+  const { persistenceDisabledRef, persistenceIssue, setPersistenceIssue, hydrationRetry, setHydrationRetry, setSaveRetry, persistenceRetrying, setPersistenceRetrying, pendingWishSavesRef, latestPersistedStateRef, waitForSettingsSave } = useRhythmPersistence({ hydrated, hydratedRef, createSnapshot: createPersistedSnapshot, wishMonths, setSavedJournalMonths, onCommitted: state => departureCommitObserverRef.current(state) });
+  const visibleArrivalSaves = useMemo(() => Object.fromEntries(Object.entries(arrivalSaves)
+    .filter(([, value]) => value.epoch === syncHydrationCompletedRef.current).map(([key, value]) => [key, value.status])), [arrivalSaves, hydrated, hydrationRetry]);
   const configuredPlanTier: PlanTier = process.env.EXPO_PUBLIC_RHYTHM_PLAN === 'premium' ? 'premium' : 'free';
   // Development-only override for validating both purchase states before the
   // App Store product is configured. It is intentionally session-scoped and
@@ -1757,11 +1762,6 @@ export default function App() {
     return false;
   }, [openPremiumFeature]);
 
-  const shareDeparturePlan = React.useCallback((targetPlan: DeparturePlan) => {
-    // Retain the callback contract for old callers, but never publish personal data.
-    Alert.alert('個人の予定は非公開です', '共有する内容は、共有予定として登録してください。');
-  }, []);
-
   const removeSharedEventForPlan = React.useCallback((planId: string) => {
     const removedTokens = sharedEventsRef.current
       .filter((event) => event.eventId === planId)
@@ -1893,10 +1893,35 @@ export default function App() {
     ]);
   }, [completeTaskIds]);
 
+  departureCommitObserverRef.current = state => {
+    if (!departureActionsAlive.current || !hydratedRef.current || persistenceDisabledRef.current) return;
+    for (const [key, pending] of departureSnoozeSavesRef.current) {
+      if (pending.epoch !== syncHydrationCompletedRef.current || state.behaviorEvents?.some(item => item.eventKey === pending.event.eventKey
+        && item.departureSnoozeUntil === pending.event.departureSnoozeUntil)) departureSnoozeSavesRef.current.delete(key);
+    }
+    for (const [id, pending] of pendingDepartureCommitsRef.current) {
+      const current = departurePlansRef.current.find(item => item.id === id);
+      if (pending.epoch !== syncHydrationCompletedRef.current || !current || current.date !== pending.date
+        || departureNotificationRevision(current) !== pending.revision) {
+        pendingDepartureCommitsRef.current.delete(id); continue;
+      }
+      const committed = state.departurePlans?.find(item => item.id === id);
+      if (!committed || departureNotificationRevision(committed) !== pending.revision || !pending.matches(state)) continue;
+      pendingDepartureCommitsRef.current.delete(id);
+      void scheduleDepartureNotificationsRef.current(id).catch(error => console.warn('Committed departure action notification reconciliation failed.', error));
+    }
+  };
+  const trackDepartureCommit = React.useCallback((target: DeparturePlan, matches: (state: Partial<PersistedState>) => boolean) => {
+    if (!target.id) return;
+    pendingDepartureCommitsRef.current.set(target.id, { epoch: syncHydrationCompletedRef.current,
+      date: target.date, revision: departureNotificationRevision(target), matches });
+  }, []);
+
   const markDeparturePlanAsDeparted = React.useCallback((planId: string, source: 'manual' | 'notification' = 'manual') => {
     if (!hydratedRef.current || persistenceDisabledRef.current) return;
     const target = departurePlansRef.current.find((item) => item.id === planId);
     if (!target?.id || !isArrivalReversePlan(target) || !hasPremiumAccess(planTierRef.current, 'late_recovery')) return;
+    if (getDepartureSupportFacts(behaviorEventsRef.current, target.id, target.date).arrived) return;
     const recordId = `departure:${target.id}:${target.date}`;
     if (departureCheckInsRef.current.some((item) => item.id === recordId)) return;
     const actualAt = new Date();
@@ -1908,14 +1933,17 @@ export default function App() {
       plannedLeaveAt: moments.leave,
       departedAt: actualAt,
     });
-    const persisted = waitForSettingsSave(state => state.departureCheckIns?.some(item => item.id === record.id) === true);
+    const event = createDepartureStartedEvent({ planId: target.id, planTitle: target.title, planDate: target.date, scheduledAt: moments.leave, actualAt, source });
+    const matches = (state: Partial<PersistedState>) => state.departureCheckIns?.some(item => item.id === record.id && item.departedAt === record.departedAt) === true
+      && state.behaviorEvents?.some(item => item.eventKey === event.eventKey && item.actualAt === event.actualAt) === true;
+    trackDepartureCommit(target, matches);
+    const persisted = waitForSettingsSave(matches);
     const next = [record, ...departureCheckInsRef.current].slice(0, 300);
     departureCheckInsRef.current = next;
     setDepartureCheckIns(next);
-    recordBehaviorEvent(createDepartureStartedEvent({ planId: target.id, planTitle: target.title, planDate: target.date, scheduledAt: moments.leave, actualAt, source }));
-    const epoch = syncHydrationCompletedRef.current;
-    void persisted.then(() => { if (departureActionsAlive.current && epoch === syncHydrationCompletedRef.current) return scheduleDepartureNotificationsRef.current(planId); }).catch((error) => console.warn('Departure action save/reconciliation failed.', error));
-  }, [recordBehaviorEvent]);
+    recordBehaviorEvent(event);
+    void persisted.catch(error => console.warn('Departure action save failed; notification work waits for a durable retry.', error));
+  }, [recordBehaviorEvent, trackDepartureCommit]);
 
   const markDeparturePreparationStarted = React.useCallback((planId: string, status: DeparturePreparationStatus = 'preparing', source: 'manual' | 'notification' = 'manual') => {
     if (!hydratedRef.current || persistenceDisabledRef.current) return;
@@ -1926,67 +1954,105 @@ export default function App() {
     if (!canRecordPreparation(facts, status)) return;
     const actualAt = new Date();
     const eventKey = `departure_preparation_${status === 'prepared' ? 'completed' : 'started'}:${target.id}:${target.date}`;
-    const persisted = waitForSettingsSave(state => state.behaviorEvents?.some(item => item.eventKey === eventKey) === true);
-    recordBehaviorEvent(status === 'prepared'
+    const event = status === 'prepared'
       ? createDeparturePreparationCompletedEvent({ planId: target.id, planTitle: target.title, planDate: target.date, actualAt, source })
-      : createDeparturePreparationStartedEvent({ planId: target.id, planTitle: target.title, planDate: target.date, scheduledAt: getDepartureMoments(target).prepare, actualAt, source, departureSupportVersion: 1 }));
-    setDeparturePreparationStatuses((current) => ({ ...current, [planId]: status }));
-    const epoch = syncHydrationCompletedRef.current;
-    void persisted.then(() => { if (departureActionsAlive.current && epoch === syncHydrationCompletedRef.current) return scheduleDepartureNotificationsRef.current(planId); }).catch((error) => console.warn('Preparation action save/reconciliation failed.', error));
+      : createDeparturePreparationStartedEvent({ planId: target.id, planTitle: target.title, planDate: target.date, scheduledAt: getDepartureMoments(target).prepare, actualAt, source, departureSupportVersion: 1 });
+    const matches = (state: Partial<PersistedState>) => state.behaviorEvents?.some(item => item.eventKey === eventKey && item.actualAt === event.actualAt) === true;
+    trackDepartureCommit(target, matches);
+    const persisted = waitForSettingsSave(matches);
+    recordBehaviorEvent(event);
+    void persisted.catch(error => console.warn('Preparation action save failed; notification work waits for a durable retry.', error));
+  }, [recordBehaviorEvent, trackDepartureCommit]);
+
+  const markDepartureArrived = React.useCallback(async (planId: string, expectedDate: string): Promise<boolean> => {
+    if (!hydratedRef.current || persistenceDisabledRef.current || !hasPremiumAccess(planTierRef.current, 'late_recovery')) return false;
+    const target = departurePlansRef.current.find(item => item.id === planId && item.date === expectedDate);
+    if (!target?.id || !isArrivalReversePlan(target)) return false;
+    const key = `${planId}:${expectedDate}`, epoch = syncHydrationCompletedRef.current;
+    if (arrivalSavesRef.current[key]?.epoch === epoch && arrivalSavesRef.current[key].status === 'saving') return false;
+    const eventKey = `departure_arrived:${planId}:${expectedDate}`;
+    const existing = behaviorEventsRef.current.find(item => item.eventKey === eventKey);
+    const checkIn = departureCheckInsRef.current.find(item => item.planId === planId && item.date === expectedDate);
+    if ((existing || hasRecordedArrival(checkIn)) && arrivalSavesRef.current[key]?.epoch !== epoch) return true;
+    const actualAt = new Date();
+    const witness = checkIn?.departedAt
+      ?? behaviorEventsRef.current.find(item => item.type === 'departure_started' && item.departurePlanId === planId && item.departurePlanDate === expectedDate)?.actualAt;
+    if (!existing && (!witness || !Number.isFinite(Date.parse(witness)) || Date.parse(witness) > actualAt.getTime())) return false;
+    const request = { epoch, status: 'saving' as const };
+    arrivalSavesRef.current = { ...arrivalSavesRef.current, [key]: request };
+    setArrivalSaves(arrivalSavesRef.current);
+    const event = existing ?? createDepartureArrivedEvent({ planId, planTitle: target.title, planDate: expectedDate, actualAt });
+    const persisted = waitForSettingsSave(state => state.behaviorEvents?.some(item => item.eventKey === eventKey && item.actualAt === event.actualAt) === true
+      && (!checkIn || state.departureCheckIns?.some(item => item.id === checkIn.id && item.planId === planId && item.date === expectedDate && item.arrivedAt === event.actualAt) === true));
+    if (checkIn) {
+      const next = departureCheckInsRef.current.map(item => item.id === checkIn.id && item.planId === planId && item.date === expectedDate ? { ...item, arrivedAt: event.actualAt } : item);
+      departureCheckInsRef.current = next; setDepartureCheckIns(next);
+    }
+    if (existing) setSaveRetry(current => current + 1);
+    else recordBehaviorEvent(event);
+    try {
+      await persisted;
+      if (!departureActionsAlive.current || epoch !== syncHydrationCompletedRef.current || arrivalSavesRef.current[key] !== request) return false;
+      const next = { ...arrivalSavesRef.current }; delete next[key];
+      arrivalSavesRef.current = next; setArrivalSaves(next);
+      void scheduleDepartureNotificationsRef.current(planId).catch(error => console.warn('Arrival notification reconciliation failed.', error));
+      return true;
+    } catch (error) {
+      if (departureActionsAlive.current && epoch === syncHydrationCompletedRef.current && arrivalSavesRef.current[key] === request) {
+        arrivalSavesRef.current = { ...arrivalSavesRef.current, [key]: { epoch, status: 'failed' } };
+        setArrivalSaves(arrivalSavesRef.current);
+      }
+      console.warn('Arrival save failed; keep the same event for retry.', error);
+      return false;
+    }
   }, [recordBehaviorEvent]);
 
-  const scheduleDepartureFollowUp = React.useCallback(async (target: DeparturePlan, phase: 'preparation' | 'departure', body?: string, delaySeconds?: number) => {
-    if (!target.id || !isArrivalReversePlan(target) || !hasPremiumAccess(planTierRef.current, 'late_recovery')) return;
-    return enqueueNotificationOperation(`departure:${target.id}`, async () => reconcileNotificationOperation('departure', target.id!, async () => {
-      if (!departureActionsAlive.current || !hydratedRef.current || persistenceDisabledRef.current) throw new Error('Departure state unavailable');
-      const key = `${target.id}:${phase}`;
-      if (pendingDepartureFollowUpsRef.current.has(key)) return;
-      pendingDepartureFollowUpsRef.current.add(key);
-      try {
-        if (!await ensureNotifications()) throw new Error('Notification permission unavailable');
-        const pending = await Notifications.getAllScheduledNotificationsAsync();
-        const stage = `follow_up_${phase}`;
-        await Promise.all(pending
-          .filter((request) => request.content.data?.departurePlanId === target.id && request.content.data?.departureStage === stage)
-          .map((request) => Notifications.cancelScheduledNotificationAsync(request.identifier)));
-        const current = departurePlansRef.current.find(item => item.id === target.id);
-        const facts = getDepartureSupportFacts(behaviorEventsRef.current, target.id!, target.date);
-        if (!current || departureNotificationRevision(current) !== departureNotificationRevision(target)) throw new Error('Departure follow-up plan changed');
-        if (!hasPremiumAccess(planTierRef.current, 'late_recovery')) return;
-        if (departureCheckInsRef.current.some(item => item.planId === target.id && item.date === target.date) || !shouldScheduleDepartureStage(facts, stage)) return;
-        const seconds = delaySeconds ?? (phase === 'preparation' ? 600 : 300);
-        const notificationDate = new Date(Date.now() + seconds * 1000);
-        await Notifications.scheduleNotificationAsync({
-          identifier: `departure:${target.id}:${stage}:${notificationDate.toISOString()}`,
-          content: {
-            ...buildDepartureFollowUpContent(phase, body ?? target.title),
-            categoryIdentifier: phase === 'preparation' ? 'PREPARATION_ACTIONS' : 'DEPARTURE_ACTIONS',
-            data: { departurePlanId: target.id, departureDate: target.date, departureRevision: departureNotificationRevision(target), departureStage: stage },
-            sound: 'default',
-            interruptionLevel: 'timeSensitive' as const,
-          },
-          trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: notificationDate },
-        });
-      } finally {
-        pendingDepartureFollowUpsRef.current.delete(key);
-      }
-    })).catch(error => console.warn('Departure follow-up reconciliation failed.', error));
-  }, []);
-
-  const handleDepartureStill = React.useCallback((target: DeparturePlan, phase: 'preparation' | 'departure', notificationInstanceId?: string) => {
-    if (!target.id || !isArrivalReversePlan(target) || !hasPremiumAccess(planTierRef.current, 'late_recovery')) return;
-    if (notificationInstanceId) {
-      recordBehaviorEvent(createNotificationActionEvent({
-        notificationInstanceId,
-        action: 'snoozed',
-        departurePlanId: target.id,
-        departurePlanTitle: target.title,
-        departurePlanDate: target.date,
-        actualAt: new Date(),
-      }));
+  const handleDepartureStill = React.useCallback((target: DeparturePlan, phase: 'preparation' | 'departure', notificationInstanceId?: string, delaySeconds?: number, scheduledUntil?: string) => {
+    if (!hydratedRef.current || persistenceDisabledRef.current || !target.id || !isArrivalReversePlan(target) || !hasPremiumAccess(planTierRef.current, 'late_recovery')) return;
+    const current = departurePlansRef.current.find(item => item.id === target.id);
+    if (!current || departureNotificationRevision(current) !== departureNotificationRevision(target)) return;
+    const facts = getDepartureSupportFacts(behaviorEventsRef.current, target.id, target.date);
+    if (departureCheckInsRef.current.some(item => item.planId === target.id && item.date === target.date)
+      || !shouldScheduleDepartureStage(facts, `follow_up_${phase}`)) return;
+    const epoch = syncHydrationCompletedRef.current;
+    const key = `${target.id}:${target.date}:${phase}`;
+    const previous = departureSnoozeSavesRef.current.get(key);
+    if (previous?.epoch === epoch && previous.saving) return;
+    const occurredAt = new Date();
+    const request = departureSnoozeRequest(target, phase, occurredAt, delaySeconds, scheduledUntil);
+    if (!request) {
+      if (scheduledUntil !== undefined) Alert.alert('出発予定時刻を確認してください', '時刻を過ぎている場合は、今の到着見込みから次の行動を選んでください。');
+      return;
     }
-    void scheduleDepartureFollowUp(target, phase);
-  }, [recordBehaviorEvent, scheduleDepartureFollowUp]);
+    const previousSignature = previous?.signature ?? (previous ? `delay:${(Date.parse(previous.event.departureSnoozeUntil ?? '') - Date.parse(previous.event.occurredAt)) / 1000}` : undefined);
+    const retry = previous?.epoch === epoch && previousSignature === request.signature
+      && previous.event.departureRevision === departureNotificationRevision(target) ? previous.event : undefined;
+    const instanceId = notificationInstanceId ?? `manual-snooze:${key}:${occurredAt.getTime()}`;
+    const alreadyRecorded = behaviorEventsRef.current.find(item => item.eventKey === `notification_action:${instanceId}:snoozed`);
+    const event: BehaviorEvent = retry ?? alreadyRecorded ?? {
+      ...createNotificationActionEvent({ notificationInstanceId: instanceId, action: 'snoozed', departurePlanId: target.id,
+        departurePlanTitle: target.title, departurePlanDate: target.date, actualAt: occurredAt }),
+      source: notificationInstanceId ? 'notification' : 'manual',
+      type: notificationInstanceId ? 'notification_action' : 'departure_snoozed',
+      departureSnoozePhase: phase,
+      departureSnoozeUntil: request.until,
+      departureRevision: departureNotificationRevision(target),
+    };
+    // A legacy action without an exact deadline cannot safely be replayed.
+    if (!event.departureSnoozeUntil) return;
+    departureSnoozeSavesRef.current.set(key, { event, epoch, saving: true, signature: request.signature });
+    const matches = (state: Partial<PersistedState>) => state.behaviorEvents?.some(item => item.eventKey === event.eventKey
+      && item.departureSnoozeUntil === event.departureSnoozeUntil) === true;
+    trackDepartureCommit(target, matches);
+    const persisted = waitForSettingsSave(matches);
+    if (!alreadyRecorded && !retry) recordBehaviorEvent(event);
+    else setSaveRetry(value => value + 1);
+    void persisted.catch(error => {
+      const pending = departureSnoozeSavesRef.current.get(key);
+      if (pending?.event === event && pending.epoch === epoch) pending.saving = false;
+      console.warn('Departure snooze save/reconciliation failed; retry preserves the original deadline.', error);
+    });
+  }, [recordBehaviorEvent, trackDepartureCommit]);
 
   const applyPremiumDepartureNotificationAction = React.useCallback((planId: string, action: DepartureNotificationAction, notificationInstanceId: string, context?: DepartureNotificationContext) => {
     if (!hydratedRef.current || persistenceDisabledRef.current) return;
@@ -1995,32 +2061,31 @@ export default function App() {
     const facts = getDepartureSupportFacts(behaviorEventsRef.current, target.id, target.date);
     if (departureCheckInsRef.current.some(item => item.planId === target.id && item.date === target.date)) return;
     if (!acceptsDepartureNotificationAction(target, context, action, facts)) return;
-    if (behaviorEventsRef.current.some(item => item.eventKey === `notification_action:${notificationInstanceId}:${action === 'PREPARE_LATER' || action === 'DEPARTURE_SNOOZE' || action === 'PREPARATION_SNOOZE' ? 'snoozed' : 'completed'}`)) return;
+    if (action === 'STILL_PREPARING' || action === 'RECOVER') {
+      // Opening a preview is not an actual preparation/completion/departure fact.
+      const key = `${syncHydrationCompletedRef.current}:${notificationInstanceId}:${action}`;
+      if (departureRecoveryRequestsRef.current.has(key)) return;
+      departureRecoveryRequestsRef.current.add(key);
+      if (departureRecoveryRequestsRef.current.size > 100) departureRecoveryRequestsRef.current.delete(departureRecoveryRequestsRef.current.values().next().value!);
+      setPendingDepartureRecovery({ planId, action, context, epoch: syncHydrationCompletedRef.current });
+      return;
+    }
+    if (context?.departureStage === 'follow_up_preparation' || context?.departureStage === 'follow_up_departure') {
+      const phase = context.departureStage === 'follow_up_preparation' ? 'preparation' : 'departure';
+      if (typeof context.departureSnoozeKey !== 'string' || latestDepartureSnooze(target, behaviorEventsRef.current, phase)?.eventKey !== context.departureSnoozeKey) return;
+    }
     const snoozed = action === 'PREPARE_LATER' || action === 'DEPARTURE_SNOOZE' || action === 'PREPARATION_SNOOZE';
-    const persisted = snoozed ? waitForSettingsSave(state => state.behaviorEvents?.some(item => item.eventKey === `notification_action:${notificationInstanceId}:snoozed`) === true) : undefined;
-    const epoch = syncHydrationCompletedRef.current;
-    recordBehaviorEvent(createNotificationActionEvent({
-      notificationInstanceId,
-      action: action === 'PREPARE_LATER' || action === 'DEPARTURE_SNOOZE' || action === 'PREPARATION_SNOOZE' ? 'snoozed' : 'completed',
-      departurePlanId: target.id,
-      departurePlanTitle: target.title,
-      departurePlanDate: target.date,
-      actualAt: new Date(),
-    }));
-    if (action === 'DEPARTED') {
-      markDeparturePlanAsDeparted(planId, 'notification');
+    if (snoozed) {
+      handleDepartureStill(target, action === 'DEPARTURE_SNOOZE' ? 'departure' : 'preparation', notificationInstanceId,
+        action === 'PREPARATION_SNOOZE' ? 300 : undefined);
       return;
     }
-    if (action === 'PREPARING' || action === 'PREPARED') {
-      markDeparturePreparationStarted(planId, action === 'PREPARED' ? 'prepared' : 'preparing', 'notification');
-      return;
-    }
-    if (action === 'PREPARATION_SNOOZE') {
-      void persisted!.then(() => { if (departureActionsAlive.current && epoch === syncHydrationCompletedRef.current) return scheduleDepartureFollowUp(target, 'preparation', undefined, 300); }).catch(error => console.warn('Departure snooze save/reconciliation failed.', error));
-      return;
-    }
-    void persisted!.then(() => { if (departureActionsAlive.current && epoch === syncHydrationCompletedRef.current) handleDepartureStill(target, action === 'PREPARE_LATER' ? 'preparation' : 'departure'); }).catch(error => console.warn('Departure snooze save/reconciliation failed.', error));
-  }, [handleDepartureStill, markDeparturePlanAsDeparted, markDeparturePreparationStarted, recordBehaviorEvent, scheduleDepartureFollowUp]);
+    if (behaviorEventsRef.current.some(item => item.eventKey === `notification_action:${notificationInstanceId}:completed`)) return;
+    recordBehaviorEvent(createNotificationActionEvent({ notificationInstanceId, action: 'completed',
+      departurePlanId: target.id, departurePlanTitle: target.title, departurePlanDate: target.date, actualAt: new Date() }));
+    if (action === 'DEPARTED') markDeparturePlanAsDeparted(planId, 'notification');
+    else if (action === 'PREPARING' || action === 'PREPARED') markDeparturePreparationStarted(planId, action === 'PREPARED' ? 'prepared' : 'preparing', 'notification');
+  }, [handleDepartureStill, markDeparturePlanAsDeparted, markDeparturePreparationStarted, recordBehaviorEvent]);
 
   const restoreTaskById = React.useCallback((taskId: string, source: 'manual' | 'notification' = 'manual') => {
     const target = tasksRef.current.find((task) => task.id === taskId);
@@ -2433,7 +2498,7 @@ export default function App() {
       // Premium の出発通知は hydration 後に画面操作と同じ共通処理へ渡す。
       if (typeof departurePlanId === 'string' && departureNotificationActions.includes(action as DepartureNotificationAction)) {
         const departureAction = action as DepartureNotificationAction;
-        const context = { departureDate: notificationData?.departureDate, departureRevision: notificationData?.departureRevision };
+        const context = { departureDate: notificationData?.departureDate, departureRevision: notificationData?.departureRevision, departureStage: notificationData?.departureStage, departureSnoozeKey: notificationData?.departureSnoozeKey };
         if (!hydratedRef.current) {
           pendingDepartureNotificationActionsRef.current.push({ planId: departurePlanId, action: departureAction, notificationInstanceId, context });
           return;
@@ -3565,20 +3630,43 @@ export default function App() {
   const scheduleDeparture = async (targetPlan = plan, options?: { silent?: boolean }) => {
     if (!targetPlan.id) return;
     const planId = targetPlan.id;
+    const epoch = syncHydrationCompletedRef.current;
+    const clockGeneration = departureClockGenerationRef.current;
     await enqueueNotificationOperation(`departure:${planId}`, () => reconcileNotificationOperation('departure', planId, async () => {
-      if (!departureActionsAlive.current || !hydratedRef.current || persistenceDisabledRef.current) throw new Error('Departure state unavailable');
+      const available = () => departureActionsAlive.current && hydratedRef.current && !persistenceDisabledRef.current
+        && epoch === syncHydrationCompletedRef.current && clockGeneration === departureClockGenerationRef.current;
+      if (!available()) throw new Error('Departure state unavailable');
+      const requested = departurePlansRef.current.find(item => item.id === planId);
+      const requestedRevision = requested ? departureNotificationRevision(requested) : undefined;
+      let committed: Partial<PersistedState> | undefined;
+      if (requested && getDeparturePlanMode(requested) !== 'calendar_only'
+        && !(isArrivalReversePlan(requested) && !hasPremiumAccess(planTierRef.current, 'late_recovery'))) {
+        const body = await readCommittedRhythmStateBody();
+        committed = body ? parseRhythmStateBody(body) : undefined;
+        const committedPlan = committed?.departurePlans?.find(item => item.id === planId);
+        const action = pendingDepartureCommitsRef.current.get(planId);
+        if (!available() || !committed || !committedPlan || departureNotificationRevision(committedPlan) !== requestedRevision
+          || (action?.epoch === epoch && !action.matches(committed))) throw new Error('Departure changes are not yet committed');
+      }
+      if (!available()) throw new Error('Departure state changed');
       await cancelPendingDepartureNotificationsUnsafe(planId);
+      if (!available()) throw new Error('Departure state changed');
       const latestPlan = departurePlansRef.current.find((item) => item.id === planId);
       if (!latestPlan) return;
+      if (departureNotificationRevision(latestPlan) !== requestedRevision) throw new Error('Departure plan changed during cancellation');
       targetPlan = latestPlan;
       const mode = getDeparturePlanMode(targetPlan);
       if (mode === 'calendar_only') return;
+      // Expiry cancels advanced reminders without prompting or deleting the plan.
+      if (mode === 'arrival_reverse' && !hasPremiumAccess(planTierRef.current, 'late_recovery')) return;
       if (!(options?.silent ? canUseNotifications(await getNotificationPermissionStatus()) : await ensureNotifications())) {
         if (options?.silent) throw new Error('Notification permission unavailable');
         if (!options?.silent) Alert.alert('通知がオフです', '端末の通知を許可してください。');
         return;
       }
       if (mode === 'departure_reminder') {
+        const current = departurePlansRef.current.find(item => item.id === planId);
+        if (!available() || !current || departureNotificationRevision(current) !== requestedRevision) throw new Error('Departure reminder context changed');
         const departureAt = dateForReminder(planDateKey(targetPlan), getPlanScheduledTime(targetPlan));
         if (departureAt.getTime() <= Date.now()) return;
         await Notifications.scheduleNotificationAsync({
@@ -3589,17 +3677,27 @@ export default function App() {
           },
           trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: departureAt },
         });
+        const afterSave = departurePlansRef.current.find(item => item.id === planId);
+        if (!available() || !afterSave || departureNotificationRevision(afterSave) !== requestedRevision) throw new Error('Departure reminder context changed');
         if (!options?.silent) Alert.alert('出発通知を設定しました', `${formatLiveTime(departureAt)}に1回お知らせします。`);
         return;
       }
       // Existing arrival_reverse plans remain readable on a free device, but new
       // Premium-only action notifications are never registered without access.
-      if (!hasPremiumAccess(planTierRef.current, 'late_recovery')) return;
+      if (options?.silent) {
+        if (!departureCategoriesReadyRef.current) departureCategoriesReadyRef.current = registerNotificationActions().catch(error => {
+          departureCategoriesReadyRef.current = undefined; throw error;
+        });
+        await departureCategoriesReadyRef.current;
+      }
       const revision = departureNotificationRevision(targetPlan);
+      const committedPlan = committed?.departurePlans?.find(item => item.id === planId);
+      const snoozes = committedPlan && departureNotificationRevision(committedPlan) === revision
+        ? (['preparation', 'departure'] as const).map(phase => latestDepartureSnooze(targetPlan, committed?.behaviorEvents ?? [], phase)) : [];
       const currentFacts = () => ({ ...getDepartureSupportFacts(behaviorEventsRef.current, planId, targetPlan.date),
         departed: departureCheckInsRef.current.some(item => item.planId === planId && item.date === targetPlan.date)
           || getDepartureSupportFacts(behaviorEventsRef.current, planId, targetPlan.date).departed });
-      if (currentFacts().departed) return;
+      if (currentFacts().departed || currentFacts().arrived) return;
       const moments = getDepartureMoments(targetPlan);
       const arrivalDate = moments.arrival;
       const stages = [
@@ -3633,12 +3731,13 @@ export default function App() {
       let count = 0;
       for (const stage of stages) {
         const current = departurePlansRef.current.find(item => item.id === planId);
-        if (!departureActionsAlive.current || !current || departureNotificationRevision(current) !== revision || !hasPremiumAccess(planTierRef.current, 'late_recovery')) throw new Error('Departure notification plan changed');
+        if (!available() || !current || departureNotificationRevision(current) !== revision || !hasPremiumAccess(planTierRef.current, 'late_recovery')) throw new Error('Departure notification plan changed');
         if (!shouldScheduleDepartureStage(currentFacts(), stage.id)) continue;
         const date = new Date(arrivalDate.getTime() - stage.before * 60_000);
+        if (departureStageDeferred(stage.id, date, snoozes)) continue;
         if (date.getTime() <= Date.now()) continue;
         await Notifications.scheduleNotificationAsync({
-          content: { title: stage.title, body: stage.body, sound: 'default', interruptionLevel: 'timeSensitive' as const, categoryIdentifier: stage.id === 'prepare' || stage.id === 'wake_up' ? 'PREPARATION_ACTIONS' : 'DEPARTURE_ACTIONS', data: { departurePlanId: targetPlan.id, departureDate: targetPlan.date, departureRevision: revision, departureStage: stage.id } },
+          content: { title: stage.title, body: stage.body, sound: 'default', interruptionLevel: 'timeSensitive' as const, categoryIdentifier: departureCategoryForStage(stage.id, currentFacts().prepared), data: { departurePlanId: targetPlan.id, departureDate: targetPlan.date, departureRevision: revision, departureStage: stage.id } },
           trigger: {
             type: Notifications.SchedulableTriggerInputTypes.DATE,
             date,
@@ -3646,22 +3745,32 @@ export default function App() {
         });
         count += 1;
       }
+      for (const intent of snoozes) {
+        if (!intent) continue;
+        const current = departurePlansRef.current.find(item => item.id === planId);
+        if (!available() || !current || departureNotificationRevision(current) !== revision
+          || !hasPremiumAccess(planTierRef.current, 'late_recovery')) throw new Error('Departure follow-up plan changed');
+        const phase = intent.departureSnoozePhase!;
+        const stage = `follow_up_${phase}`;
+        if (!shouldScheduleDepartureStage(currentFacts(), stage)) continue;
+        if (latestDepartureSnooze(current, behaviorEventsRef.current, phase)?.eventKey !== intent.eventKey) throw new Error('Departure snooze changed while scheduling');
+        const notifyAt = new Date(intent.departureSnoozeUntil!);
+        if (notifyAt.getTime() <= Date.now()) continue;
+        await Notifications.scheduleNotificationAsync({
+          identifier: `departure:${planId}:${stage}:${intent.eventKey}`,
+          content: { ...buildDepartureFollowUpContent(phase, targetPlan.title),
+            categoryIdentifier: departureCategoryForStage(stage, currentFacts().prepared),
+            data: { departurePlanId: planId, departureDate: targetPlan.date, departureRevision: revision,
+              departureStage: stage, departureSnoozeKey: intent.eventKey }, sound: 'default', interruptionLevel: 'timeSensitive' as const },
+          trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: notifyAt },
+        });
+        count += 1;
+      }
+      const finalPlan = departurePlansRef.current.find(item => item.id === planId);
+      if (!available() || !finalPlan || departureNotificationRevision(finalPlan) !== revision || !hasPremiumAccess(planTierRef.current, 'late_recovery')) throw new Error('Departure context changed while scheduling');
       if (!options?.silent) Alert.alert('出発サポートを設定しました', `${formatLiveTime(moments.prepare)}から${count}段階でお知らせします。`);
     }));
   };
-  useEffect(() => {
-    if (!hydrated || !storeKitEntitlementsResolved || planTier !== 'premium') return;
-    let active = true;
-    void (async () => {
-      if (!active) return;
-      for (const item of departurePlans) {
-        if (!item.id || getDeparturePlanMode(item) === 'calendar_only' || planDateKey(item) < dateKey()) continue;
-        await cancelPendingDepartureNotifications(item.id).catch(() => undefined);
-        await scheduleDeparture(item, { silent: true }).catch((error) => console.warn('Departure notification scheduling failed.', error));
-      }
-    })();
-    return () => { active = false; };
-  }, [hydrated, planTier, storeKitEntitlementsResolved]);
   scheduleTaskNotificationsRef.current = scheduleAllTaskNotifications;
   scheduleDepartureNotificationsRef.current = async planId => {
     const current = departurePlansRef.current.find(item => item.id === planId);
@@ -3671,19 +3780,44 @@ export default function App() {
 
   useEffect(() => {
     if (!hydrated || !storeKitEntitlementsResolved || persistenceDisabledRef.current) return;
-    let active = true;
-    void pendingNotificationReconciliations('departure').then(async (ids) => {
-      for (const id of ids) {
-        if (!active) return;
-        const current = departurePlansRef.current.find((item) => item.id === id);
-        try {
-          if (current) await scheduleDeparture(current, { silent: true });
-          else await cancelPendingDepartureNotifications(id);
-        } catch (error) { console.warn('Departure notification reconciliation failed.', error); }
-      }
-    }).catch((error) => console.warn('Departure notification reconciliation could not be loaded.', error));
-    return () => { active = false; };
-  }, [hydrated, storeKitEntitlementsResolved]);
+    let active = true, running = false, again = false;
+    const epoch = syncHydrationCompletedRef.current;
+    const current = () => active && departureActionsAlive.current && epoch === syncHydrationCompletedRef.current;
+    const reconcile = async () => {
+      if (!current()) return;
+      if (running) { again = true; return; }
+      running = true;
+      try {
+        do {
+          again = false;
+          const pending = await pendingNotificationReconciliations('departure');
+          if (!current()) return;
+          let scheduledIds: string[] = [];
+          try {
+            const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+            scheduledIds = scheduled.flatMap(request => {
+              const id = request.content.data?.departurePlanId;
+              return typeof id === 'string' && id.length > 0 ? [id] : [];
+            });
+          } catch (error) { console.warn('Scheduled departure inventory could not be loaded; known plans still retry.', error); }
+          if (!current()) return;
+          const ids = departureReconciliationIds(departurePlansRef.current, behaviorEventsRef.current,
+            departureCheckInsRef.current, [...pending, ...scheduledIds], hasPremiumAccess(planTierRef.current, 'late_recovery'), new Date());
+          for (const id of ids) {
+            if (!current()) return;
+            try { await scheduleDepartureNotificationsRef.current(id); }
+            catch (error) { console.warn('Departure notification reconciliation failed.', error); }
+          }
+        } while (again && current());
+      } catch (error) { console.warn('Departure notification reconciliation could not be loaded.', error); }
+      finally { running = false; }
+    };
+    void reconcile();
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active') { setNow(new Date()); void reconcile(); }
+    });
+    return () => { active = false; subscription.remove(); };
+  }, [hydrated, storeKitEntitlementsResolved, planTier, departureClockRevision]);
 
   useEffect(() => {
     if (!hydrated || persistenceDisabledRef.current || focusState) return;
@@ -4143,28 +4277,42 @@ export default function App() {
     );
   };
 
-  const applyRecovery = (record: RecoveryRecord) => {
-    const target = departurePlansRef.current.find((item) => item.id === record.planId);
-    if (!target || !isArrivalReversePlan(target) || !hasPremiumAccess(planTierRef.current, 'late_recovery')) return;
-    setRecoveryHistory((current) => current.some((item) => item.id === record.id) ? current : [record, ...current].slice(0, 200));
-    if (record.newArrival) {
-      const nextPlans = departurePlansRef.current.map((item) => item.id === record.planId ? { ...item, arrival: record.newArrival! } : item);
-      departurePlansRef.current = nextPlans;
-      setDeparturePlans(nextPlans);
-      const updated = nextPlans.find((item) => item.id === record.planId);
-      if (updated?.id) {
-        void (async () => {
-          await cancelPendingDepartureNotifications(updated.id!);
-          await cancelScheduleSwitchNotificationsForPlan(updated.id!);
-          await scheduleDeparture(updated);
-          await syncScheduleSwitchNotificationsForPlan(updated.id!);
-        })().catch((error) => {
-          if (__DEV__) console.warn('[Notifications] recovery reschedule failed', error);
-        });
+  const applyRecovery = async (record: RecoveryRecord): Promise<boolean> => {
+    const target = departurePlansRef.current.find(item => item.id === record.planId);
+    if (!hydratedRef.current || persistenceDisabledRef.current || !target || !isArrivalReversePlan(target) || !hasPremiumAccess(planTierRef.current, 'late_recovery')) return false;
+    if (recoverySavingRef.current.has(record.id)) return false;
+    const facts = getDepartureSupportFacts(behaviorEventsRef.current, target.id!, target.date);
+    const checkIn = departureCheckInsRef.current.find(item => item.planId === target.id && item.date === target.date);
+    const departedAt = checkIn?.departedAt ?? behaviorEventsRef.current.find(item => item.type === 'departure_started' && item.departurePlanId === target.id && item.departurePlanDate === target.date)?.actualAt;
+    const estimateContext = getDepartureEstimateContext(target, new Date(record.occurredAt), behaviorEventsRef.current, departureCheckInsRef.current, recoveryHistoryRef.current);
+    if (!isCurrentRecoveryRecord(target, record, departedAt, estimateContext.deferrals)) return false;
+    if (record.action === 'adjust_support' && (facts.prepared || departedAt) && record.remainingPreparationMinutes !== 0) return false;
+    if (facts.arrived || hasRecordedArrival(checkIn)) return false;
+    const existing = recoveryHistoryRef.current.find(item => item.id === record.id);
+    if (existing && JSON.stringify(existing) !== JSON.stringify(record)) return false;
+    if (!existing && record.action === 'leave_now' && (facts.departed || checkIn)) return false;
+    const persisted = waitForSettingsSave(state => state.recoveryHistory?.some(item => item.id === record.id) === true
+      && (record.action !== 'leave_now' || state.departureCheckIns?.some(item => item.planId === record.planId && item.date === record.planDate) === true));
+    const epoch = syncHydrationCompletedRef.current;
+    recoverySavingRef.current.add(record.id);
+    if (!existing) {
+      const next = [record, ...recoveryHistoryRef.current].slice(0, 200);
+      recoveryHistoryRef.current = next; setRecoveryHistory(next);
+      if (record.action === 'leave_now') markDeparturePlanAsDeparted(record.planId);
+    } else setSaveRetry(current => current + 1);
+    try {
+      await persisted;
+      if (!departureActionsAlive.current || epoch !== syncHydrationCompletedRef.current) return false;
+      setRecoveryTargetPlanId(undefined);
+      if (existing && record.action === 'leave_now') {
+        void scheduleDepartureNotificationsRef.current(record.planId).catch(error => console.warn('Retried recovery notification reconciliation failed.', error));
       }
-    }
-    setRecoveryTargetPlanId(undefined);
-    void onboarding.complete('recovery');
+      void onboarding.complete('recovery');
+      return true;
+    } catch (error) {
+      console.warn('Recovery save failed; retain draft for retry.', error);
+      return false;
+    } finally { recoverySavingRef.current.delete(record.id); }
   };
 
   const completeFocusSession = (session: FocusSession) => {
@@ -4396,7 +4544,7 @@ export default function App() {
     if (kind === 'nudge') return readonly(<NotificationManagerCard designMode={uiDesignMode} chicPalette={chicPalette} readOnly />, 560, 0);
     if (kind === 'travel_apps') return readonly(<TravelAppsSettingsCard settings={travelApps} onChange={() => undefined} planTier="premium" designMode={uiDesignMode} chicPalette={chicPalette} onPremium={() => undefined} readOnlyPreview />, 560);
     if (kind === 'route') {
-      return readonly(<View pointerEvents="none"><DepartureCountdownCard plan={previewPlans[0]!} now={now} planTier="premium" designMode={uiDesignMode} chicPalette={chicPalette} prepared={false} departed={false} styles={premiumPreviewStyles} helpers={{ getThemeTokens: getThemedThemeTokens, planDateKey, formatLiveTime, getDepartureMoments, countdownToDate, getMapSearchTarget, openMapSearch: async () => undefined, getPlanCountdownAt }} onPrepare={() => undefined} onDepart={() => undefined} onStill={() => undefined} onRecover={() => undefined} onShare={() => undefined} onPremium={() => undefined} onEdit={() => undefined} onDelete={() => undefined} travelApps={travelApps} onOpenTravelAppSettings={() => undefined} /></View>, 760, 0);
+      return readonly(<View pointerEvents="none"><DepartureCountdownCard plan={previewPlans[0]!} now={now} planTier="premium" designMode={uiDesignMode} chicPalette={chicPalette} prepared={false} departed={false} styles={premiumPreviewStyles} helpers={{ getThemeTokens: getThemedThemeTokens, planDateKey, formatLiveTime, getDepartureMoments, countdownToDate, getMapSearchTarget, openMapSearch: async () => undefined, getPlanCountdownAt }} onPrepare={() => undefined} onDepart={() => undefined} onStill={() => undefined} onRecover={() => undefined} onPremium={() => undefined} onEdit={() => undefined} onDelete={() => undefined} travelApps={travelApps} onOpenTravelAppSettings={() => undefined} /></View>, 760, 0);
     }
     if (kind === 'calendar' || kind === 'month' || kind === 'recovery' || kind === 'focus_custom_duration') {
       // The calendar preview is the import flow itself.  Keep the monthly
@@ -4437,7 +4585,6 @@ export default function App() {
         onClosePlanEditor={() => undefined}
         onImportCalendarEvent={() => false}
         onEdit={() => undefined}
-        onSharePlan={() => undefined}
         onDelete={() => undefined}
         onEditTask={() => undefined}
         onDeleteTask={() => undefined}
@@ -5254,6 +5401,28 @@ export default function App() {
   const closeTodayJournal = () => { Keyboard.dismiss(); setOpenTodayReview(false); };
   const focusCompletionCanPresent = focusScreenVisible && !planEditorOpen && !editingTask && !addOpen && !bulkAddOpen && !voiceOpen && !premiumOpen && !designCustomizeOpen && !designPreviewPattern && !designTrialNoticeOpen && !openTodayReview && !sharedEventOpen && !recoveryTargetPlanId && !noticeCenterOpen && !tomorrowPrepOpen && !rewardedPrompt && !onboarding.introVisible && !firstRunDemoActive;
   focusCompletionCanPresentRef.current = focusCompletionCanPresent;
+  const departureRecoveryCanPresent = !planEditorOpen && !planEditorPresented && !editingTask && !addOpen && !bulkAddOpen && !voiceOpen && !premiumOpen
+    && !designCustomizeOpen && !designPreviewPattern && !designTrialNoticeOpen && !openTodayReview && !sharedEventOpen
+    && !recoveryTargetPlanId && !noticeCenterOpen && !tomorrowPrepOpen && !rewardedPrompt && !onboarding.introVisible
+    && !firstRunDemoActive && !focusCompletionPromptOpen && !scheduleConflictPrompt && !ceremonyActive
+    && !photoEntryTarget && !pendingTopPhoto && !topImageProcessing && !onboardingDesignSelectionPending && !captureStudioOpen;
+  useEffect(() => {
+    if (!pendingDepartureRecovery || !hydrated) return;
+    const request = pendingDepartureRecovery;
+    const target = departurePlansRef.current.find(item => item.id === request.planId);
+    const facts = target ? getDepartureSupportFacts(behaviorEventsRef.current, request.planId, target.date) : undefined;
+    if (!target || !facts || persistenceDisabledRef.current || request.epoch !== syncHydrationCompletedRef.current
+      || !hasPremiumAccess(planTierRef.current, 'late_recovery')
+      || departureCheckInsRef.current.some(item => item.planId === request.planId && item.date === target.date)
+      || !acceptsDepartureNotificationAction(target, request.context, request.action, facts)) {
+      setPendingDepartureRecovery(undefined); return;
+    }
+    if (!departureRecoveryCanPresent) return;
+    setPendingDepartureRecovery(undefined);
+    setTimelineInitialTab('departure');
+    navigateWithinAppRef.current('timeline');
+    setRecoveryTargetPlanId(request.planId);
+  }, [pendingDepartureRecovery, hydrated, departureRecoveryCanPresent, departurePlans, behaviorEvents, departureCheckIns, planTier]);
   const focusControllerOptions = {
     tasks, availableTasks: focusAvailableTasks, designMode: uiDesignMode, planTier,
     enabled: hydrated && !persistenceDisabledRef.current,
@@ -5594,7 +5763,6 @@ export default function App() {
               }}
               onImportCalendarEvent={firstRunDemoActive ? () => false : importCalendarEventAsPlan}
               onEdit={(item: DeparturePlan) => { if (!firstRunDemoActive) openPlanEditor(item); }}
-              onSharePlan={firstRunDemoActive ? () => undefined : shareDeparturePlan}
               onDelete={firstRunDemoActive ? () => undefined : deleteDeparturePlan}
               onEditTask={(task: Task) => { if (!firstRunDemoActive) setEditingTask(task); }}
               onDeleteTask={firstRunDemoActive ? () => undefined : deleteTaskById}
@@ -5607,6 +5775,7 @@ export default function App() {
               onPremium={firstRunDemoActive ? () => undefined : openPremiumFeature}
               onRecovery={firstRunDemoActive ? () => undefined : applyRecovery}
               onRecoveryOpened={(planId: string) => setRecoveryTargetPlanId(planId)}
+              onPlanEditorPresentationChange={setPlanEditorPresented}
               recoveryGuide={productionGuideFeature === 'recovery' ? productionGuideCard : undefined}
               onRecoveryClosed={() => setRecoveryTargetPlanId(undefined)}
               onFocusCompleted={firstRunDemoActive ? () => undefined : completeFocusSession}
@@ -5631,11 +5800,18 @@ export default function App() {
               focusTimerActive={focusTimerActive}
               onBehaviorEvent={firstRunDemoActive ? () => undefined : recordBehaviorEvent}
               onDeparted={firstRunDemoActive ? () => undefined : markDeparturePlanAsDeparted}
+              onArrived={firstRunDemoActive ? async () => false : markDepartureArrived}
+              recoveryHistory={firstRunDemoActive ? [] : recoveryHistory}
+              arrivalSaves={visibleArrivalSaves}
               onPreparationStarted={firstRunDemoActive ? () => undefined : markDeparturePreparationStarted}
-              onStill={(planId: string, phase: 'preparation' | 'departure') => {
+              onStill={(planId: string, phase: 'preparation' | 'departure', timing?: DepartureNotificationTiming) => {
                 if (firstRunDemoActive) return;
                 const target = departurePlansRef.current.find((item) => item.id === planId);
-                if (target) handleDepartureStill(target, phase);
+                if (target) {
+                  const leave = timing === 'scheduled' ? getDepartureMoments(target).leave : undefined;
+                  handleDepartureStill(target, phase, undefined, typeof timing === 'number' ? timing * 60 : undefined,
+                    leave ? Number.isFinite(leave.getTime()) ? leave.toISOString() : '' : undefined);
+                }
               }}
               calendarMarks={firstRunDemoActive ? {} : calendarMarks}
               travelApps={firstRunDemoActive ? [] : travelApps}
@@ -6138,7 +6314,7 @@ export default function App() {
       />
       <VoiceInputModal visible={voiceOpen} autoStart={voiceAutoStart} designMode={uiDesignMode} chicPalette={chicPalette} dateKey={dateKey} onDismiss={noteTaskAuxiliaryDismissed} onClose={() => { setVoiceAutoStart(false); setVoiceOpen(false); if (Platform.OS !== 'ios') InteractionManager.runAfterInteractions(noteTaskAuxiliaryDismissed); }} onRoute={handleVoiceRoute} hapticsEnabled={hapticsEnabled} isPremium={planTier === 'premium'} remainingUses={remainingVoiceUses(voiceUsage, dateKey())} onRecognitionAccepted={consumeVoiceInput} />
       <DesignCustomizeModal visible={designCustomizeOpen} designMode={uiDesignMode} chicPalette={chicPalette} purchased={storeDesignCustomizeEntitlement} premiumIncluded={storePremiumAccess} rewardedAvailable={designRewardAvailable} rewardedLabel={designRewardLabel} onRewarded={startDesignRewardForCurrent} localizedPrice={storeKit.designProduct?.displayPrice} priceStatus={storeKit.status} purchaseError={storeKit.errorMessage} onPurchase={purchaseDesignCustomize} onRestore={restoreDesignCustomizePurchase} onPremium={() => { designCustomizeAfterDismissRef.current = () => openPremiumFeature('photo_design'); setDesignCustomizeOpen(false); if (Platform.OS !== 'ios') InteractionManager.runAfterInteractions(() => { const pending = designCustomizeAfterDismissRef.current; designCustomizeAfterDismissRef.current = undefined; pending?.(); }); }} onClose={() => { setDesignCustomizeOpen(false); pendingDesignApplyRef.current = undefined; pendingDesignTrialRef.current = undefined; if (Platform.OS !== 'ios') resumeTopImageAfterAccessFlow(); }} onDismiss={() => { if (Platform.OS !== 'ios') return; const nextModal = designCustomizeAfterDismissRef.current; designCustomizeAfterDismissRef.current = undefined; if (nextModal) { nextModal(); return; } const startReward = designRewardAfterCustomizeDismissRef.current; designRewardAfterCustomizeDismissRef.current = undefined; if (startReward) startReward(); else if (!premiumOpenRef.current) { noteTaskAuxiliaryDismissed(); resumeTopImageAfterAccessFlow(); } }} />
-      {__DEV__ && <OnboardingCaptureStudio visible={captureStudioOpen} onClose={() => setCaptureStudioOpen(false)} renderStep={renderOnboardingCaptureStep} renderGuideStep={renderGuideCaptureStep} renderPremiumStep={renderPremiumReadOnlyPreview} colors={{ background: theme.colors.screenBackground, surface: theme.colors.surface, border: theme.colors.border, text: theme.colors.primaryText, muted: theme.colors.secondaryText, accent: theme.colors.primaryAccent, onAccent: uiDesignMode === 'chic' && chicPalette ? chicPalette.onAccent : uiDesignMode === 'dark' ? theme.colors.screenBackground : '#FFFFFF' }} />}
+      {__DEV__ && <OnboardingCaptureStudio visible={captureStudioOpen} onClose={() => setCaptureStudioOpen(false)} renderStep={renderOnboardingCaptureStep} renderGuideStep={renderGuideCaptureStep} renderPremiumStep={renderPremiumReadOnlyPreview} renderDepartureState={state => <View pointerEvents="none"><DepartureCountdownCard {...departureCardExample(state)} planTier="premium" designMode={uiDesignMode} chicPalette={chicPalette} styles={styles} helpers={{ getThemeTokens: getThemedThemeTokens, planDateKey, formatLiveTime, getDepartureMoments, countdownToDate, getMapSearchTarget, openMapSearch: async () => undefined, getPlanCountdownAt }} onPrepare={() => undefined} onDepart={() => undefined} onArrive={async () => false} onStill={() => undefined} onRecover={() => undefined} onPremium={() => undefined} onEdit={() => undefined} onDelete={() => undefined} travelApps={travelApps} onOpenTravelAppSettings={() => undefined} /></View>} colors={{ background: theme.colors.screenBackground, surface: theme.colors.surface, border: theme.colors.border, text: theme.colors.primaryText, muted: theme.colors.secondaryText, accent: theme.colors.primaryAccent, onAccent: uiDesignMode === 'chic' && chicPalette ? chicPalette.onAccent : uiDesignMode === 'dark' ? theme.colors.screenBackground : '#FFFFFF' }} />}
        {false && <DesignPreviewModal visible={Boolean(designPreviewPattern)} initialPattern={designPreviewPattern} initialMode={designPreviewMode} chicCheckColor={chicCheckColor} planTier={planTier} designCustomizePurchased={hasDesignCustomizeAccess || isPremiumDesignUnlocked(rewardedAccess, now) || isPremiumDesignTrialActive(rewardedAccess, now)} photoUri={designPreviewPhotoUri} onPickPhoto={() => void pickPhotoForDesignPreview()} onClose={() => { pendingDesignApplyRef.current = undefined; pendingDesignTrialRef.current = undefined; setDesignPreviewPattern(undefined); setDesignPreviewPhotoUri(undefined); setDesignPreviewMonoPattern(undefined); setDesignPreviewMode('chic'); }} onUse={(mode, pattern) => {
         if (mode === 'photo') {
           if (!designPreviewPhotoUri) { void pickPhotoForDesignPreview(); return; }

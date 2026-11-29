@@ -17,7 +17,7 @@ const plan = { title: '予定', date: '2026-05-20', arrival: '10:00', travelMinu
 describe('予定・タスク', () => {
   test('準備開始と出発を逆算する', () => { const x = getDepartureMoments(plan); expect(x.leave.getHours()).toBe(9); expect(x.leave.getMinutes()).toBe(10); expect(x.prepare.getHours()).toBe(8); expect(x.prepare.getMinutes()).toBe(40); });
   test('逆算が前日へまたがる', () => { const x = getDepartureMoments({ ...plan, arrival: '00:20' }); expect(x.leave.getDate()).toBe(19); expect(x.leave.getHours()).toBe(23); expect(x.leave.getMinutes()).toBe(30); });
-  test('遅延時の到着見込みを再計算する', () => { const x = getRecoveryOptions(plan, now); expect(x[0].estimatedArrival).toBe('12:50'); });
+  test('今から出発の到着見込みは移動時間だけを加算し、余裕時間を二重加算しない', () => { const x = getRecoveryOptions(plan, now); expect(x.find(option=>option.action==='leave_now').estimatedArrival).toBe('12:40'); });
   test('同名タスクもID別に保持して優先順にする', () => { const a = task('a', { title: '同名', priority: '低' }); const b = task('b', { title: '同名', priority: '高' }); expect(selectCurrentTasks([a,b], now).map(x => x.id)).toEqual(['b','a']); });
   test('完了イベント重複を追加しない', () => { const e = createTaskCompletedBehaviorEvent({ taskId: 'a', taskTitle: 'a', occurredAt: now }); expect(appendBehaviorEvent([e], e)).toHaveLength(1); });
   test('完了取消を別イベントとして記録', () => { const e = createTaskCompletedBehaviorEvent({ taskId: 'a', taskTitle: 'a', occurredAt: now }); const undo = createTaskCompletionRevertedBehaviorEvent({ taskId: 'a', taskTitle: 'a', occurredAt: now }); expect(appendBehaviorEvent([e], undo)).toHaveLength(2); });

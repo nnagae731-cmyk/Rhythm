@@ -1,4 +1,8 @@
-import { getDepartureDisplayPhase } from '../features/departure/departureSupportState';
+import { getDepartureSupportFacts, getPreparationPresentation } from '../features/departure/departureSupportState';
+import { departureCardPresentation, type DepartureCardAction } from '../features/departure/departureCardPresentation';
+import type { DepartureNotificationTiming } from '../features/departure/departureSnooze';
+import { chooseCountdown, planCountdownKey, type CountdownSelection } from '../features/departure/countdownSelection';
+import { calculateArrivalEstimate, getDepartureEstimateContext } from '../features/departure/arrivalEstimate';
 import { useMonthCalendarEvents } from '../features/schedule/useMonthCalendarEvents';
 import { ScheduleSharingView, SharingRegistrationTarget } from '../features/sharing/SharingViews';
 import { useSharedUI } from '../features/sharing/FamilySettingsCard';
@@ -12,16 +16,17 @@ import Svg, { Circle, Line, Path } from 'react-native-svg';
 import { ICON_METRICS } from '../components/iconMetrics';
 import { ChicThemePalette, DesignMode, getThemeTokens } from '../theme';
 import { DeparturePlan, DeparturePreparationStatus, Task, TimeTab } from '../types';
-import { DepartureCheckIn } from '../departureCheckIn';
+import { DepartureCheckIn, hasRecordedArrival } from '../departureCheckIn';
 import { BehaviorEvent } from '../behaviorEvents';
-import { FocusSession } from '../focusSession';
-import { RecoveryRecord } from '../recovery';
+import { formatEstimateTime } from '../recovery';
 import { PlanTier } from '../premiumAccess';
 import { PremiumGuideFeatureId } from '../premiumGuide';
 import { DeparturePlanForm } from '../components/DeparturePlanForm';
 import { getDeparturePlanMode, isArrivalReversePlan, isDepartureReminderPlan } from '../features/departure/departurePlanMode';
 import { TravelAppLaunchActions } from '../components/TravelAppLaunchActions';
 import { TravelAppSettings } from '../features/travel/travelApps';
+
+const EMPTY_ARRIVAL_SAVES: Record<string, 'saving' | 'failed'> = {};
 
 type PlanCardProps = {
   plan: DeparturePlan;
@@ -33,15 +38,19 @@ type PlanCardProps = {
   status?: DeparturePreparationStatus;
   prepared: boolean;
   preparationCompleted?: boolean;
+  legacyPreparationNeedsConfirmation?: boolean;
+  arrivalCompleted?: boolean;
+  arrivalSaveStatus?: 'saving' | 'failed';
+  estimateContext?: ReturnType<typeof getDepartureEstimateContext>;
   departed: boolean;
   checkIn?: DepartureCheckIn;
   styles: any;
   helpers: any;
   onPrepare: (id: string, status?: DeparturePreparationStatus) => void;
   onDepart: (id: string) => void;
-  onStill: (id: string, phase: 'preparation' | 'departure') => void;
+  onArrive?: (id: string, date: string) => Promise<boolean> | void;
+  onStill: (id: string, phase: 'preparation' | 'departure', timing?: DepartureNotificationTiming) => void;
   onRecover: (plan: DeparturePlan) => void;
-  onShare: (plan: DeparturePlan) => void;
   onPremium: (featureId?: PremiumGuideFeatureId) => void;
   onEdit: (plan: DeparturePlan) => void;
   onDelete: (id: string) => void;
@@ -59,15 +68,13 @@ type TaskCountdownCardProps = {
   onBucket?: (id: string, bucket: 'now' | 'later') => void;
 };
 
-type CountdownIconName = 'map' | 'share' | 'edit' | 'trash';
+type CountdownIconName = 'map' | 'edit' | 'trash';
 
 function CountdownIcon({ name, color }: { name: CountdownIconName; color: string }) {
   const stroke = { stroke: color, strokeWidth: ICON_METRICS.strokeWidth, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, fill: 'none' };
   const content = name === 'map'
     ? <><Path d="M19 10c0 5-7 10-7 10S5 15 5 10a7 7 0 1114 0z" {...stroke} /><Circle cx="12" cy="10" r="2" {...stroke} /></>
-    : name === 'share'
-      ? <><Circle cx="18" cy="5" r="2.5" {...stroke} /><Circle cx="6" cy="12" r="2.5" {...stroke} /><Circle cx="18" cy="19" r="2.5" {...stroke} /><Line x1="8.2" y1="10.8" x2="15.8" y2="6.3" {...stroke} /><Line x1="8.2" y1="13.2" x2="15.8" y2="17.7" {...stroke} /></>
-      : name === 'edit'
+    : name === 'edit'
         ? <><Path d="M4 20h4L19 9l-4-4L4 16v4z" {...stroke} /><Line x1="13.5" y1="6.5" x2="17.5" y2="10.5" {...stroke} /></>
         : <><Path d="M5 7h14M10 11v5M14 11v5M7 7l1 13h8l1-13M9 7l1-3h4l1 3" {...stroke} /></>;
   return <Svg width={ICON_METRICS.smallSize} height={ICON_METRICS.smallSize} viewBox="0 0 24 24" accessible={false}>{content}</Svg>;
@@ -113,25 +120,34 @@ export const TaskCountdownCard = React.memo(function TaskCountdownCard({ task, n
   </View>;
 });
 
-export function PlanLocationShareActions({ plan, planTier, designMode, chicPalette, styles, onOpenMap, onShare }: { plan: DeparturePlan; planTier: PlanTier; designMode: DesignMode; chicPalette?: ChicThemePalette; styles: any; onOpenMap: () => void; onShare: () => void }) {
-  const theme = getThemeTokens(designMode, chicPalette?.id ?? 'cool');
-  const accent = designMode === 'chic' && chicPalette ? chicPalette.accent : theme.colors.primaryAccent;
+function departureCardTheme(mode: DesignMode, palette: ChicThemePalette | undefined, tokens = getThemeTokens) {
+  const base = tokens(mode, palette?.id ?? 'cool');
+  if (!palette || (mode !== 'chic' && mode !== 'photo')) return base;
+  return { ...base, colors: { ...base.colors, primaryText: palette.textPrimary, secondaryText: palette.textSecondary,
+    primaryAccent: palette.accent, surface: palette.cardSurface, secondarySurface: palette.accentSoft,
+    softAccent: palette.accentSoft, border: palette.border } };
+}
+
+export function PlanLocationActions({ plan, designMode, chicPalette, styles, onOpenMap }: { plan: DeparturePlan; designMode: DesignMode; chicPalette?: ChicThemePalette; styles: any; onOpenMap: () => void }) {
+  const theme = departureCardTheme(designMode, chicPalette);
+  const accent = theme.colors.primaryAccent;
   const utilityStyle = { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, borderWidth: 1 };
   return <>
     {plan.destination?.trim() ? <Pressable accessibilityRole="button" style={[styles.planUtilityButton, utilityStyle]} onPress={onOpenMap}><CountdownIcon name="map" color={accent} /><Text style={[styles.planUtilityText, { color: accent }]}>地図</Text></Pressable> : null}
   </>;
 }
 
-export const DepartureCountdownCard = React.memo(function DepartureCountdownCard({ plan, now, planTier, designMode, chicPalette, status, prepared, preparationCompleted, departed, checkIn, completionIcon, styles, helpers, onPrepare, onDepart, onStill, onRecover, onShare, onPremium, onEdit, onDelete, travelApps, onOpenTravelAppSettings }: PlanCardProps) {
+export const DepartureCountdownCard = React.memo(function DepartureCountdownCard({ plan, now, planTier, designMode, chicPalette, status, prepared, preparationCompleted, legacyPreparationNeedsConfirmation, arrivalCompleted, arrivalSaveStatus, estimateContext, departed, checkIn, completionIcon, styles, helpers, onPrepare, onDepart, onArrive, onStill, onRecover, onPremium, onEdit, onDelete, travelApps, onOpenTravelAppSettings }: PlanCardProps) {
   const { getThemeTokens, planDateKey, formatLiveTime, getDepartureMoments, countdownToDate, getMapSearchTarget, openMapSearch, getPlanCountdownAt } = helpers;
-  const theme = getThemeTokens(designMode, chicPalette?.id ?? 'cool');
+  const theme = departureCardTheme(designMode, chicPalette, getThemeTokens);
   const isDark = designMode === 'dark';
   const isPremium = planTier === 'premium';
   const mode = getDeparturePlanMode(plan);
   const reverse = isArrivalReversePlan(plan);
   const direct = isDepartureReminderPlan(plan);
   const canUseReverse = reverse && isPremium;
-  const moments = reverse ? getDepartureMoments(plan) : undefined;
+  const validClock = Boolean(calculateArrivalEstimate(plan, now, 0, 0));
+  const moments = reverse ? validClock ? getDepartureMoments(plan) : { arrival: new Date(NaN), leave: new Date(NaN), prepare: new Date(NaN) } : undefined;
   const countdownAt = getPlanCountdownAt(plan);
   const passed = countdownAt.getTime() <= now.getTime();
   const mapOpeningRef = useRef(false);
@@ -145,21 +161,37 @@ export const DepartureCountdownCard = React.memo(function DepartureCountdownCard
   // Keep every countdown label on the active palette. The base StyleSheet
   // still carries legacy fallback colors for older callers, so these inline
   // tokens must be supplied for both light and dark themes.
-  const textPrimary = { color: designMode === 'chic' && chicPalette ? chicPalette.textPrimary : theme.colors.primaryText };
-  const textSecondary = { color: designMode === 'chic' && chicPalette ? chicPalette.textSecondary : theme.colors.secondaryText };
-  const accent = designMode === 'chic' && chicPalette ? chicPalette.accent : theme.colors.primaryAccent;
-  const onAccent = designMode === 'chic' && chicPalette ? chicPalette.onAccent : isDark ? theme.colors.screenBackground : theme.colors.surface;
+  const textPrimary = { color: theme.colors.primaryText };
+  const textSecondary = { color: theme.colors.secondaryText };
+  const accent = theme.colors.primaryAccent;
+  const onAccent = (designMode === 'chic' || designMode === 'photo') && chicPalette ? chicPalette.onAccent : isDark ? theme.colors.screenBackground : theme.colors.surface;
   const actionStyle = [styles.planActionMain, { backgroundColor: accent }];
-  const facts = { started: prepared || status === 'preparing', prepared: Boolean(preparationCompleted || status === 'prepared'), departed: Boolean(checkIn || departed) };
-  const phase = !reverse || !moments ? 'single' : getDepartureDisplayPhase(facts, now, moments);
-  const phaseLabel = phase === 'travel' ? '移動中' : phase === 'late' ? '到着時刻を過ぎています' : phase === 'departure_due' ? '出発を確認' : phase === 'ready' ? '準備完了' : phase === 'prepare' ? '準備中' : phase === 'preparation_due' ? '準備を始める時間' : '準備前';
+  const facts = { started: prepared || status === 'preparing', prepared: Boolean(preparationCompleted || status === 'prepared'), departed: Boolean(checkIn || departed), arrived: Boolean(arrivalCompleted || (!arrivalSaveStatus && hasRecordedArrival(checkIn))) };
+  const actualDeparture = estimateContext?.departedAt ?? checkIn?.departedAt;
+  const hasActualDeparture = Number.isFinite(Date.parse(actualDeparture ?? ''));
+  const estimate = reverse && moments && (!facts.departed || hasActualDeparture) ? calculateArrivalEstimate(plan, now, estimateContext?.remainingPreparationMinutes ?? (facts.prepared ? 0 : plan.preparationMinutes), estimateContext?.travelMinutes ?? plan.travelMinutes, actualDeparture, estimateContext?.deferrals) : undefined;
+  const presentation = reverse && moments ? departureCardPresentation(facts, now, moments, estimate) : undefined;
+  const phase = presentation?.phase ?? 'single';
+  const phaseLabel = presentation?.label ?? '';
   const statusLabel = reverse && !isPremium ? 'Premium' : direct ? (passed ? '出発を確認' : '出発予定') : phaseLabel;
-  const showRecovery = reverse && isPremium && !facts.departed && moments && moments.leave.getTime() <= now.getTime();
-  const minutesBetween = (target: Date) => Math.max(0, Math.ceil((target.getTime() - now.getTime()) / 60000));
-  const phaseCopy = phase === 'before' ? `あと${minutesBetween(moments!.prepare)}分で準備開始` : phase === 'prepare' || phase === 'ready' || phase === 'preparation_due' ? `あと${minutesBetween(moments!.leave)}分で出発` : phase === 'travel' ? '出発済み' : phase === 'late' ? '到着見込みを確認しましょう' : phase === 'departure_due' ? '出発予定時刻を過ぎました' : passed ? '出発時刻を過ぎました' : countdownToDate(countdownAt, now);
-  const phaseNames = reverse && moments ? [{ label: '準備', time: moments.prepare, active: facts.started || facts.prepared }, { label: '出発', time: moments.leave, active: facts.departed }, { label: '到着', time: moments.arrival, active: false }] : [];
-  const phaseProgress = facts.departed ? 0.5 : 0;
-  return <View style={[styles.departureCountdownCard, styles.planCountdownCardNew, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }, designMode === 'chic' && chicPalette && { backgroundColor: chicPalette.cardSurface, borderColor: chicPalette.border, shadowColor: chicPalette.accent }, passed && !checkIn && !reverse && styles.departurePassed, { borderLeftColor: phase === 'late' ? theme.colors.danger : accent }]}>
+  const phaseCopy = presentation?.copy ?? (passed ? '出発時刻を過ぎました' : countdownToDate(countdownAt, now));
+  const immediateEstimate = reverse && !facts.departed ? calculateArrivalEstimate(plan, now, 0, estimateContext?.travelMinutes ?? plan.travelMinutes) : undefined;
+  const cardActions = presentation?.actions.filter(action => action.id !== 'arrive' || Boolean(onArrive && plan.id)) ?? [];
+  const runAction = (id: DepartureCardAction) => {
+    if (id === 'details') { onEdit(plan); return; }
+    if (id === 'map') { void openMap(); return; }
+    if (!plan.id) return;
+    if (id === 'prepare') onPrepare(plan.id);
+    else if (id === 'prepared') onPrepare(plan.id, 'prepared');
+    else if (id === 'depart') onDepart(plan.id);
+    else if (id === 'recover') onRecover(plan);
+    else if (id === 'snooze5' || id === 'snooze10') onStill(plan.id, 'preparation', id === 'snooze5' ? 5 : 10);
+    else if (id === 'notifyScheduled') onStill(plan.id, 'departure', 'scheduled');
+    else if (id === 'arrive') void onArrive?.(plan.id, planDateKey(plan));
+  };
+  const phaseNames = reverse && moments ? [{ label: '準備', time: moments.prepare, active: facts.started || facts.prepared }, { label: '出発', time: moments.leave, active: facts.departed }, { label: '到着', time: moments.arrival, active: Boolean(facts.arrived) }] : [];
+  const phaseProgress = facts.arrived ? 1 : facts.departed ? 0.5 : 0;
+  return <View style={[styles.departureCountdownCard, styles.planCountdownCardNew, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }, (designMode === 'chic' || designMode === 'photo') && chicPalette && { shadowColor: accent }, passed && !checkIn && !reverse && styles.departurePassed, { borderLeftColor: phase === 'late' ? theme.colors.danger : accent }]}>
     <CountdownPin color={phase === 'late' ? theme.colors.danger : accent} borderColor={theme.colors.surface} highlightColor={theme.colors.primaryText} />
     <View style={styles.planCardTopRow}>
       <View style={{ flex: 1 }}>
@@ -171,32 +203,40 @@ export const DepartureCountdownCard = React.memo(function DepartureCountdownCard
     </View>
 
     {mode === 'departure_reminder' ? <View style={[styles.planTimeSingle, { borderColor: theme.colors.border }]}>
-      <View><Text style={[styles.departureCountdownMeta, textSecondary]}>出発時刻</Text><Text style={[styles.planTimeSingleValue, textPrimary]}>{formatLiveTime(countdownAt)}</Text></View>
+      <View><Text style={[styles.departureCountdownMeta, textSecondary]}>出発時刻</Text><Text style={[styles.planTimeSingleValue, textPrimary]}>{Number.isFinite(countdownAt.getTime()) ? formatLiveTime(countdownAt) : '時刻を確認してください'}</Text></View>
       <Text style={[styles.planCountdownValue, textPrimary]}>{phaseCopy}</Text>
     </View> : canUseReverse && moments ? <>
-      <View style={[styles.planPhaseSummary, { backgroundColor: designMode === 'chic' && chicPalette ? chicPalette.accentSoft : theme.colors.secondarySurface, borderColor: theme.colors.border }]}><Text style={[styles.planPhaseLabel, { color: phase === 'late' ? theme.colors.danger : accent }]}>{phaseLabel}</Text><Text style={[styles.planCountdownValue, textPrimary]}>{phaseCopy}</Text></View>
-      <View style={styles.planPhaseTimeline}><View style={[styles.planPhaseTrack, { backgroundColor: theme.colors.border }]}><View style={[styles.planPhaseFill, { width: `${phaseProgress * 100}%`, backgroundColor: accent }]} /></View>{phaseNames.map((item, index) => <View key={item.label} style={styles.planPhaseItem}><View style={styles.planPhaseNodeRow}><View style={[styles.planPhaseNode, { borderColor: item.active ? accent : theme.colors.border, backgroundColor: item.active ? accent : theme.colors.surface }]}>{item.active ? <Text style={{ color: onAccent, fontSize: 10, fontWeight: '900' }}>{(designMode === 'chic' || designMode === 'photo') ? completionIcon ?? '✓' : '✓'}</Text> : null}</View>{index < phaseNames.length - 1 ? <View style={[styles.planPhaseConnector, { backgroundColor: phase === 'late' || item.active ? accent : theme.colors.border }]} /> : null}</View><Text style={[styles.planPhaseTime, { color: item.active ? accent : theme.colors.secondaryText }]}>{formatLiveTime(item.time)}</Text><Text style={[styles.planPhaseName, { color: theme.colors.primaryText }]}>{item.label}</Text></View>)}</View>
+      <Text style={[textPrimary, { marginTop: 12, fontSize: 14, fontWeight: '700' }]}>約束の時刻 {validClock ? formatEstimateTime(moments.arrival, now) : '未設定'}</Text>
+      <View style={[styles.planPhaseSummary, { backgroundColor: theme.colors.secondarySurface, borderColor: theme.colors.border }]}><Text style={[styles.planPhaseLabel, { color: phase === 'late' ? theme.colors.danger : accent }]}>{phaseLabel}</Text><Text accessibilityLiveRegion="polite" style={[styles.planCountdownValue, textPrimary, { fontSize: 22, lineHeight: 30, marginTop: 6 }]}>{phaseCopy}</Text></View>
+      {phase === 'departure_due' && !facts.prepared ? <Text style={[textSecondary, { marginTop: 8, fontSize: 12 }]}>準備が済んでいなければ、残りの準備時間を確認してください。</Text> : null}
+      {phase === 'late' ? <Text style={[textSecondary, { marginTop: 8, fontSize: 12 }]}>無理をせず、今からできる行動を選びましょう。</Text> : null}
+      {phase === 'ready' && immediateEstimate ? <Text style={[textPrimary, { marginTop: 8, fontSize: 13 }]}>今出発すると {formatEstimateTime(immediateEstimate.estimatedAt, now)}ごろ到着の見込みです</Text> : null}
+      {phase === 'travel' ? <Text style={[textPrimary, { marginTop: 8, fontSize: 13 }]}>{hasActualDeparture ? `実際の出発 ${formatEstimateTime(new Date(actualDeparture!), now)}` : '実際の出発時刻は未記録です'}</Text> : null}
+      {estimate ? <Text style={[textPrimary, { marginTop: 8, fontSize: 13 }]}>到着見込み {formatEstimateTime(estimate.estimatedAt, now)}{estimate.lateMinutes > 0 ? ` ・ 約束より${estimate.lateMinutes}分後` : ` ・ 余裕${estimate.spareMinutes}分`}</Text> : null}
+      {estimate && estimate.waitingMinutes > 0 ? <Text style={[textSecondary, { fontSize: 12 }]}>再通知の待ち 約{estimate.waitingMinutes}分を含む見込みです</Text> : null}
+      {estimateContext?.preparationElapsedMinutes !== undefined && !facts.prepared && !facts.departed ? <Text style={[textSecondary, { fontSize: 12 }]}>準備の経過 {estimateContext.preparationElapsedMinutes}分（残りは目安です）</Text> : null}
+      {estimateContext?.needsPreparationConfirmation && !facts.departed ? <Text style={[textSecondary, { fontSize: 12 }]}>準備が済んだか確認してください</Text> : null}
+      {legacyPreparationNeedsConfirmation && !facts.started && !facts.prepared && !facts.departed ? <Text style={[textSecondary, { fontSize: 12 }]}>以前の準備状態は日付を確認できません。今の状態を選んでください。</Text> : null}
+      <View style={styles.planPhaseTimeline}><View style={[styles.planPhaseTrack, { backgroundColor: theme.colors.border }]}><View style={[styles.planPhaseFill, { width: `${phaseProgress * 100}%`, backgroundColor: accent }]} /></View>{phaseNames.map((item, index) => <View key={item.label} style={styles.planPhaseItem}><View style={styles.planPhaseNodeRow}><View style={[styles.planPhaseNode, { borderColor: item.active ? accent : theme.colors.border, backgroundColor: item.active ? accent : theme.colors.surface }]}>{item.active ? <Text style={{ color: onAccent, fontSize: 10, fontWeight: '900' }}>{(designMode === 'chic' || designMode === 'photo') ? completionIcon ?? '✓' : '✓'}</Text> : null}</View>{index < phaseNames.length - 1 ? <View style={[styles.planPhaseConnector, { backgroundColor: phase === 'late' || item.active ? accent : theme.colors.border }]} /> : null}</View><Text style={[styles.planPhaseTime, { color: item.active ? accent : theme.colors.secondaryText }]}>{Number.isFinite(item.time.getTime()) ? formatLiveTime(item.time) : '未設定'}</Text><Text style={[styles.planPhaseName, { color: theme.colors.primaryText }]}>{item.label}</Text></View>)}</View>
     </> : null}
 
     {reverse && !isPremium && <Pressable accessibilityRole="button" style={[styles.planPremiumNotice, { borderColor: theme.colors.border, backgroundColor: theme.colors.secondarySurface }]} onPress={() => onPremium('route')}><Text style={[styles.planPremiumNoticeText, { color: accent }]}>到着からの逆算はPremiumで確認できます</Text></Pressable>}
 
-    {reverse && isPremium && !facts.departed && !showRecovery && <View style={styles.planActionRow}>
-      {!facts.started && !facts.prepared ? <>
-        <Pressable accessibilityRole="button" style={actionStyle} onPress={() => plan.id && onPrepare(plan.id)}><Text style={styles.planActionMainText}>今から準備する</Text></Pressable>
-        <Pressable accessibilityRole="button" style={secondaryActionStyle} onPress={() => plan.id && onStill(plan.id, 'preparation')}><Text style={[styles.planActionSecondaryText, { color: theme.colors.primaryText }]}>まだ</Text></Pressable>
-      </> : !facts.prepared ? <>
-        <Pressable accessibilityRole="button" style={actionStyle} onPress={() => plan.id && onPrepare(plan.id, 'prepared')}><Text style={styles.planActionMainText}>準備ができた</Text></Pressable>
-        <Pressable accessibilityRole="button" style={secondaryActionStyle} onPress={() => plan.id && onStill(plan.id, 'preparation')}><Text style={[styles.planActionSecondaryText, { color: theme.colors.primaryText }]}>もう少しかかる</Text></Pressable>
-      </> : <>
-        <Pressable accessibilityRole="button" style={actionStyle} onPress={() => plan.id && onDepart(plan.id)}><Text style={styles.planActionMainText}>今から出発する</Text></Pressable>
-        <Pressable accessibilityRole="button" style={secondaryActionStyle} onPress={() => plan.id && onStill(plan.id, 'departure')}><Text style={[styles.planActionSecondaryText, { color: theme.colors.primaryText }]}>まだ</Text></Pressable>
-      </>}
+    {reverse && isPremium && cardActions.length > 0 && <View style={[styles.planActionRow, { flexWrap: 'wrap' }]}>
+      {cardActions.map((action, index) => {
+        const primary = index === 0;
+        const disabled = (action.id === 'arrive' && (arrivalSaveStatus === 'saving' || !hasActualDeparture)) || (!plan.id && action.id !== 'details' && action.id !== 'map');
+        const label = action.id === 'arrive' ? arrivalSaveStatus === 'saving' ? '到着を保存中…' : arrivalSaveStatus === 'failed' ? '到着を再保存' : action.label : action.label;
+        return <Pressable key={action.id} testID={`departure-action-${action.id}`} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }} disabled={disabled}
+          style={[primary ? actionStyle : secondaryActionStyle, { minHeight: 52, minWidth: 120, paddingHorizontal: 10, paddingVertical: 12,
+            ...(cardActions.length === 3 && primary ? { flexBasis: '100%' } : {}), opacity: disabled ? 0.6 : 1 }]}
+          onPress={() => runAction(action.id)}><Text style={[primary ? styles.planActionMainText : styles.planActionSecondaryText,
+            { color: primary ? onAccent : theme.colors.primaryText, textAlign: 'center', flexShrink: 1 }]}>{label}</Text></Pressable>;
+      })}
     </View>}
-    {showRecovery && <View style={styles.planActionRow}><Pressable accessibilityRole="button" style={actionStyle} onPress={() => onRecover(plan)}><Text style={styles.planActionMainText}>今から立て直す</Text></Pressable><Pressable accessibilityRole="button" style={secondaryActionStyle} onPress={() => void openMap()}><Text style={[styles.planActionSecondaryText, { color: theme.colors.primaryText }]}>地図</Text></Pressable></View>}
-    {reverse && isPremium && (checkIn || departed) && <Pressable accessibilityRole="button" style={actionStyle} onPress={() => void openMap()}><Text style={styles.planActionMainText}>地図を開く</Text></Pressable>}
 
     <View style={[styles.planUtilityRow, { flexWrap: 'wrap' }]}>
-      <PlanLocationShareActions plan={plan} planTier={planTier} designMode={designMode} chicPalette={chicPalette} styles={styles} onOpenMap={() => void openMap()} onShare={() => onShare(plan)} />
+      {phase !== 'travel' && <PlanLocationActions plan={plan} designMode={designMode} chicPalette={chicPalette} styles={styles} onOpenMap={() => void openMap()} />}
       <Pressable accessibilityRole="button" style={[styles.planUtilityButton, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, borderWidth: 1 }]} onPress={() => onEdit(plan)}><CountdownIcon name="edit" color={accent} /><Text style={[styles.planUtilityText, { color: accent }]}>編集</Text></Pressable>
       {plan.id && <Pressable accessibilityRole="button" style={[styles.planUtilityButton, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, borderWidth: 1 }]} onPress={() => onDelete(plan.id!)}><CountdownIcon name="trash" color={theme.colors.danger} /><Text style={[styles.planDeleteText, { color: theme.colors.danger }]}>削除</Text></Pressable>}
       {plan.destination?.trim() ? <TravelAppLaunchActions settings={travelApps} category="transit" destination={resolvedDestination} planTier={planTier} designMode={designMode} chicPalette={chicPalette} onPremium={onPremium} onOpenSettings={onOpenTravelAppSettings} /> : null}
@@ -206,7 +246,7 @@ export const DepartureCountdownCard = React.memo(function DepartureCountdownCard
 });
 
 export function TimelineScreen({
-  onPickFocusPhoto, plan, plans, planEditorOpen, planAuxiliaryState, departureCheckIns, departurePreparationStatuses, behaviorEvents, tasks, now, designMode, focusBackgroundUri, initialTab, chicPattern, chicPalette, planTier, completionIcon, focusCustomDurationMinutes, onFocusCustomDurationChange, focusVoiceRequest, focusPersistedState, focusRuntimeShared, onFocusStateChange, recoveryTargetPlanId, onChange, onSchedule, onScheduleUsed, onTimeTabChange, onOpenNewPlan, onClosePlanEditor, onImportCalendarEvent, onEdit, onSharePlan, onDelete, onEditTask, onDeleteTask, onTaskBucketChange, onPremium, onRecovery, onRecoveryOpened, onRecoveryClosed, onFocusCompleted, onFocusTaskFinished, onFocusStarted, onFocusNotificationPermission, onFocusRunningChange, onFocusActivityChange, focusTimerActive, onFocusNavigationBlocked, onBehaviorEvent, onDeparted, onPreparationStarted, onStill, calendarMarks, onSetCalendarMark, travelApps, onOpenTravelAppSettings, hapticsEnabled, previewCustomDurationOpen, previewMode, previewCalendarEvents, previewCalendarOptions, calendarImportCalendarIds, calendarImportKnownCalendarIds, onCalendarImportCalendarIdsChange, onCalendarImportKnownCalendarIdsChange, planEditorGuide, recoveryGuide, styles, helpers, components,
+  onPickFocusPhoto, plan, plans, planEditorOpen, onPlanEditorPresentationChange, planAuxiliaryState, departureCheckIns, departurePreparationStatuses, behaviorEvents, recoveryHistory = [], tasks, now, designMode, focusBackgroundUri, initialTab, chicPattern, chicPalette, planTier, completionIcon, focusCustomDurationMinutes, onFocusCustomDurationChange, focusVoiceRequest, focusPersistedState, focusRuntimeShared, onFocusStateChange, recoveryTargetPlanId, onChange, onSchedule, onScheduleUsed, onTimeTabChange, onOpenNewPlan, onClosePlanEditor, onImportCalendarEvent, onEdit, onDelete, onEditTask, onDeleteTask, onTaskBucketChange, onPremium, onRecovery, onRecoveryOpened, onRecoveryClosed, onFocusCompleted, onFocusTaskFinished, onFocusStarted, onFocusNotificationPermission, onFocusRunningChange, onFocusActivityChange, focusTimerActive, onFocusNavigationBlocked, onBehaviorEvent, onDeparted, onArrived, arrivalSaves = EMPTY_ARRIVAL_SAVES, onPreparationStarted, onStill, calendarMarks, onSetCalendarMark, travelApps, onOpenTravelAppSettings, hapticsEnabled, previewCustomDurationOpen, previewMode, previewCalendarEvents, previewCalendarOptions, calendarImportCalendarIds, calendarImportKnownCalendarIds, onCalendarImportCalendarIdsChange, onCalendarImportKnownCalendarIdsChange, planEditorGuide, recoveryGuide, styles, helpers, components,
 }: any) {
   const { getThemeTokens, dateKey, planDateKey, hasPremiumAccess, formatLiveDate, formatLiveTime, getDepartureMoments, countdownToDate, dateForReminder, getMapSearchTarget, openMapSearch, getPlanCountdownAt } = helpers;
   const { TimeTabButton, FocusMode, TaskScheduleCalendar, DailyScheduleTimeline, RecoveryModal } = components;
@@ -217,10 +257,20 @@ export function TimelineScreen({
   const timelineAlive = useRef(true);
   useEffect(() => { timelineAlive.current = true; return () => { timelineAlive.current = false; }; }, []);
   const [planAuxiliarySuspended, setPlanAuxiliarySuspended] = useState(false);
+  const [planPresentationActive, setPlanPresentationActive] = useState(Boolean(planEditorOpen));
+  const planPresented = Boolean(planEditorOpen) && !planAuxiliarySuspended;
+  useEffect(() => {
+    if (planPresented) { setPlanPresentationActive(true); onPlanEditorPresentationChange?.(true); }
+    else if (Platform.OS !== 'ios') {
+      const task = InteractionManager.runAfterInteractions(() => { setPlanPresentationActive(false); onPlanEditorPresentationChange?.(false); });
+      return () => task?.cancel?.();
+    }
+  }, [planPresented, onPlanEditorPresentationChange]);
+  useEffect(() => () => onPlanEditorPresentationChange?.(false), [onPlanEditorPresentationChange]);
   const planAuxiliaryStarted = useRef(false), planAuxiliarySerial = useRef(0);
   const planIsOpen = useRef(Boolean(planEditorOpen)); planIsOpen.current = Boolean(planEditorOpen);
   const afterPlanDismiss = useRef<(() => void) | undefined>(undefined);
-  const finishPlanDismiss = () => { const action = afterPlanDismiss.current; afterPlanDismiss.current = undefined; action?.(); };
+  const finishPlanDismiss = () => { setPlanPresentationActive(false); onPlanEditorPresentationChange?.(false); const action = afterPlanDismiss.current; afterPlanDismiss.current = undefined; action?.(); };
   useEffect(() => () => { afterPlanDismiss.current = undefined; }, []);
   useEffect(() => {
     if (!planEditorOpen) { setPlanAuxiliarySuspended(false); planAuxiliaryStarted.current = false; return; }
@@ -260,39 +310,15 @@ export function TimelineScreen({
   }, []);
   const monthEvents = useMonthCalendarEvents(!previewMode && calendarLoaded && timeTab === 'calendar', calendarImportCalendarIds ?? calendarOptions.map(item => item.id), visibleCalendarMonth.year, visibleCalendarMonth.month);
   const [recoveryPlan, setRecoveryPlan] = useState<DeparturePlan>();
-  const [selectedCountdownKey, setSelectedCountdownKey] = useState<string>();
+  const [recoveryClosing, setRecoveryClosing] = useState(false);
+  const [countdownSelection, setCountdownSelection] = useState<CountdownSelection>({});
   useEffect(() => setTimeTab(initialTab), [initialTab]);
   useEffect(() => {
     if (!recoveryTargetPlanId) return;
     const target = plans.find((item: DeparturePlan) => item.id === recoveryTargetPlanId);
-    if (target) setRecoveryPlan(target);
+    if (target) { setRecoveryClosing(false); setRecoveryPlan(target); }
   }, [plans, recoveryTargetPlanId]);
 
-  const todayKey = dateKey(now);
-  const countdownPlans = useMemo(() => plans
-    .filter((item: DeparturePlan) => {
-      const mode = getDeparturePlanMode(item);
-      const canShowCountdown = mode === 'departure_reminder'
-        || (mode === 'arrival_reverse' && planTier === 'premium');
-      return canShowCountdown && planDateKey(item) >= todayKey;
-    })
-    .sort((a: DeparturePlan, b: DeparturePlan) => getPlanCountdownAt(a).getTime() - getPlanCountdownAt(b).getTime()), [plans, planDateKey, todayKey, planTier, getPlanCountdownAt]);
-  const countdownTasks = useMemo(() => tasks
-    .filter((task: Task) => task.isRoutine !== true && task.status !== 'skipped' && !task.done && task.deadlineDate === todayKey && Boolean(task.deadlineTime))
-    .sort((a: Task, b: Task) => `${a.deadlineTime}`.localeCompare(`${b.deadlineTime}`)), [tasks, todayKey]);
-  const countdownItems = useMemo(() => {
-    const planItems = countdownPlans.map((plan: DeparturePlan) => ({ key: `plan:${plan.id}`, kind: 'plan' as const, id: plan.id ?? '', target: getPlanCountdownAt(plan).getTime() }));
-    const taskItems = countdownTasks.map((task: Task) => ({ key: `task:${task.id}`, kind: 'task' as const, id: task.id, target: new Date(`${task.deadlineDate}T${task.deadlineTime}:00`).getTime() }));
-    return [...planItems, ...taskItems].sort((a, b) => a.target - b.target);
-  }, [countdownPlans, countdownTasks, getPlanCountdownAt]);
-  useEffect(() => {
-    setSelectedCountdownKey((current) => current && countdownItems.some((item) => item.key === current) ? current : countdownItems[0]?.key);
-  }, [countdownItems]);
-  const selectedCountdown = countdownItems.find((item) => item.key === selectedCountdownKey) ?? countdownItems[0];
-  const renderPlanCountdown = (item: DeparturePlan) => {
-    const key = `${item.id}:${planDateKey(item)}`;
-    return <DepartureCountdownCard key={item.id} plan={item} now={now} planTier={planTier} designMode={designMode} chicPalette={chicPalette} status={item.id && planDateKey(item) === todayKey ? departurePreparationStatuses[item.id] : undefined} prepared={preparedByPlanDay.has(key)} preparationCompleted={preparationCompletedByPlanDay.has(key)} departed={departedByPlanDay.has(key)} checkIn={checkInsByPlanDay.get(key)} completionIcon={completionIcon} styles={styles} helpers={{ getThemeTokens, planDateKey, formatLiveTime, getDepartureMoments, countdownToDate, getMapSearchTarget, openMapSearch, getPlanCountdownAt }} onPrepare={onPreparationStarted} onDepart={onDeparted} onStill={onStill} onRecover={(target) => { if (target.id) onRecoveryOpened?.(target.id); setRecoveryPlan(target); }} onShare={onSharePlan} onPremium={() => onPremium('route')} onEdit={openPlanEditor} onDelete={onDelete} travelApps={travelApps} onOpenTravelAppSettings={onOpenTravelAppSettings} />;
-  };
   const { checkInsByPlanDay, preparedByPlanDay, preparationCompletedByPlanDay, departedByPlanDay } = useMemo(() => {
     const checkIns = new Map<string, DepartureCheckIn>();
     const prepared = new Set<string>();
@@ -308,6 +334,46 @@ export function TimelineScreen({
     });
     return { checkInsByPlanDay: checkIns, preparedByPlanDay: prepared, preparationCompletedByPlanDay: preparationCompleted, departedByPlanDay: departed };
   }, [behaviorEvents, departureCheckIns]);
+
+  const todayKey = dateKey(now);
+  const countdownPlans = useMemo(() => plans
+    .filter((item: DeparturePlan) => {
+      const mode = getDeparturePlanMode(item);
+      const canShowCountdown = mode === 'departure_reminder' || (mode === 'arrival_reverse' && planTier === 'premium');
+      const key = `${item.id}:${planDateKey(item)}`;
+      const facts = getDepartureSupportFacts(behaviorEvents, item.id ?? '', planDateKey(item));
+      const ended = (facts.arrived || hasRecordedArrival(checkInsByPlanDay.get(key))) && !arrivalSaves[key];
+      const active = !ended && (facts.started || facts.prepared || facts.departed || checkInsByPlanDay.has(key));
+      return canShowCountdown && !ended && (planDateKey(item) >= todayKey || active);
+    })
+    .sort((a: DeparturePlan, b: DeparturePlan) => getPlanCountdownAt(a).getTime() - getPlanCountdownAt(b).getTime()), [plans, planDateKey, todayKey, planTier, getPlanCountdownAt, behaviorEvents, arrivalSaves, checkInsByPlanDay]);
+  const countdownTasks = useMemo(() => tasks
+    .filter((task: Task) => task.isRoutine !== true && task.status !== 'skipped' && !task.done && task.deadlineDate === todayKey && Boolean(task.deadlineTime))
+    .sort((a: Task, b: Task) => `${a.deadlineTime}`.localeCompare(`${b.deadlineTime}`)), [tasks, todayKey]);
+  const countdownItems = useMemo(() => {
+    const planItems = countdownPlans.map((plan: DeparturePlan) => {
+      const facts = getDepartureSupportFacts(behaviorEvents, plan.id ?? '', planDateKey(plan));
+      const departed = facts.departed || checkInsByPlanDay.has(`${plan.id}:${planDateKey(plan)}`);
+      const active = Boolean(facts.started || facts.prepared || departed);
+      const target = isArrivalReversePlan(plan) ? departed ? getDepartureMoments(plan).arrival : active ? getDepartureMoments(plan).leave : getDepartureMoments(plan).prepare : getPlanCountdownAt(plan);
+      return { key: planCountdownKey(plan.id ?? '', planDateKey(plan)), kind: 'plan' as const, id: plan.id ?? '', target: target.getTime(), active };
+    });
+    const taskItems = countdownTasks.map((task: Task) => ({ key: `task:${task.id}`, kind: 'task' as const, id: task.id, target: new Date(`${task.deadlineDate}T${task.deadlineTime}:00`).getTime() }));
+    return [...planItems, ...taskItems].sort((a, b) => a.target - b.target);
+  }, [countdownPlans, countdownTasks, getPlanCountdownAt, getDepartureMoments, planDateKey, behaviorEvents, checkInsByPlanDay]);
+  useEffect(() => {
+    setCountdownSelection(current => {
+      const next = chooseCountdown(countdownItems, current);
+      return next?.key === current.key ? current : { key: next?.key, manual: false };
+    });
+  }, [countdownItems]);
+  const selectedCountdown = chooseCountdown(countdownItems, countdownSelection);
+  const renderPlanCountdown = (item: DeparturePlan) => {
+    const key = `${item.id}:${planDateKey(item)}`;
+    const preparation = getPreparationPresentation(behaviorEvents, item.id ?? '', planDateKey(item), item.id ? departurePreparationStatuses[item.id] : undefined);
+    const arrived = (getDepartureSupportFacts(behaviorEvents, item.id ?? '', planDateKey(item)).arrived || hasRecordedArrival(checkInsByPlanDay.get(key))) && !arrivalSaves[key];
+    return <DepartureCountdownCard key={key} plan={item} estimateContext={getDepartureEstimateContext(item, now, behaviorEvents, departureCheckIns, recoveryHistory)} now={now} planTier={planTier} designMode={designMode} chicPalette={chicPalette} status={preparation.status} legacyPreparationNeedsConfirmation={preparation.needsConfirmation} prepared={preparedByPlanDay.has(key)} preparationCompleted={preparationCompletedByPlanDay.has(key)} departed={departedByPlanDay.has(key)} arrivalCompleted={Boolean(arrived)} arrivalSaveStatus={arrivalSaves[key]} onArrive={onArrived} checkIn={checkInsByPlanDay.get(key)} completionIcon={completionIcon} styles={styles} helpers={{ getThemeTokens, planDateKey, formatLiveTime, getDepartureMoments, countdownToDate, getMapSearchTarget, openMapSearch, getPlanCountdownAt }} onPrepare={onPreparationStarted} onDepart={onDeparted} onStill={onStill} onRecover={(target) => { if (target.id) onRecoveryOpened?.(target.id); setRecoveryClosing(false); setRecoveryPlan(target); }} onPremium={() => onPremium('route')} onEdit={openPlanEditor} onDelete={onDelete} travelApps={travelApps} onOpenTravelAppSettings={onOpenTravelAppSettings} />;
+  };
 
   const isBirthdayCalendar = (calendar: Calendar.Calendar) => String(calendar.type ?? '').toLowerCase() === 'birthdays' || String(calendar.source?.type ?? '').toLowerCase() === 'birthdays';
   const isSubscribedCalendar = (calendar: Calendar.Calendar) => String(calendar.type ?? '').toLowerCase() === 'subscribed' || String(calendar.source?.type ?? '').toLowerCase() === 'subscribed';
@@ -456,14 +522,14 @@ export function TimelineScreen({
       {previewMode && calendarImportPanel}
       {!previewMode && <><View style={[styles.departureListHeader, { backgroundColor: 'transparent' }, designMode === 'chic' && chicPalette && { backgroundColor: 'transparent', borderColor: chicPalette.border }]}><Text style={[styles.sectionTitle, isDark && styles.darkBodyText, designMode === 'chic' && chicPalette && { color: chicPalette.textPrimary }]}>カウントダウン</Text><Text style={[styles.sectionSub, isDark && styles.darkMutedText, designMode === 'chic' && chicPalette && { color: chicPalette.textSecondary }]}>{countdownItems.length}件</Text></View>
       {countdownItems.length === 0 ? <GuidanceCard testID="departure-guidance" title="出発までの時間を、ひと目で" description="出発サポートを設定した予定や、期限のあるToDoをここで確認できます。予定の登録はスケジュールから行えます。" actionLabel="スケジュールで予定を確認" onAction={() => { setTimeTab('deadline'); onTimeTabChange?.('deadline'); }} designMode={designMode} chicPalette={chicPalette} /> : <>
-        {selectedCountdown?.kind === 'plan' ? renderPlanCountdown(countdownPlans.find((item: DeparturePlan) => `plan:${item.id}` === selectedCountdown.key)!) : selectedCountdown?.kind === 'task' ? <TaskCountdownCard task={countdownTasks.find((item: Task) => `task:${item.id}` === selectedCountdown.key)!} now={now} designMode={designMode} chicPalette={chicPalette} styles={styles} onEdit={onEditTask} onBucket={onTaskBucketChange} /> : null}
+        {selectedCountdown?.kind === 'plan' ? renderPlanCountdown(countdownPlans.find((item: DeparturePlan) => planCountdownKey(item.id ?? '', planDateKey(item)) === selectedCountdown.key)!) : selectedCountdown?.kind === 'task' ? <TaskCountdownCard task={countdownTasks.find((item: Task) => `task:${item.id}` === selectedCountdown.key)!} now={now} designMode={designMode} chicPalette={chicPalette} styles={styles} onEdit={onEditTask} onBucket={onTaskBucketChange} /> : null}
         {countdownItems.filter((item) => item.key !== selectedCountdown?.key).map((item) => {
           if (item.kind === 'plan') {
-            const planItem = countdownPlans.find((candidate: DeparturePlan) => `plan:${candidate.id}` === item.key);
+            const planItem = countdownPlans.find((candidate: DeparturePlan) => planCountdownKey(candidate.id ?? '', planDateKey(candidate)) === item.key);
             if (!planItem) return null;
             const accent = designMode === 'chic' && chicPalette ? chicPalette.accent : theme.colors.primaryAccent;
             const surface = designMode === 'chic' && chicPalette ? chicPalette.cardSurface : theme.colors.surface;
-            return <CountdownCompactCard key={item.key} kind="plan" title={planItem.title} detail={`${formatJapaneseDateKey(planDateKey(planItem))} ・ ${planItem.destination ?? '予定'}`} countdown={countdownToDate(getPlanCountdownAt(planItem), now)} accent={accent} text={designMode === 'chic' && chicPalette ? chicPalette.textPrimary : theme.colors.primaryText} muted={designMode === 'chic' && chicPalette ? chicPalette.textSecondary : theme.colors.secondaryText} border={designMode === 'chic' && chicPalette ? chicPalette.border : theme.colors.border} surface={surface} onPress={() => setSelectedCountdownKey(item.key)} />;
+            return <CountdownCompactCard key={item.key} kind="plan" title={planItem.title} detail={`${formatJapaneseDateKey(planDateKey(planItem))} ・ ${planItem.destination ?? '予定'}`} countdown={countdownToDate(getPlanCountdownAt(planItem), now)} accent={accent} text={designMode === 'chic' && chicPalette ? chicPalette.textPrimary : theme.colors.primaryText} muted={designMode === 'chic' && chicPalette ? chicPalette.textSecondary : theme.colors.secondaryText} border={designMode === 'chic' && chicPalette ? chicPalette.border : theme.colors.border} surface={surface} onPress={() => setCountdownSelection({ key: item.key, manual: true })} />;
           }
           const taskItem = countdownTasks.find((candidate: Task) => `task:${candidate.id}` === item.key);
           if (!taskItem || !taskItem.deadlineDate || !taskItem.deadlineTime) return null;
@@ -472,16 +538,16 @@ export function TimelineScreen({
           const taskOverdue = target.getTime() < now.getTime();
           const accent = taskOverdue ? theme.colors.danger : designMode === 'chic' && chicPalette ? chicPalette.accentStrong : theme.colors.secondaryAccent;
           const surface = designMode === 'chic' && chicPalette ? chicPalette.cardSurface : theme.colors.surface;
-          return <CountdownCompactCard key={item.key} kind="task" title={taskItem.title} detail={`今日 ${taskItem.deadlineTime}まで`} countdown={taskOverdue ? '期限を過ぎています' : minutes < 60 ? `あと${minutes}分` : `あと${Math.floor(minutes / 60)}時間${minutes % 60 ? `${minutes % 60}分` : ''}`} accent={accent} text={designMode === 'chic' && chicPalette ? chicPalette.textPrimary : theme.colors.primaryText} muted={designMode === 'chic' && chicPalette ? chicPalette.textSecondary : theme.colors.secondaryText} border={designMode === 'chic' && chicPalette ? chicPalette.border : theme.colors.border} surface={surface} onPress={() => setSelectedCountdownKey(item.key)} />;
+          return <CountdownCompactCard key={item.key} kind="task" title={taskItem.title} detail={`今日 ${taskItem.deadlineTime}まで`} countdown={taskOverdue ? '期限を過ぎています' : minutes < 60 ? `あと${minutes}分` : `あと${Math.floor(minutes / 60)}時間${minutes % 60 ? `${minutes % 60}分` : ''}`} accent={accent} text={designMode === 'chic' && chicPalette ? chicPalette.textPrimary : theme.colors.primaryText} muted={designMode === 'chic' && chicPalette ? chicPalette.textSecondary : theme.colors.secondaryText} border={designMode === 'chic' && chicPalette ? chicPalette.border : theme.colors.border} surface={surface} onPress={() => setCountdownSelection({ key: item.key, manual: true })} />;
         })}
       </>}</>}
     </>}
 
     <Modal testID="calendar-import-modal" visible={calendarImportOpen} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setCalendarImportOpen(false)} onDismiss={finishCalendarDismiss}><SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.screenBackground }}><View style={{ paddingHorizontal: 18, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}><Text accessibilityRole="header" style={{ color: theme.colors.primaryText, fontSize: 19, fontWeight: '800' }}>カレンダー取り込み</Text><Pressable accessibilityRole="button" accessibilityLabel="カレンダー取り込みを閉じる" onPress={() => setCalendarImportOpen(false)} style={{ minHeight: 48, minWidth: 48, justifyContent: 'center' }}><Text style={{ color: theme.colors.primaryAccent }}>閉じる</Text></Pressable></View><ScrollView contentContainerStyle={{ padding: 18, paddingBottom: 40 }}>{calendarImportPanel}</ScrollView></SafeAreaView></Modal>
 
-    {(planEditorOpen || Boolean(afterPlanDismiss.current)) && <Modal testID="personal-plan-editor" visible={Boolean(planEditorOpen) && !planAuxiliarySuspended} animationType="slide" presentationStyle="fullScreen" onRequestClose={onClosePlanEditor} onDismiss={finishPlanDismiss}>
+    {(planEditorOpen || planPresentationActive || Boolean(afterPlanDismiss.current)) && <Modal testID="personal-plan-editor" visible={Boolean(planEditorOpen) && !planAuxiliarySuspended} animationType="slide" presentationStyle="fullScreen" onRequestClose={onClosePlanEditor} onDismiss={finishPlanDismiss}>
       <SafeAreaView style={[styles.planEditorModal, { backgroundColor: theme.colors.screenBackground, position: 'relative' }]}><DeparturePlanForm pageLayout registrationTarget={!previewMode && !plan.id ? <SharingRegistrationTarget designMode={designMode} chicPalette={chicPalette} onRequestShared={requestSharedPlan} /> : undefined} onRequestPremium={planAuxiliaryState ? requestPlanPremium : undefined} plan={plan} plans={plans} behaviorEvents={behaviorEvents} designMode={designMode} chicPattern={chicPattern} chicPalette={chicPalette} planTier={planTier} onChange={onChange} onSubmit={onSchedule} onClose={onClosePlanEditor} onPremium={onPremium} dateKey={dateKey} formatLiveDate={formatLiveDate} formatLiveTime={formatLiveTime} dateForReminder={dateForReminder} getDepartureMoments={getDepartureMoments} getMapSearchTarget={getMapSearchTarget} openMapSearch={openMapSearch} travelApps={travelApps} onOpenTravelAppSettings={onOpenTravelAppSettings} />{planEditorGuide ? <View pointerEvents="box-none" style={{ paddingHorizontal: 12, paddingBottom: 12, flexShrink: 1 }}>{planEditorGuide}</View> : null}</SafeAreaView>
     </Modal>}
-    <RecoveryModal visible={Boolean(recoveryPlan)} plan={recoveryPlan} now={now} designMode={designMode} styles={styles} travelApps={travelApps} planTier={planTier} chicPalette={chicPalette} onOpenTravelAppSettings={onOpenTravelAppSettings} onPremium={(featureId?: PremiumGuideFeatureId) => onPremium(featureId ?? 'recovery')} onClose={() => { setRecoveryPlan(undefined); onRecoveryClosed(); }} onApply={(record: RecoveryRecord) => { onRecovery(record); setRecoveryPlan(undefined); }} guideOverlay={recoveryGuide} inlinePreview={Boolean(previewMode && recoveryTargetPlanId)} />
+    <RecoveryModal visible={Boolean(recoveryPlan) && !recoveryClosing} plan={recoveryPlan ? plans.find((item: DeparturePlan) => item.id === recoveryPlan?.id && planDateKey(item) === planDateKey(recoveryPlan)) ?? recoveryPlan : undefined} sourceCurrent={!recoveryPlan || plans.some((item: DeparturePlan) => item.id === recoveryPlan.id && planDateKey(item) === planDateKey(recoveryPlan))} now={now} behaviorEvents={behaviorEvents} departureCheckIns={departureCheckIns} recoveryHistory={recoveryHistory} designMode={designMode} styles={styles} travelApps={travelApps} planTier={planTier} chicPalette={chicPalette} onOpenTravelAppSettings={onOpenTravelAppSettings} onPremium={(featureId?: PremiumGuideFeatureId) => onPremium(featureId ?? 'recovery')} onClose={() => { setRecoveryClosing(true); onRecoveryClosed(); }} onDismiss={() => { setRecoveryPlan(undefined); setRecoveryClosing(false); }} onEditPlan={(target: DeparturePlan) => { const current = plans.find((item: DeparturePlan) => item.id === target.id); if (current) openPlanEditor(current); }} onApply={onRecovery} guideOverlay={recoveryGuide} inlinePreview={Boolean(previewMode && recoveryTargetPlanId)} />
   </>;
 }

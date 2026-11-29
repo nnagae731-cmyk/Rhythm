@@ -5,7 +5,7 @@ const fs=require('fs'),path=require('path');
 const {SharedItemEditor}=require('../features/sharing/SharedItemEditor');
 const {DeparturePlanForm}=require('../components/DeparturePlanForm');
 const {TaskScheduleCalendar}=require('../components/ScheduleCalendar');
-const {PlanLocationShareActions}=require('../screens/TimelineScreen');
+const {PlanLocationActions}=require('../screens/TimelineScreen');
 const {getChicThemePalette}=require('../theme');
 const {sharedEventToPersonalPlan}=require('../features/sharing/sharedEventImport');
 const {sharedEventInput}=require('../features/sharing/sharedItemDraft');
@@ -50,8 +50,8 @@ test('共有入力のallowlistへ個人のメモ/通知/住所/IDを自動混入
  expect(Object.keys(payload).sort()).toEqual(['allDay','endDateExclusive','location','note','startDate','title']);
 });
 test.each(['minimal','dark','chic','photo'])('Premiumでも個人予定の旧共有ボタンはなく地図操作を維持：%s',designMode=>{
- const share=jest.fn(),map=jest.fn();const view=render(<PlanLocationShareActions plan={{destination:'目的地'}} planTier="premium" designMode={designMode} styles={{}} onOpenMap={map} onShare={share}/>);
- expect(view.queryByText('共有')).toBeNull();fireEvent.press(view.getByText('地図'));expect(map).toHaveBeenCalledTimes(1);expect(share).not.toHaveBeenCalled();
+ const map=jest.fn();const view=render(<PlanLocationActions plan={{destination:'目的地'}} designMode={designMode} styles={{}} onOpenMap={map}/>);
+ expect(view.queryByText('共有')).toBeNull();expect(view.queryByText('共有リンク')).toBeNull();fireEvent.press(view.getByText('地図'));expect(map).toHaveBeenCalledTimes(1);
 });
 test('旧リンクはtoken/埋込payloadの読取り互換を残すがAppに生成/再送処理はない',()=>{
  const token=encodeSharedEventLink('old-token');expect(parseSharedEventLink(token).shareToken).toBe('old-token');

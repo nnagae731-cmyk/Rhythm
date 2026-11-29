@@ -1,7 +1,7 @@
 import { isDisplayPhotoAvailable } from '../features/photo/persistentPhoto';
 import { OverflowHintScroll } from './SurfaceFade';
 import React from 'react';
-import { Image, InteractionManager, Pressable, ScrollView, Text, View } from 'react-native';
+import { Image, InteractionManager, Pressable, Text, View } from 'react-native';
 import {
   WidgetCustomization,
   WidgetSettings,

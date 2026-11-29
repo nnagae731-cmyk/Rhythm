@@ -13,6 +13,17 @@ const base = () => ({ tasks: [], plans: [], externalEvents: [], now: new Date(20
 const task = (id, date = '2026-11-27') => ({ id, title: `個人TODO${id}`, scheduledDate: date, category: 'その他', priority: '中', done: false, bucket: 'now' });
 const plan = (id, date = '2026-11-27') => ({ id, title: `個人予定${id}`, date, planMode: 'calendar_only', allDay: true });
 
+test('予定表も日付なし旧準備状態を要確認とし、日付付き事実だけで準備中/完了を表示する',()=>{
+ const item={...plan('legacy'),allDay:false,planMode:'arrival_reverse',arrival:'13:00',preparationMinutes:30,travelMinutes:30,bufferMinutes:10};
+ const legacy={[item.id]:'prepared'},props={...base(),planTier:'premium',plans:[item],departurePreparationStatuses:legacy};
+ const view=render(<TaskScheduleCalendar {...props}/>);
+ expect(view.getByText('準備状態を確認')).toBeTruthy();expect(view.queryByText('準備完了')).toBeNull();
+ const event={type:'departure_preparation_started',departurePlanId:item.id,departurePlanDate:item.date};
+ view.rerender(<TaskScheduleCalendar {...props} behaviorEvents={[event]}/>);expect(view.getByText('準備中')).toBeTruthy();
+ view.rerender(<TaskScheduleCalendar {...props} behaviorEvents={[{...event,type:'departure_preparation_completed'}]}/>);expect(view.getByText('準備完了')).toBeTruthy();
+ expect(legacy).toEqual({[item.id]:'prepared'});
+});
+
 test.each([[2026, 1, 28], [2026, 10, 35], [2026, 4, 42]])('7列で4/5/6週を生成する %i-%i', (year, month, length) => {
   const cells = monthCells(year, month);
   expect(cells).toHaveLength(length);

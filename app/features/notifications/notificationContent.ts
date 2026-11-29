@@ -45,7 +45,7 @@ export function buildDepartureStageContent(stage: 'wake_up' | 'prepare' | 'ten_m
     case 'prepare': return { title: '準備、始めた？', body: `${leaveTime}に出発すると安心です` };
     case 'ten_minutes': return { title: 'そろそろ出発しよう', body: `${planTitle}の持ち物を確認しよう` };
     case 'leave_now': return { title: '出発した？', body: `${arrivalTime}到着予定です` };
-    case 'late_warning': return { title: 'まだなら、今出よう', body: '急いで出発するか、予定を組み直してください' };
+    case 'late_warning': return { title: '出発予定の時刻を過ぎました', body: '準備や到着の見込みを確認して、次の行動を選びましょう' };
   }
 }
 

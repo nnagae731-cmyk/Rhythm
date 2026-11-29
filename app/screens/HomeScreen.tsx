@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { GuidanceCard } from '../components/GuidanceCard';
 import { PhotoReadableBand } from '../components/SurfaceFade';
-import { Image, InteractionManager, Modal, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { InteractionManager, Modal, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { ChicThemePalette, DesignMode } from '../theme';
 import { Category, Priority, Task, TaskBucket, TaskListItem } from '../types';

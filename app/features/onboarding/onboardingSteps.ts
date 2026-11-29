@@ -260,7 +260,7 @@ export const ONBOARDING_STEPS: Record<
     id: 'recovery',
     title: '予定が崩れても、ここから',
     description:
-      '遅れてしまった時も、今から出発・予定を変更・遅れる連絡など、次にできることを選べます。',
+      '残りの準備と移動から到着見込みを確認。今から出発・予定の編集・連絡文の作成へ進めます。見込みの調整だけでは約束の時刻は変わりません。',
   },
   widgetGuide: {
     id: 'widgetGuide',
