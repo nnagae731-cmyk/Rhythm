@@ -216,7 +216,7 @@ test('閲覧専用では追加/編集/削除を提供しない',async()=>{
 });
 test('登録先の初期値は個人で、共有の入力へ個人の値を自動コピーしない',()=>{
  const fs=require('fs'),path=require('path'),source=fs.readFileSync(path.join(__dirname,'../screens/TimelineScreen.tsx'),'utf8');
- expect(source).toContain('!previewMode && !plan.id && <SharingRegistrationTarget');expect(source).toContain('onDismiss={finishPlanDismiss}');expect(source).toContain("sharing.openCreate('event')");
+ expect(source).toContain('registrationTarget={!previewMode && !plan.id ? <SharingRegistrationTarget');expect(source).toContain('onDismiss={finishPlanDismiss}');expect(source).toContain("sharing.openCreate('event')");
 });
 test.each(['2028-02-29','2026-12-31'])('終日範囲は暦日のまま往復する：%s',date=>{
  const original=record('all-day','SharedEvent','peer',{allDay:1,startDate:date,endDateExclusive:shiftSharedDate(date,3)}),plan=sharedEventPlan(original),input=sharedEventInput(plan,'メモ',original);

@@ -1,5 +1,9 @@
 # Rhythm Rewarded Ads
 
+## 端末カレンダー取り込みの消費整合性（2026-11-29）
+
+予定本体のローカル保存完了後にだけ1回を消費する。`calendarImportReceipt.ts`の既存AsyncStorage上のID記録と、報酬stateのoptional `calendarImportConsumption`で途中終了・再試行を復旧。1処理ずつ、同じIDは二重消費せず、古い報酬/設定スナップショットからの残高復活を保存キュー内で防ぐ。個人データの文章は広告の記録へ保存しない。Premiumは消費/処理記録なし、共有取り込み2回/当日解放は変更なし。詳細：`docs/device-calendar-import-durability.md`。新しい広告枠/SDK/料金を追加する段階ではない。
+
 ## 視聴済み報酬の保存・復旧（2026-11-23）
 
 広告開始前に保存先への書込・読戻しを確認し、失敗時は広告を開始しない。SDKのEARNED_REWARD時点で記録を開始し、CLOSEDまで待たない。重複EARNEDイベントは1回だけ処理する。保存保留・失敗時は画面を移動しても未保存案内を保持し、広告なしの手動再試行とApp active時の再試行を行う。保存中は二重操作を防ぐ。

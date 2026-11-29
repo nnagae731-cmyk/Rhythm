@@ -42,6 +42,9 @@ import { SharingHeader as Header } from './features/sharing/SharingViews';
 import { sharedImportProgress, sharedImportUnlocked } from './features/ads/sharedCalendarImportAccess';
 import { useSharedEventImport } from './features/sharing/useSharedEventImport';
 import { HomeScreen } from './screens/HomeScreen';
+import { canRecordPreparation, getDepartureSupportFacts } from './features/departure/departureSupportState';
+import { createDeparturePreparationCompletedEvent } from './behaviorEvents';
+import { acceptsDepartureNotificationAction, departureNotificationRevision, shouldScheduleDepartureStage, type DepartureNotificationContext } from './features/departure/departureNotificationPolicy';
 import { DepartureCountdownCard, TimelineScreen } from './screens/TimelineScreen';
 import { DesignAppliedPreview, SettingsScreen } from './screens/SettingsScreen';
 import { HistoryScreen, MonthlyReflectionCardView, ReflectionCardModel } from './screens/HistoryScreen';
@@ -74,7 +77,10 @@ import { Affirmation, AffirmationCustomText, AppNotice, AppNoticeCategory, Calen
 import { isOneOffWishTask, linkedWishAction, readWishTaskOrigin, sameWishTaskOrigin, taskChangesAfterWishEdit, wishMonthsAfterTaskCompletion, wishTaskForActionDeletion } from './features/wish/wishTaskLink';
 import { initialPlan } from './storage/rhythmState';
 import { DEFAULT_TRAVEL_APP_SETTINGS, normalizeTravelAppSettings, TravelAppSettings } from './features/travel/travelApps';
-import { loadRhythmState, loadPreSyncBackupState } from './storage/rhythmStorage';
+import { loadRhythmState, loadPreSyncBackupState, readCommittedRhythmStateBody } from './storage/rhythmStorage';
+import { parseRhythmStateBody } from './storage/rhythmStateValidation';
+import { consumeCalendarImportCredit, readCommittedRewardedAccessState } from './features/ads/rewardedAccessStorage';
+import { readCalendarImportReceipt, recordCalendarImportReceipt, clearCalendarImportReceipt, type CalendarImportReceipt } from './features/ads/calendarImportReceipt';
 import { useICloudStateSync } from './features/sync/useICloudStateSync';
 import { acknowledgeRhythmWidgetPendingActions, buildRhythmWidgetSnapshot, getRhythmWidgetPendingActions, saveRhythmAffirmationPhoto, saveRhythmWidgetPhoto, saveRhythmWidgetPhotoForWidget, saveRhythmWidgetSnapshot } from './features/widget/rhythmWidgetSnapshot';
 import { DEFAULT_WIDGET_SETTINGS, getWidgetCustomization, normalizeWidgetSettings, WIDGET_TYPE_OPTIONS } from './features/widget/widgetSettings';
@@ -256,6 +262,9 @@ export default function App() {
   const rewardedDesignBusyRef = React.useRef(false);
   const tasksRef = React.useRef<Task[]>([]);
   const scheduleTaskNotificationsRef = React.useRef<(task: Task) => Promise<void>>(async () => undefined);
+  const scheduleDepartureNotificationsRef = React.useRef<(planId: string) => Promise<void>>(async () => undefined);
+  const departureActionsAlive = React.useRef(true);
+  useEffect(() => { departureActionsAlive.current = true; return () => { departureActionsAlive.current = false; }; }, []);
   const navigateWithinAppRef = React.useRef<(nextScreen: Screen) => void>(() => undefined);
   const hydratedRef = React.useRef(false);
   const syncHydrationCompletedRef = React.useRef(-1);
@@ -288,6 +297,12 @@ export default function App() {
     return () => { active = false; subscription.remove(); };
   }, []);
   const departureSavingRef = React.useRef(false);
+  const calendarImportAlive = React.useRef(true), calendarImportBusyRef = React.useRef(false);
+  const calendarImportDraftRef = React.useRef<{ plan: DeparturePlan; receipt?: CalendarImportReceipt; epoch: number; inserted?: boolean } | undefined>(undefined);
+  const [calendarImportWorking, setCalendarImportWorking] = useState(false);
+  const [calendarImportNotice, setCalendarImportNotice] = useState<string>();
+  const retryCalendarImportRef = React.useRef<() => Promise<boolean>>(async () => false);
+  useEffect(() => { calendarImportAlive.current = true; return () => { calendarImportAlive.current = false; }; }, []);
   const startupPhotoReferencesRef = React.useRef<Set<string> | undefined>(undefined);
   const pendingNotificationCompletionIdsRef = React.useRef<string[]>([]);
   const pendingWidgetActionsProcessingRef = React.useRef(false);
@@ -299,6 +314,7 @@ export default function App() {
     planId: string;
     action: DepartureNotificationAction;
     notificationInstanceId: string;
+    context?: DepartureNotificationContext;
   }>>([]);
   const [plan, setPlan] = useState<DeparturePlan>(initialPlan);
   const [planEditorOpen, setPlanEditorOpen] = useState(false);
@@ -1878,6 +1894,7 @@ export default function App() {
   }, [completeTaskIds]);
 
   const markDeparturePlanAsDeparted = React.useCallback((planId: string, source: 'manual' | 'notification' = 'manual') => {
+    if (!hydratedRef.current || persistenceDisabledRef.current) return;
     const target = departurePlansRef.current.find((item) => item.id === planId);
     if (!target?.id || !isArrivalReversePlan(target) || !hasPremiumAccess(planTierRef.current, 'late_recovery')) return;
     const recordId = `departure:${target.id}:${target.date}`;
@@ -1891,33 +1908,52 @@ export default function App() {
       plannedLeaveAt: moments.leave,
       departedAt: actualAt,
     });
+    const persisted = waitForSettingsSave(state => state.departureCheckIns?.some(item => item.id === record.id) === true);
     const next = [record, ...departureCheckInsRef.current].slice(0, 300);
     departureCheckInsRef.current = next;
     setDepartureCheckIns(next);
     recordBehaviorEvent(createDepartureStartedEvent({ planId: target.id, planTitle: target.title, planDate: target.date, scheduledAt: moments.leave, actualAt, source }));
-    void cancelPendingDepartureNotifications(target.id).catch((error) => console.warn('Departure notification cancellation failed.', error));
+    const epoch = syncHydrationCompletedRef.current;
+    void persisted.then(() => { if (departureActionsAlive.current && epoch === syncHydrationCompletedRef.current) return scheduleDepartureNotificationsRef.current(planId); }).catch((error) => console.warn('Departure action save/reconciliation failed.', error));
   }, [recordBehaviorEvent]);
 
   const markDeparturePreparationStarted = React.useCallback((planId: string, status: DeparturePreparationStatus = 'preparing', source: 'manual' | 'notification' = 'manual') => {
+    if (!hydratedRef.current || persistenceDisabledRef.current) return;
     const target = departurePlansRef.current.find((item) => item.id === planId);
     if (!target?.id || !isArrivalReversePlan(target) || !hasPremiumAccess(planTierRef.current, 'late_recovery')) return;
+    const facts = getDepartureSupportFacts(behaviorEventsRef.current, target.id, target.date);
+    if (departureCheckInsRef.current.some(item => item.planId === target.id && item.date === target.date)) return;
+    if (!canRecordPreparation(facts, status)) return;
+    const actualAt = new Date();
+    const eventKey = `departure_preparation_${status === 'prepared' ? 'completed' : 'started'}:${target.id}:${target.date}`;
+    const persisted = waitForSettingsSave(state => state.behaviorEvents?.some(item => item.eventKey === eventKey) === true);
+    recordBehaviorEvent(status === 'prepared'
+      ? createDeparturePreparationCompletedEvent({ planId: target.id, planTitle: target.title, planDate: target.date, actualAt, source })
+      : createDeparturePreparationStartedEvent({ planId: target.id, planTitle: target.title, planDate: target.date, scheduledAt: getDepartureMoments(target).prepare, actualAt, source, departureSupportVersion: 1 }));
     setDeparturePreparationStatuses((current) => ({ ...current, [planId]: status }));
-    recordBehaviorEvent(createDeparturePreparationStartedEvent({ planId: target.id, planTitle: target.title, planDate: target.date, scheduledAt: getDepartureMoments(target).prepare, actualAt: new Date(), source }));
+    const epoch = syncHydrationCompletedRef.current;
+    void persisted.then(() => { if (departureActionsAlive.current && epoch === syncHydrationCompletedRef.current) return scheduleDepartureNotificationsRef.current(planId); }).catch((error) => console.warn('Preparation action save/reconciliation failed.', error));
   }, [recordBehaviorEvent]);
 
   const scheduleDepartureFollowUp = React.useCallback(async (target: DeparturePlan, phase: 'preparation' | 'departure', body?: string, delaySeconds?: number) => {
     if (!target.id || !isArrivalReversePlan(target) || !hasPremiumAccess(planTierRef.current, 'late_recovery')) return;
-    return enqueueNotificationOperation(`departure:${target.id}`, async () => {
+    return enqueueNotificationOperation(`departure:${target.id}`, async () => reconcileNotificationOperation('departure', target.id!, async () => {
+      if (!departureActionsAlive.current || !hydratedRef.current || persistenceDisabledRef.current) throw new Error('Departure state unavailable');
       const key = `${target.id}:${phase}`;
       if (pendingDepartureFollowUpsRef.current.has(key)) return;
       pendingDepartureFollowUpsRef.current.add(key);
       try {
-        if (!await ensureNotifications()) return;
+        if (!await ensureNotifications()) throw new Error('Notification permission unavailable');
         const pending = await Notifications.getAllScheduledNotificationsAsync();
         const stage = `follow_up_${phase}`;
         await Promise.all(pending
           .filter((request) => request.content.data?.departurePlanId === target.id && request.content.data?.departureStage === stage)
           .map((request) => Notifications.cancelScheduledNotificationAsync(request.identifier)));
+        const current = departurePlansRef.current.find(item => item.id === target.id);
+        const facts = getDepartureSupportFacts(behaviorEventsRef.current, target.id!, target.date);
+        if (!current || departureNotificationRevision(current) !== departureNotificationRevision(target)) throw new Error('Departure follow-up plan changed');
+        if (!hasPremiumAccess(planTierRef.current, 'late_recovery')) return;
+        if (departureCheckInsRef.current.some(item => item.planId === target.id && item.date === target.date) || !shouldScheduleDepartureStage(facts, stage)) return;
         const seconds = delaySeconds ?? (phase === 'preparation' ? 600 : 300);
         const notificationDate = new Date(Date.now() + seconds * 1000);
         await Notifications.scheduleNotificationAsync({
@@ -1925,18 +1961,16 @@ export default function App() {
           content: {
             ...buildDepartureFollowUpContent(phase, body ?? target.title),
             categoryIdentifier: phase === 'preparation' ? 'PREPARATION_ACTIONS' : 'DEPARTURE_ACTIONS',
-            data: { departurePlanId: target.id, departureDate: target.date, departureStage: stage },
+            data: { departurePlanId: target.id, departureDate: target.date, departureRevision: departureNotificationRevision(target), departureStage: stage },
             sound: 'default',
             interruptionLevel: 'timeSensitive' as const,
           },
           trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: notificationDate },
         });
-      } catch {
-        // 通知が利用できない状態でも、画面上の予定・行動状態は維持する。
       } finally {
         pendingDepartureFollowUpsRef.current.delete(key);
       }
-    });
+    })).catch(error => console.warn('Departure follow-up reconciliation failed.', error));
   }, []);
 
   const handleDepartureStill = React.useCallback((target: DeparturePlan, phase: 'preparation' | 'departure', notificationInstanceId?: string) => {
@@ -1954,9 +1988,17 @@ export default function App() {
     void scheduleDepartureFollowUp(target, phase);
   }, [recordBehaviorEvent, scheduleDepartureFollowUp]);
 
-  const applyPremiumDepartureNotificationAction = React.useCallback((planId: string, action: DepartureNotificationAction, notificationInstanceId: string) => {
+  const applyPremiumDepartureNotificationAction = React.useCallback((planId: string, action: DepartureNotificationAction, notificationInstanceId: string, context?: DepartureNotificationContext) => {
+    if (!hydratedRef.current || persistenceDisabledRef.current) return;
     const target = departurePlansRef.current.find((item) => item.id === planId);
     if (!target?.id || !isArrivalReversePlan(target) || !hasPremiumAccess(planTierRef.current, 'late_recovery')) return;
+    const facts = getDepartureSupportFacts(behaviorEventsRef.current, target.id, target.date);
+    if (departureCheckInsRef.current.some(item => item.planId === target.id && item.date === target.date)) return;
+    if (!acceptsDepartureNotificationAction(target, context, action, facts)) return;
+    if (behaviorEventsRef.current.some(item => item.eventKey === `notification_action:${notificationInstanceId}:${action === 'PREPARE_LATER' || action === 'DEPARTURE_SNOOZE' || action === 'PREPARATION_SNOOZE' ? 'snoozed' : 'completed'}`)) return;
+    const snoozed = action === 'PREPARE_LATER' || action === 'DEPARTURE_SNOOZE' || action === 'PREPARATION_SNOOZE';
+    const persisted = snoozed ? waitForSettingsSave(state => state.behaviorEvents?.some(item => item.eventKey === `notification_action:${notificationInstanceId}:snoozed`) === true) : undefined;
+    const epoch = syncHydrationCompletedRef.current;
     recordBehaviorEvent(createNotificationActionEvent({
       notificationInstanceId,
       action: action === 'PREPARE_LATER' || action === 'DEPARTURE_SNOOZE' || action === 'PREPARATION_SNOOZE' ? 'snoozed' : 'completed',
@@ -1974,10 +2016,10 @@ export default function App() {
       return;
     }
     if (action === 'PREPARATION_SNOOZE') {
-      void scheduleDepartureFollowUp(target, 'preparation', undefined, 300);
+      void persisted!.then(() => { if (departureActionsAlive.current && epoch === syncHydrationCompletedRef.current) return scheduleDepartureFollowUp(target, 'preparation', undefined, 300); }).catch(error => console.warn('Departure snooze save/reconciliation failed.', error));
       return;
     }
-    handleDepartureStill(target, action === 'PREPARE_LATER' ? 'preparation' : 'departure');
+    void persisted!.then(() => { if (departureActionsAlive.current && epoch === syncHydrationCompletedRef.current) handleDepartureStill(target, action === 'PREPARE_LATER' ? 'preparation' : 'departure'); }).catch(error => console.warn('Departure snooze save/reconciliation failed.', error));
   }, [handleDepartureStill, markDeparturePlanAsDeparted, markDeparturePreparationStarted, recordBehaviorEvent, scheduleDepartureFollowUp]);
 
   const restoreTaskById = React.useCallback((taskId: string, source: 'manual' | 'notification' = 'manual') => {
@@ -2320,7 +2362,7 @@ export default function App() {
         if (pendingIds.length > 0) completeTaskIdsRef.current(pendingIds, 'notification');
         const pendingDepartureActions = pendingDepartureNotificationActionsRef.current;
         pendingDepartureNotificationActionsRef.current = [];
-        pendingDepartureActions.forEach(({ planId, action, notificationInstanceId }) => notificationCallbacksRef.current.applyPremiumDepartureNotificationAction(planId, action, notificationInstanceId));
+        pendingDepartureActions.forEach(({ planId, action, notificationInstanceId, context }) => notificationCallbacksRef.current.applyPremiumDepartureNotificationAction(planId, action, notificationInstanceId, context));
         const pendingNotificationActions = pendingNotificationBehaviorActionsRef.current;
         pendingNotificationBehaviorActionsRef.current = [];
         const pendingBehaviorEvents = pendingBehaviorEventsRef.current;
@@ -2391,11 +2433,12 @@ export default function App() {
       // Premium の出発通知は hydration 後に画面操作と同じ共通処理へ渡す。
       if (typeof departurePlanId === 'string' && departureNotificationActions.includes(action as DepartureNotificationAction)) {
         const departureAction = action as DepartureNotificationAction;
+        const context = { departureDate: notificationData?.departureDate, departureRevision: notificationData?.departureRevision };
         if (!hydratedRef.current) {
-          pendingDepartureNotificationActionsRef.current.push({ planId: departurePlanId, action: departureAction, notificationInstanceId });
+          pendingDepartureNotificationActionsRef.current.push({ planId: departurePlanId, action: departureAction, notificationInstanceId, context });
           return;
         }
-        notificationCallbacksRef.current.applyPremiumDepartureNotificationAction(departurePlanId, departureAction, notificationInstanceId);
+        notificationCallbacksRef.current.applyPremiumDepartureNotificationAction(departurePlanId, departureAction, notificationInstanceId, context);
         return;
       }
 
@@ -3523,6 +3566,7 @@ export default function App() {
     if (!targetPlan.id) return;
     const planId = targetPlan.id;
     await enqueueNotificationOperation(`departure:${planId}`, () => reconcileNotificationOperation('departure', planId, async () => {
+      if (!departureActionsAlive.current || !hydratedRef.current || persistenceDisabledRef.current) throw new Error('Departure state unavailable');
       await cancelPendingDepartureNotificationsUnsafe(planId);
       const latestPlan = departurePlansRef.current.find((item) => item.id === planId);
       if (!latestPlan) return;
@@ -3541,7 +3585,7 @@ export default function App() {
           content: {
             ...buildDepartureReminderContent(targetPlan.title),
             sound: 'default',
-            data: { departurePlanId: targetPlan.id, departureDate: targetPlan.date, departureStage: 'departure_reminder' },
+            data: { departurePlanId: targetPlan.id, departureDate: targetPlan.date, departureRevision: departureNotificationRevision(targetPlan), departureStage: 'departure_reminder' },
           },
           trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: departureAt },
         });
@@ -3550,7 +3594,12 @@ export default function App() {
       }
       // Existing arrival_reverse plans remain readable on a free device, but new
       // Premium-only action notifications are never registered without access.
-      if (!hasPremiumAccess(planTier, 'late_recovery')) return;
+      if (!hasPremiumAccess(planTierRef.current, 'late_recovery')) return;
+      const revision = departureNotificationRevision(targetPlan);
+      const currentFacts = () => ({ ...getDepartureSupportFacts(behaviorEventsRef.current, planId, targetPlan.date),
+        departed: departureCheckInsRef.current.some(item => item.planId === planId && item.date === targetPlan.date)
+          || getDepartureSupportFacts(behaviorEventsRef.current, planId, targetPlan.date).departed });
+      if (currentFacts().departed) return;
       const moments = getDepartureMoments(targetPlan);
       const arrivalDate = moments.arrival;
       const stages = [
@@ -3583,10 +3632,13 @@ export default function App() {
 
       let count = 0;
       for (const stage of stages) {
+        const current = departurePlansRef.current.find(item => item.id === planId);
+        if (!departureActionsAlive.current || !current || departureNotificationRevision(current) !== revision || !hasPremiumAccess(planTierRef.current, 'late_recovery')) throw new Error('Departure notification plan changed');
+        if (!shouldScheduleDepartureStage(currentFacts(), stage.id)) continue;
         const date = new Date(arrivalDate.getTime() - stage.before * 60_000);
         if (date.getTime() <= Date.now()) continue;
         await Notifications.scheduleNotificationAsync({
-          content: { title: stage.title, body: stage.body, sound: 'default', interruptionLevel: 'timeSensitive' as const, categoryIdentifier: stage.id === 'prepare' || stage.id === 'wake_up' ? 'PREPARATION_ACTIONS' : 'DEPARTURE_ACTIONS', data: { departurePlanId: targetPlan.id, departureDate: targetPlan.date, departureStage: stage.id } },
+          content: { title: stage.title, body: stage.body, sound: 'default', interruptionLevel: 'timeSensitive' as const, categoryIdentifier: stage.id === 'prepare' || stage.id === 'wake_up' ? 'PREPARATION_ACTIONS' : 'DEPARTURE_ACTIONS', data: { departurePlanId: targetPlan.id, departureDate: targetPlan.date, departureRevision: revision, departureStage: stage.id } },
           trigger: {
             type: Notifications.SchedulableTriggerInputTypes.DATE,
             date,
@@ -3611,6 +3663,11 @@ export default function App() {
     return () => { active = false; };
   }, [hydrated, planTier, storeKitEntitlementsResolved]);
   scheduleTaskNotificationsRef.current = scheduleAllTaskNotifications;
+  scheduleDepartureNotificationsRef.current = async planId => {
+    const current = departurePlansRef.current.find(item => item.id === planId);
+    if (current) await scheduleDeparture(current, { silent: true });
+    else await cancelPendingDepartureNotifications(planId);
+  };
 
   useEffect(() => {
     if (!hydrated || !storeKitEntitlementsResolved || persistenceDisabledRef.current) return;
@@ -3722,12 +3779,15 @@ export default function App() {
     setPlan(createEmptyPlanDraft());
   }, []);
 
-  const openNewPlanEditor = React.useCallback(() => {
-    setPlan(createEmptyPlanDraft());
+  const openNewPlanEditor = React.useCallback((selectedDate?: string) => {
+    const draft = createEmptyPlanDraft();
+    // A calendar filter is display-only: new personal plans always start private.
+    setPlan({ ...draft, date: selectedDate ? normalizePlanDate(selectedDate) : draft.date });
     setPlanEditorOpen(true);
   }, []);
 
   const openPlanEditor = React.useCallback((target: DeparturePlan) => {
+    if (calendarImportDraftRef.current?.plan.id === target.id) { Alert.alert('取り込みの保存を確認してください', '保存の再試行が終わってから編集できます。'); return; }
     setPlan({ ...target, ...normalizeDeparturePlanForSave(target) });
     setPlanEditorOpen(true);
   }, []);
@@ -3902,80 +3962,145 @@ export default function App() {
     }
   };
 
-  const performImportCalendarEventAsPlan = (event: Calendar.Event) => {
-    const start = new Date(event.startDate);
-    if (Number.isNaN(start.getTime())) {
-      Alert.alert('予定を追加できませんでした', '日時を読み取れませんでした。');
-      return false;
+  const publishCalendarReward = (state: RewardedAccessState) => {
+    rewardedAccessRef.current = state;
+    if (calendarImportAlive.current) setRewardedAccess(state);
+  };
+  const committedCalendarPlan = async (id: string) => {
+    const body = await readCommittedRhythmStateBody();
+    return body ? parseRhythmStateBody(body).departurePlans?.find(item => item.id === id) : undefined;
+  };
+  const persistCalendarImportDraft = async (pending: NonNullable<typeof calendarImportDraftRef.current>) => {
+    if (!calendarImportAlive.current || !hydratedRef.current || persistenceDisabledRef.current || pending.epoch !== syncHydrationCompletedRef.current) throw Error('取り込みの保存状態が変わりました。');
+    const item = pending.plan, existing = departurePlansRef.current.find(plan => plan.id === item.id);
+    if (existing && JSON.stringify(existing) !== JSON.stringify(item)) throw Error('保存中に予定が変更されました。');
+    const persisted = waitForSettingsSave(state => state.departurePlans?.some(plan => plan.id === item.id && JSON.stringify(plan) === JSON.stringify(item)) === true);
+    if (!existing) { pending.inserted = true; const next = [...departurePlansRef.current, item]; departurePlansRef.current = next; setDeparturePlans(next); }
+    else setSaveRetry(value => value + 1);
+    await persisted;
+  };
+  // Called while the single import lock is held. The ad journal contains IDs
+  // only; the personal plan always stays in the existing root save queue/KVS.
+  const finishCalendarImportLocked = async (): Promise<boolean> => {
+    const pending = calendarImportDraftRef.current;
+    let receipt = await readCalendarImportReceipt();
+    if (pending?.receipt && !receipt) {
+      const access = await readCommittedRewardedAccessState();
+      if (isRewardedAccessLoadFailure(access)) throw Error('取り込み記録を再確認してください。');
+      if (access.calendarImportConsumption?.lastReceiptId !== pending.receipt.id) {
+        if (pending.inserted || !canImportCalendar(access)) throw Error('取り込み記録を再確認してください。');
+        // Keep the selected intent in memory if even the journal write fails.
+        // Retrying still writes the ID journal BEFORE inserting a personal plan.
+        await recordCalendarImportReceipt(pending.receipt);
+      }
+      // A remove may have committed despite its promise rejecting. The debit
+      // marker proves this receipt already finished; do not charge it again.
+      receipt = pending.receipt;
     }
-    const externalCalendarEventId = typeof event.id === 'string' ? event.id : undefined;
-    const calendarId = (event as Calendar.Event & { calendarId?: string }).calendarId;
-    const externalCalendarEventKey = calendarEventOccurrenceKey(event);
-    const eventEnd = event.endDate ? new Date(event.endDate) : undefined;
-    const eventEndDate = eventEnd && !Number.isNaN(eventEnd.getTime()) ? dateKey(eventEnd) : undefined;
-    const alreadyImported = departurePlansRef.current.some((item) => {
-      if (item.externalCalendarEventKey) return item.externalCalendarEventKey === externalCalendarEventKey;
-      if (externalCalendarEventId && item.externalCalendarEventId === externalCalendarEventId && !item.externalCalendarEventStartDate) return true;
-      if (normalizeCalendarTitle(item.title) !== normalizeCalendarTitle(event.title)) return false;
-      if (item.date !== dateKey(start) || Boolean(item.allDay) !== Boolean(event.allDay)) return false;
-      if (!event.allDay && item.arrival !== formatLiveTime(start)) return false;
-      const knownEndDate = item.endDate ?? item.externalCalendarEventEndDate;
-      return !knownEndDate || knownEndDate === (eventEndDate ?? '');
-    });
-    if (alreadyImported) {
-      Alert.alert('登録済みです', 'この予定はすでにRhythmの予定表にあります。');
-      return false;
+    if (pending?.receipt && (receipt?.id !== pending.receipt.id || receipt.planId !== pending.plan.id)) throw Error('取り込み記録を再確認してください。');
+    if (pending && receipt && receipt.planId !== pending.plan.id) throw Error('別の取り込み処理を先に確認してください。');
+    if (!pending && !receipt) return true;
+    if (calendarImportAlive.current) setCalendarImportWorking(true);
+    const id = pending?.plan.id ?? receipt!.planId;
+    let saved = await committedCalendarPlan(id!);
+    if (pending?.inserted && !departurePlansRef.current.some(item => item.id === id)) {
+      // A later deletion/sync wins. Never put a previously inserted record
+      // back into personal data merely to finish an ad receipt.
+      if (receipt) await clearCalendarImportReceipt(receipt.id);
+      calendarImportDraftRef.current = undefined;
+      return true;
     }
-    const imported: DeparturePlan = {
-      id: `${Date.now()}-${Math.random().toString(16).slice(2)}-calendar`,
-      externalCalendarEventId,
-      externalCalendarEventKey,
-      externalCalendarEventCalendarId: calendarId,
-      externalCalendarEventStartDate: start.toISOString(),
-      externalCalendarEventEndDate: eventEndDate,
-      title: event.title?.trim() || 'カレンダーの予定',
-      destination: event.location?.trim() || undefined,
-      countdownEnabled: false,
-      planMode: 'calendar_only',
-      date: dateKey(start),
-      arrival: event.allDay ? '' : formatLiveTime(start),
-      allDay: Boolean(event.allDay),
-      endDate: eventEndDate,
-      travelMinutes: initialPlan.travelMinutes,
-      preparationMinutes: initialPlan.preparationMinutes,
-      bufferMinutes: initialPlan.bufferMinutes,
-    };
-    const nextPlans = [...departurePlansRef.current, imported];
-    departurePlansRef.current = nextPlans;
-    setDeparturePlans(nextPlans);
-    if (imported.id) void syncScheduleSwitchNotificationsForPlan(imported.id);
-    void onboarding.complete('calendarImport');
+    if (!saved && pending) { await persistCalendarImportDraft(pending); saved = await committedCalendarPlan(id!); }
+    if (pending && !saved) throw Error('予定の保存を確認できません。');
+    if (!calendarImportAlive.current || (pending && pending.epoch !== syncHydrationCompletedRef.current)) throw Error('取り込みの確認を次回起動時に続けます。');
+    if (receipt) {
+      const access = await readCommittedRewardedAccessState();
+      if (isRewardedAccessLoadFailure(access)) throw Error('広告の記録を確認できません。');
+      if (!calendarImportAlive.current) throw Error('取り込みの確認を次回起動時に続けます。');
+      // No plan after restart means the root write never committed. Keep the
+      // watched credit; never recreate a missing/deleted plan from the journal.
+      const next = saved && access.calendarImportConsumption?.lastReceiptId !== receipt.id ? await consumeCalendarImportCredit(receipt.id) : access;
+      publishCalendarReward(next);
+      if (!calendarImportAlive.current) throw Error('取り込みの確認を次回起動時に続けます。');
+      await clearCalendarImportReceipt(receipt.id);
+    }
+    calendarImportDraftRef.current = undefined;
+    if (saved && calendarImportAlive.current) {
+      if (saved.id) void syncScheduleSwitchNotificationsForPlan(saved.id);
+      void onboarding.complete('calendarImport');
+    }
     return true;
   };
-
-  const importCalendarEventAsPlan = (event: Calendar.Event) => {
-    if (planTier === 'premium') return performImportCalendarEventAsPlan(event);
-    if (canImportCalendar(rewardedAccess)) {
-      const imported = performImportCalendarEventAsPlan(event);
-      if (imported) {
-        const next = { ...rewardedAccess, calendarImportCredits: Math.max(0, rewardedAccess.calendarImportCredits - 1) };
-        setRewardedAccess(next);
-        void saveRewardedAccessState(next);
-      }
-      return imported;
-    }
-    openRewardedPrompt('calendarImport', 'カレンダーから取り込む', '広告を見ると、カレンダーの予定を1回Rhythmへ取り込めます。', () => {
-      const imported = performImportCalendarEventAsPlan(event);
-      if (imported) {
-        const next = { ...rewardedAccess, calendarImportCredits: Math.max(0, rewardedAccess.calendarImportCredits - 1) };
-        setRewardedAccess(next);
-        void saveRewardedAccessState(next);
-      }
-    });
-    return false;
+  const retryCalendarImport = async (): Promise<boolean> => {
+    if (calendarImportBusyRef.current || !hydratedRef.current || (!rewardedAccessHydrated && planTierRef.current !== 'premium') || persistenceDisabledRef.current) return false;
+    calendarImportBusyRef.current = true;
+    try {
+      const success = await finishCalendarImportLocked();
+      if (calendarImportAlive.current) setCalendarImportNotice(undefined);
+      return success;
+    } catch {
+      if (calendarImportAlive.current) setCalendarImportNotice('カレンダー取り込みの保存を確認できませんでした。広告を見直さずに再試行できます。');
+      return false;
+    } finally { calendarImportBusyRef.current = false; if (calendarImportAlive.current) setCalendarImportWorking(false); }
   };
+  retryCalendarImportRef.current = retryCalendarImport;
+  const performImportCalendarEventAsPlan = async (event: Calendar.Event, expectedEpoch = syncHydrationCompletedRef.current): Promise<boolean> => {
+    if (!await retryCalendarImport() || calendarImportBusyRef.current) return false;
+    calendarImportBusyRef.current = true;
+    if (calendarImportAlive.current) { setCalendarImportWorking(true); setCalendarImportNotice(undefined); }
+    try {
+      if (!calendarImportAlive.current || !hydratedRef.current || persistenceDisabledRef.current || expectedEpoch !== syncHydrationCompletedRef.current) throw Error('保存状態を確認してください。');
+      const start = new Date(event.startDate), eventEnd = event.endDate ? new Date(event.endDate) : undefined;
+      if (Number.isNaN(start.getTime()) || (eventEnd && (Number.isNaN(eventEnd.getTime()) || eventEnd.getTime() < start.getTime()))) { Alert.alert('予定を追加できませんでした', '日時を読み取れませんでした。'); return false; }
+      const externalCalendarEventId = typeof event.id === 'string' ? event.id : undefined;
+      const externalCalendarEventKey = calendarEventOccurrenceKey(event), eventEndDate = eventEnd ? dateKey(eventEnd) : undefined;
+      const duplicate = departurePlansRef.current.some(item => {
+        if (item.externalCalendarEventKey) return item.externalCalendarEventKey === externalCalendarEventKey;
+        if (externalCalendarEventId && item.externalCalendarEventId === externalCalendarEventId && !item.externalCalendarEventStartDate) return true;
+        if (normalizeCalendarTitle(item.title) !== normalizeCalendarTitle(event.title) || item.date !== dateKey(start) || Boolean(item.allDay) !== Boolean(event.allDay)) return false;
+        if (!event.allDay && item.arrival !== formatLiveTime(start)) return false;
+        const end = item.endDate ?? item.externalCalendarEventEndDate;
+        return !end || end === (eventEndDate ?? '');
+      });
+      if (duplicate) { Alert.alert('登録済みです', 'この予定はすでにRhythmの予定表にあります。'); return false; }
+      const useCredit = planTierRef.current !== 'premium';
+      if (useCredit) {
+        const access = await readCommittedRewardedAccessState();
+        if (isRewardedAccessLoadFailure(access)) throw Error('広告の記録を確認できません。');
+        publishCalendarReward(access);
+        if (!canImportCalendar(access)) {
+          openRewardedPrompt('calendarImport', 'カレンダーから取り込む', '広告を見ると、カレンダーの予定を1回Rhythmへ取り込めます。', () => { void performImportCalendarEventAsPlan(event, expectedEpoch); });
+          return false;
+        }
+      }
+      const imported: DeparturePlan = {
+        id: `${Date.now()}-${Math.random().toString(16).slice(2)}-calendar`, externalCalendarEventId, externalCalendarEventKey,
+        externalCalendarEventCalendarId: (event as Calendar.Event & { calendarId?: string }).calendarId,
+        externalCalendarEventStartDate: start.toISOString(), externalCalendarEventEndDate: eventEndDate,
+        title: event.title?.trim() || 'カレンダーの予定', destination: event.location?.trim() || undefined,
+        countdownEnabled: false, planMode: 'calendar_only', date: dateKey(start), arrival: event.allDay ? '' : formatLiveTime(start),
+        allDay: Boolean(event.allDay), endDate: eventEndDate, endAt: eventEnd && !event.allDay ? formatLiveTime(eventEnd) : undefined,
+        travelMinutes: initialPlan.travelMinutes, preparationMinutes: initialPlan.preparationMinutes, bufferMinutes: initialPlan.bufferMinutes,
+      };
+      const receipt: CalendarImportReceipt | undefined = useCredit ? { version: 1, id: `calendar:${imported.id}`, planId: imported.id! } : undefined;
+      if (expectedEpoch !== syncHydrationCompletedRef.current) throw Error('保存状態を確認してください。');
+      calendarImportDraftRef.current = { plan: imported, receipt, epoch: expectedEpoch };
+      return await finishCalendarImportLocked();
+    } catch {
+      if (calendarImportAlive.current) setCalendarImportNotice('カレンダー取り込みの保存を確認できませんでした。広告を見直さずに再試行できます。');
+      return false;
+    } finally { calendarImportBusyRef.current = false; if (calendarImportAlive.current) setCalendarImportWorking(false); }
+  };
+  const importCalendarEventAsPlan = performImportCalendarEventAsPlan;
+  useEffect(() => {
+    if (!hydrated || (!rewardedAccessHydrated && planTier !== 'premium') || persistenceDisabledRef.current) return;
+    void retryCalendarImportRef.current();
+    const listener = AppState.addEventListener('change', state => { if (state === 'active') void retryCalendarImportRef.current(); });
+    return () => listener.remove();
+  }, [hydrated, rewardedAccessHydrated, hydrationRetry, planTier]);
 
   const deleteDeparturePlan = (id: string) => {
+    if (calendarImportDraftRef.current?.plan.id === id) { Alert.alert('取り込みの保存を確認してください', '保存の再試行が終わってから削除できます。'); return; }
     const target = departurePlansRef.current.find((item) => item.id === id);
     if (!target) return;
 
@@ -4807,7 +4932,7 @@ export default function App() {
       return;
     }
     if (feature === 'planRegistration') {
-      setTimelineInitialTab('departure');
+      setTimelineInitialTab('deadline');
       setScreen('timeline');
       // The first-run tour is a read-only demo.  Keep the guide on the
       // schedule screen instead of opening the production editor, which
@@ -4821,7 +4946,7 @@ export default function App() {
       return;
     }
     if (feature === 'calendarImport') {
-      setTimelineInitialTab('calendar');
+      setTimelineInitialTab('deadline');
       setScreen('timeline');
       return;
     }
@@ -5455,6 +5580,7 @@ export default function App() {
               onChange={firstRunDemoActive ? () => undefined : setPlan}
               onSchedule={firstRunDemoActive ? () => undefined : saveDeparturePlan}
               planEditorOpen={planEditorOpen}
+              planAuxiliaryState={{ active: premiumOpen || designCustomizeOpen, dismissed: taskAuxiliaryDismissed }}
               onTimeTabChange={setTimelineInitialTab}
               planEditorGuide={productionGuideFeature === 'schedule' || productionGuideFeature === 'planRegistration' ? productionGuideCard : undefined}
               onOpenNewPlan={firstRunDemoActive ? () => { void advanceGuide(productionGuideFeature === 'schedule' ? 'schedule' : 'planRegistration'); } : openNewPlanEditor}
@@ -5814,6 +5940,7 @@ export default function App() {
         {productionGuideOverlay}
 
       <View testID="app-status-notices" pointerEvents="box-none" onLayout={event => { const height = Math.ceil(event.nativeEvent.layout.height); setStatusNoticeHeight(current => current === height ? current : height); }} style={{ position: 'absolute', bottom: getBottomNavTopOffset(uiDesignMode) + 8, left: 16, right: 16, zIndex: 100, gap: 8 }}>
+        {(calendarImportWorking || calendarImportNotice) && <View testID="calendar-import-save-notice" style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 14, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface }}><Text accessibilityLiveRegion="polite" style={{ color: theme.colors.primaryText, fontSize: 13, lineHeight: 19 }}>{calendarImportWorking ? 'カレンダーの取り込みを保存しています…' : calendarImportNotice}</Text>{!calendarImportWorking && <Pressable accessibilityRole="button" accessibilityLabel="取り込みの保存を再試行" onPress={() => { void retryCalendarImportRef.current(); }} style={{ minHeight: 44, justifyContent: 'center' }}><Text style={{ color: theme.colors.primaryAccent, fontWeight: '700' }}>広告を見直さずに再試行</Text></Pressable>}</View>}
         {earnedRewardPending && <View accessibilityRole="alert" style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 14, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface }}><Text style={{ color: theme.colors.primaryText, fontSize: 13, lineHeight: 19 }}>{earnedRewardSaving ? '視聴済み広告の記録を保存しています。保存が終わるまでアプリを閉じないでください。' : '広告は視聴済みですが、記録を保存できていません。アプリを閉じずに再試行してください。'}</Text><Pressable accessibilityRole="button" accessibilityLabel="広告の保存を再試行" disabled={earnedRewardSaving} style={{ minHeight: 44, justifyContent: 'center' }} onPress={() => { void retryEarnedRewardRef.current(); }}><Text style={{ color: theme.colors.primaryAccent, fontSize: 14, fontWeight: '800' }}>{earnedRewardSaving ? '保存中…' : '広告を見直さずに保存する'}</Text></Pressable></View>}
       {deletedTaskUndo && <View accessibilityLiveRegion="polite" style={{ paddingHorizontal: 14, borderRadius: 14, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface, flexDirection: 'row', alignItems: 'center', gap: 12 }}><Text numberOfLines={1} style={{ flex: 1, color: theme.colors.primaryText, fontSize: 14 }}>ToDoを削除しました</Text><Pressable accessibilityRole="button" accessibilityLabel="ToDoの削除を元に戻す" onPress={undoTaskDeletion} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 }}><Text style={{ color: theme.colors.primaryAccent, fontSize: 14, fontWeight: '800' }}>元に戻す</Text></Pressable></View>}
         <FocusRuntimeStatus visible={!focusScreenVisible} colors={theme.colors} onReturn={() => { setTimelineInitialTab('focus'); setScreen('timeline'); }} />

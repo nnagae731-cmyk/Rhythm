@@ -114,7 +114,7 @@ test('本番Appの予定で任意の目的地と長文を保持し、保存保�
  try {
   const App=require('../App').default;let view=render(<App/>);
   await waitFor(()=>expect(view.getAllByText('予定フォームの読込目印').length).toBeGreaterThan(0),{timeout:10000});dismissTomorrowPrompt(view);
-  fireEvent.press(view.getByText('予定'));fireEvent.press(view.getByText('＋ 予定を追加'));
+  fireEvent.press(view.getByText('予定'));fireEvent.press(view.getByText('スケジュール'));fireEvent.press(view.getByText('＋ 予定を追加'));
   expect(view.queryByPlaceholderText('例：東京')).toBeNull();
   expect(view.getByLabelText('目的地の設定').props.accessibilityState.expanded).toBe(false);
   fireEvent.press(view.getByLabelText('目的地の設定'));fireEvent.changeText(view.getByPlaceholderText('例：東京'),'東京');
@@ -181,7 +181,7 @@ test('予定の保存待ち中にTODOが完了しても両方の変更を永続�
   await storage.clear();await saveRhythmState({tasks:[{id:'plan-parallel',title:'予定と並行するTODO',done:false,category:'その他',priority:'中',bucket:'now'}],departurePlans:[]});
   await storage.setItem(ONBOARDING_STORAGE_KEY,JSON.stringify({version:1,completed:{intro:'2026-01-01',todo:'2026-01-01',todoComplete:'2026-01-01',schedule:'2026-01-01',planRegistration:'2026-01-01'},firstRunStage:'done'}));
   const original=storage.setItem.getMockImplementation();jest.spyOn(storage,'setItem').mockImplementation((key,value)=>{if(key===STORAGE_KEY&&value.includes('並行保存する予定')){writing=true;return gate.then(()=>original(key,value));}return original(key,value)});const alert=jest.spyOn(Alert,'alert').mockImplementation(()=>{});
-  const App=require('../App').default;const view=render(<App/>);await waitFor(()=>expect(view.getAllByText('予定と並行するTODO').length).toBeGreaterThan(0),{timeout:7000});dismissTomorrowPrompt(view);fireEvent.press(view.getByText('予定'));fireEvent.press(view.getByText('＋ 予定を追加'));fireEvent.changeText(view.getByPlaceholderText('例：友人と待ち合わせ'),'並行保存する予定');fireEvent.press(view.getByText('予定表に追加'));
+  const App=require('../App').default;const view=render(<App/>);await waitFor(()=>expect(view.getAllByText('予定と並行するTODO').length).toBeGreaterThan(0),{timeout:7000});dismissTomorrowPrompt(view);fireEvent.press(view.getByText('予定'));fireEvent.press(view.getByText('スケジュール'));fireEvent.press(view.getByText('＋ 予定を追加'));fireEvent.changeText(view.getByPlaceholderText('例：友人と待ち合わせ'),'並行保存する予定');fireEvent.press(view.getByText('予定表に追加'));
   await waitFor(()=>expect(writing).toBe(true),{timeout:7000});expect(alert.mock.calls.some(a=>a[0]==='予定を追加しました')).toBe(false);
   const listener=Notifications.addNotificationResponseReceivedListener.mock.calls.at(-1)[0];await act(async()=>listener({actionIdentifier:'DONE',notification:{request:{identifier:'parallel-n',content:{data:{taskId:'plan-parallel'}}}}}));
   release();await waitFor(async()=>{const saved=await loadRhythmState();expect(saved.tasks.find(t=>t.id==='plan-parallel').done).toBe(true);expect(saved.departurePlans.filter(p=>p.title==='並行保存する予定')).toHaveLength(1);},{timeout:7000});await waitFor(()=>expect(view.queryByPlaceholderText('例：友人と待ち合わせ')).toBeNull(),{timeout:7000});
@@ -202,7 +202,7 @@ test('予定は保存失敗時に入力を残し、同じIDで再試行して復
  await storage.setItem(ONBOARDING_STORAGE_KEY,JSON.stringify({version:1,completed:{intro:'2026-01-01',todo:'2026-01-01',schedule:'2026-01-01',planRegistration:'2026-01-01'},firstRunStage:'done'}));
  let failing=true;const original=storage.setItem.getMockImplementation();jest.spyOn(storage,'setItem').mockImplementation((key,value)=>key===STORAGE_KEY&&value.includes('予定の再試行QA')&&failing?Promise.reject(Error('disk full')):original(key,value));
  const alert=jest.spyOn(Alert,'alert').mockImplementation(()=>{});const App=require('../App').default;let view=render(<App/>);
- await waitFor(()=>expect(view.getAllByText('予定再試行の読込目印').length).toBeGreaterThan(0),{timeout:7000});dismissTomorrowPrompt(view);fireEvent.press(view.getByText('予定'));fireEvent.press(view.getByText('＋ 予定を追加'));fireEvent.changeText(view.getByPlaceholderText('例：友人と待ち合わせ'),'予定の再試行QA');
+ await waitFor(()=>expect(view.getAllByText('予定再試行の読込目印').length).toBeGreaterThan(0),{timeout:7000});dismissTomorrowPrompt(view);fireEvent.press(view.getByText('予定'));fireEvent.press(view.getByText('スケジュール'));fireEvent.press(view.getByText('＋ 予定を追加'));fireEvent.changeText(view.getByPlaceholderText('例：友人と待ち合わせ'),'予定の再試行QA');
  fireEvent.press(view.getByText('予定表に追加'));
  await waitFor(()=>expect(alert.mock.calls.some(args=>args[0]==='予定を保存できませんでした')).toBe(true),{timeout:7000});
  expect(view.getByPlaceholderText('例：友人と待ち合わせ').props.value).toBe('予定の再試行QA');expect((await loadRhythmState()).departurePlans).toHaveLength(0);expect(alert.mock.calls.some(args=>args[0]==='予定を追加しました'||args[0]==='予定を保存しました')).toBe(false);
@@ -229,7 +229,7 @@ test('予定追加の永続化が保留中は保存成功Alertを出さない',a
   await storage.clear();await saveRhythmState({tasks:[{id:'plan-audit',title:'予定保存監査QA',done:false,category:'その他',priority:'中',bucket:'now'}],departurePlans:[]});
   await storage.setItem(ONBOARDING_STORAGE_KEY,JSON.stringify({version:1,completed:{intro:'2026-01-01',todo:'2026-01-01',schedule:'2026-01-01',planRegistration:'2026-01-01'},firstRunStage:'done'}));
   const original=storage.setItem.getMockImplementation();jest.spyOn(storage,'setItem').mockImplementation((key,value)=>{if(key===STORAGE_KEY&&value.includes('未保存予定QA')){writing=true;pending=gate.then(()=>original(key,value));return pending;}return original(key,value)});
-  const alert=jest.spyOn(Alert,'alert').mockImplementation(()=>{});const App=require('../App').default;const view=render(<App/>);await waitFor(()=>expect(view.getAllByText('予定保存監査QA').length).toBeGreaterThan(0),{timeout:7000});dismissTomorrowPrompt(view);fireEvent.press(view.getByText('予定'));fireEvent.press(view.getByText('＋ 予定を追加'));fireEvent.changeText(view.getByPlaceholderText('例：友人と待ち合わせ'),'未保存予定QA');fireEvent.press(view.getByText('予定表に追加'));
+  const alert=jest.spyOn(Alert,'alert').mockImplementation(()=>{});const App=require('../App').default;const view=render(<App/>);await waitFor(()=>expect(view.getAllByText('予定保存監査QA').length).toBeGreaterThan(0),{timeout:7000});dismissTomorrowPrompt(view);fireEvent.press(view.getByText('予定'));fireEvent.press(view.getByText('スケジュール'));fireEvent.press(view.getByText('＋ 予定を追加'));fireEvent.changeText(view.getByPlaceholderText('例：友人と待ち合わせ'),'未保存予定QA');fireEvent.press(view.getByText('予定表に追加'));
   await waitFor(()=>expect(writing).toBe(true),{timeout:7000});expect((await loadRhythmState()).departurePlans).toHaveLength(0);expect(alert.mock.calls.some(args=>args[0]==='予定を追加しました')).toBe(false);
  } finally {release();if(pending)await pending;}
 },90000);
@@ -425,11 +425,60 @@ test('複数TODOの一方を編集中にキャンセルしても元のデータ�
  const saved=await loadRhythmState();expect(saved.tasks.find(t=>t.id==='a').title).toBe('キャンセル対象');expect(saved.tasks.find(t=>t.id==='b').title).toBe('別のTODO');
  view.unmount();view=render(<App/>);await waitFor(()=>expect(view.getAllByText('キャンセル対象').length).toBeGreaterThan(0),{timeout:7000});
 },20000);
+test.each(['new','edit'])('個人予定%sのPremium往復で全入力を保持し、キャンセル後の新規には残さない',async(kind)=>{
+ const previous=process.env.EXPO_PUBLIC_RHYTHM_PLAN;process.env.EXPO_PUBLIC_RHYTHM_PLAN='free';
+ try{
+  await storage.clear();const original={id:'plan-premium-existing',title:'元の予定',date:'2026-12-03',arrival:'15:30',planMode:'calendar_only',countdownEnabled:false,preparationMinutes:55,travelMinutes:45,bufferMinutes:15};
+  await saveRhythmState({tasks:[{id:'plan-premium',title:'予定Premium往復の読込目印',done:false,category:'その他',priority:'中',bucket:'now'}],departurePlans:kind==='edit'?[original]:[]});
+  await storage.setItem(ONBOARDING_STORAGE_KEY,JSON.stringify({version:1,completed:{intro:'2026-01-01',todo:'2026-01-01',schedule:'2026-01-01',planRegistration:'2026-01-01'},firstRunStage:'done'}));
+  const App=require('../App').default,view=render(<App/>),{TimelineScreen}=require('../screens/TimelineScreen'),{DeparturePlanForm}=require('../components/DeparturePlanForm'),{PremiumModal}=require('../components/PremiumModal');
+  await waitFor(()=>expect(view.getAllByText('予定Premium往復の読込目印').length).toBeGreaterThan(0),{timeout:7000});dismissTomorrowPrompt(view);
+  fireEvent.press(view.getByText('予定'));fireEvent.press(view.getByText('スケジュール'));
+  if(kind==='new')fireEvent.press(view.getByText('＋ 予定を追加'));else act(()=>view.UNSAFE_getByType(TimelineScreen).props.onEdit(original));
+  const form=view.UNSAFE_getByType(DeparturePlanForm);
+  const draft={...form.props.plan,title:'保持する予定QA',date:'2026-12-03',arrival:'15:30',endAt:'16:30',destination:'京都',note:'長い入力を保持',preparationMinutes:55,travelMinutes:45,bufferMinutes:15};
+  act(()=>form.props.onChange(draft));
+  fireEvent.press(view.getByText(/到着から逆算/));
+  let modal=view.UNSAFE_getAllByType(Modal).find(node=>node.props.testID==='personal-plan-editor');
+  expect(modal.props.visible).toBe(false);expect(view.UNSAFE_getByType(TimelineScreen).props.planEditorOpen).toBe(true);
+  expect(view.UNSAFE_getByType(PremiumModal).props.visible).toBe(false);
+  act(()=>modal.props.onDismiss());await waitFor(()=>expect(view.UNSAFE_getByType(PremiumModal).props.visible).toBe(true));
+  const premium=view.UNSAFE_getByType(PremiumModal);act(()=>premium.props.onClose());
+  expect(view.UNSAFE_getAllByType(Modal).find(node=>node.props.testID==='personal-plan-editor').props.visible).toBe(false);
+  act(()=>premium.props.onDismiss());await waitFor(()=>expect(view.UNSAFE_getAllByType(Modal).find(node=>node.props.testID==='personal-plan-editor').props.visible).toBe(true));
+  expect(view.UNSAFE_getByType(DeparturePlanForm).props.plan).toEqual(draft);
+  expect(view.getByTestId('plan-fields-scroll').findAll(n=>n.props.testID==='plan-fixed-footer')).toHaveLength(0);
+  act(()=>view.UNSAFE_getByType(DeparturePlanForm).props.onOpenTravelAppSettings());
+  fireEvent.press(view.getByRole('tab',{name:'予定'}));
+  expect(view.UNSAFE_getByType(DeparturePlanForm).props.plan).toEqual(draft);
+  fireEvent.press(view.getByLabelText('予定の追加を閉じる'));
+  fireEvent.press(view.getByText('スケジュール'));fireEvent.press(view.getByText('＋ 予定を追加'));
+  expect(view.UNSAFE_getByType(DeparturePlanForm).props.plan.title).toBe('');expect(view.UNSAFE_getByType(DeparturePlanForm).props.plan.note).toBeUndefined();
+  expect((await loadRhythmState()).departurePlans).toEqual(kind==='edit'?[original]:[]);
+ }finally{if(previous===undefined)delete process.env.EXPO_PUBLIC_RHYTHM_PLAN;else process.env.EXPO_PUBLIC_RHYTHM_PLAN=previous;}
+},90000);
+
+test('予定表の選択日から個人予定を開始し、出発画面には登録を残さない',async()=>{
+ await storage.clear();await saveRhythmState({tasks:[{id:'new-plan-date',title:'選択日初期値の読込目印',done:false,category:'その他',priority:'中',bucket:'now'}],departurePlans:[]});
+ await storage.setItem(ONBOARDING_STORAGE_KEY,JSON.stringify({version:1,completed:{intro:'2026-01-01',todo:'2026-01-01',schedule:'2026-01-01',planRegistration:'2026-01-01'},firstRunStage:'done'}));
+ const App=require('../App').default,view=render(<App/>);
+ await waitFor(()=>expect(view.getAllByText('選択日初期値の読込目印').length).toBeGreaterThan(0),{timeout:7000});dismissTomorrowPrompt(view);
+ fireEvent.press(view.getByText('予定'));expect(view.queryByText('＋ 予定を追加')).toBeNull();
+ fireEvent.press(view.getByText('予定表'));
+ const {CompactMonthGrid}=require('../components/CompactMonthGrid');
+ act(()=>view.UNSAFE_getByType(CompactMonthGrid).props.onSelect('2026-12-02'));
+ fireEvent.press(view.getByLabelText('選択日に個人予定を追加'));
+ const {DeparturePlanForm}=require('../components/DeparturePlanForm');
+ const draft=view.UNSAFE_getByType(DeparturePlanForm).props.plan;
+ expect(draft.date).toBe('2026-12-02');expect(draft.title).toBe('');expect(draft.id).toBeUndefined();expect(draft.planMode).toBe('calendar_only');expect(draft.countdownEnabled).toBe(false);
+ expect((await loadRhythmState()).departurePlans).toHaveLength(0);
+},90000);
+
 test('本番Appから予定を追加し保存後に再読込する',async()=>{
  await storage.clear();await saveRhythmState({tasks:[{id:'plan-hydration',title:'予定復元確認',done:false,category:'その他',priority:'中',bucket:'now'}],departurePlans:[]});
  await storage.setItem(ONBOARDING_STORAGE_KEY,JSON.stringify({version:1,completed:{intro:'2026-01-01',todo:'2026-01-01',schedule:'2026-01-01',planRegistration:'2026-01-01'},firstRunStage:'done'}));
  const App=require('../App').default;let view=render(<App/>);await waitFor(()=>expect(view.getAllByText('予定復元確認').length).toBeGreaterThan(0),{timeout:7000});dismissTomorrowPrompt(view);
- fireEvent.press(view.getByText('予定'));await waitFor(()=>expect(view.getByText('＋ 予定を追加')).toBeTruthy(),{timeout:7000});
+ fireEvent.press(view.getByText('予定'));fireEvent.press(view.getByText('スケジュール'));await waitFor(()=>expect(view.getByText('＋ 予定を追加')).toBeTruthy(),{timeout:7000});
  fireEvent.press(view.getByText('＋ 予定を追加'));fireEvent.changeText(view.getByPlaceholderText('例：友人と待ち合わせ'),'予定連動QA');fireEvent.press(view.getByText('予定表に追加'));
  await waitFor(async()=>expect((await loadRhythmState()).departurePlans.some(p=>p.title==='予定連動QA')).toBe(true),{timeout:7000});
  view.unmount();view=render(<App/>);await waitFor(()=>expect(view.getAllByText('予定復元確認').length).toBeGreaterThan(0),{timeout:7000});dismissTomorrowPrompt(view);fireEvent.press(view.getByText('予定'));fireEvent.press(view.getByText('予定表'));
@@ -452,7 +501,7 @@ test('Premiumの本番Appから準備と移動を伴う予定を保存し出発�
   await storage.clear();await saveRhythmState({tasks:[{id:'prem-sentinel',title:'逆算復元確認',done:false,category:'その他',priority:'中',bucket:'now'}],departurePlans:[]});
   await storage.setItem(ONBOARDING_STORAGE_KEY,JSON.stringify({version:1,completed:{intro:'2026-01-01',todo:'2026-01-01',schedule:'2026-01-01',planRegistration:'2026-01-01'},firstRunStage:'done'}));
   const App=require('../App').default;const view=render(<App/>);await waitFor(()=>expect(view.getAllByText('逆算復元確認').length).toBeGreaterThan(0),{timeout:7000});dismissTomorrowPrompt(view);
-  fireEvent.press(view.getByText('予定'));fireEvent.press(view.getByText('＋ 予定を追加'));fireEvent.press(view.getByText(/到着から逆算/));
+  fireEvent.press(view.getByText('予定'));fireEvent.press(view.getByText('スケジュール'));fireEvent.press(view.getByText('＋ 予定を追加'));fireEvent.press(view.getByText(/到着から逆算/));
   fireEvent.changeText(view.getByPlaceholderText('例：友人と待ち合わせ'),'逆算QA');fireEvent.press(view.getByText('準備'));fireEvent.press(view.getByText('45分'));fireEvent.press(view.getByText('移動'));fireEvent.press(view.getByText('30分'));
   fireEvent.press(view.getByText('この予定を登録'));
   await waitFor(async()=>expect((await loadRhythmState()).departurePlans.some(p=>p.title==='逆算QA')).toBe(true),{timeout:7000});
@@ -460,6 +509,29 @@ test('Premiumの本番Appから準備と移動を伴う予定を保存し出発�
   const {getDepartureMoments}=require('../features/departure/departureUtils');expect(getDepartureMoments(plan).arrival.getTime()-getDepartureMoments(plan).leave.getTime()).toBe((plan.travelMinutes+plan.bufferMinutes)*60000);
  } finally {if(previous===undefined)delete process.env.EXPO_PUBLIC_RHYTHM_PLAN;else process.env.EXPO_PUBLIC_RHYTHM_PLAN=previous;}
 },90000);
+test('本番Appの準備開始・完了を別記録で保存し、連打と出発後の逆戻りを拒否する',async()=>{
+ const previous=process.env.EXPO_PUBLIC_RHYTHM_PLAN;process.env.EXPO_PUBLIC_RHYTHM_PLAN='premium';
+ try {
+  await storage.clear(); const date=require('../features/schedule/dateTimeUtils').dateKey();
+  const plan={id:'support-action',title:'行動記録QA',date,arrival:'23:59',preparationMinutes:30,travelMinutes:30,bufferMinutes:10,planMode:'arrival_reverse'};
+  await saveRhythmState({tasks:[{id:'action-marker',title:'行動読込の目印',done:false,category:'その他',priority:'中',bucket:'now'}],departurePlans:[plan]});
+  await storage.setItem(ONBOARDING_STORAGE_KEY,JSON.stringify({version:1,firstRunStage:'done',completed:{intro:'2026-01-01',todo:'2026-01-01',schedule:'2026-01-01'}}));
+  const App=require('../App').default,{TimelineScreen}=require('../screens/TimelineScreen');const view=render(<App/>);
+  await waitFor(()=>expect(view.getAllByText('行動読込の目印').length).toBeGreaterThan(0),{timeout:7000});dismissTomorrowPrompt(view);fireEvent.press(view.getByText('予定'));
+  const actions=()=>view.UNSAFE_getByType(TimelineScreen).props;
+  act(()=>{actions().onPreparationStarted(plan.id);actions().onPreparationStarted(plan.id);});
+  act(()=>{actions().onPreparationStarted(plan.id,'prepared');actions().onPreparationStarted(plan.id,'prepared');actions().onPreparationStarted(plan.id);});
+  await waitFor(async()=>expect((await loadRhythmState()).behaviorEvents.filter(e=>e.departurePlanId===plan.id)).toHaveLength(2),{timeout:7000});
+  let events=(await loadRhythmState()).behaviorEvents.filter(e=>e.departurePlanId===plan.id);
+  expect(events.map(e=>e.type).sort()).toEqual(['departure_preparation_completed','departure_preparation_started']);
+  expect(events.find(e=>e.type==='departure_preparation_started').departureSupportVersion).toBe(1);
+  act(()=>{actions().onDeparted(plan.id);actions().onPreparationStarted(plan.id);});
+  await waitFor(async()=>expect((await loadRhythmState()).departureCheckIns).toHaveLength(1),{timeout:7000});
+  events=(await loadRhythmState()).behaviorEvents.filter(e=>e.departurePlanId===plan.id);
+  expect(events).toHaveLength(3);expect(events.every(e=>!Number.isNaN(Date.parse(e.actualAt)))).toBe(true);
+ } finally {if(previous===undefined)delete process.env.EXPO_PUBLIC_RHYTHM_PLAN;else process.env.EXPO_PUBLIC_RHYTHM_PLAN=previous;}
+},90000);
+
 test('本番AppでWish保存中は永続化完了前に成功を表示しない',async()=>{
  const previous=process.env.EXPO_PUBLIC_RHYTHM_PLAN;process.env.EXPO_PUBLIC_RHYTHM_PLAN='premium';let release;const gate=new Promise(resolve=>{release=resolve;});let writing;let pendingWrite;
  try {

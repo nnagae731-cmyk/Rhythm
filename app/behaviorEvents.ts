@@ -9,6 +9,7 @@ export type BehaviorEventType =
   | 'focus_stopped'
   | 'focus_completed'
   | 'departure_preparation_started'
+  | 'departure_preparation_completed'
   | 'departure_started';
 
 export type BehaviorEventSource = 'manual' | 'notification' | 'system';
@@ -26,6 +27,8 @@ export type BehaviorEvent = {
   departurePlanId?: string;
   departurePlanTitleSnapshot?: string;
   departurePlanDate?: string;
+  /** New starts learn duration only from explicit preparation completion. */
+  departureSupportVersion?: 1;
   notificationInstanceId?: string;
   notificationAction?: NotificationAction;
   scheduledAt?: string;
@@ -125,8 +128,12 @@ export function createNotificationActionEvent(args: { notificationInstanceId: st
   });
 }
 
-export function createDeparturePreparationStartedEvent(args: { planId: string; planTitle: string; planDate: string; scheduledAt: Date; actualAt: Date; source?: BehaviorEventSource }): BehaviorEvent {
-  return event(`departure_preparation_started:${args.planId}:${args.planDate}`, 'departure_preparation_started', args.source ?? 'manual', args.actualAt, { departurePlanId: args.planId, departurePlanTitleSnapshot: args.planTitle, departurePlanDate: args.planDate, scheduledAt: args.scheduledAt.toISOString(), actualAt: args.actualAt.toISOString(), deltaMinutes: calculateDeltaMinutes(args.scheduledAt, args.actualAt) });
+export function createDeparturePreparationStartedEvent(args: { planId: string; planTitle: string; planDate: string; scheduledAt: Date; actualAt: Date; source?: BehaviorEventSource; departureSupportVersion?: 1 }): BehaviorEvent {
+  return event(`departure_preparation_started:${args.planId}:${args.planDate}`, 'departure_preparation_started', args.source ?? 'manual', args.actualAt, { departurePlanId: args.planId, departurePlanTitleSnapshot: args.planTitle, departurePlanDate: args.planDate, scheduledAt: args.scheduledAt.toISOString(), actualAt: args.actualAt.toISOString(), deltaMinutes: calculateDeltaMinutes(args.scheduledAt, args.actualAt), departureSupportVersion: args.departureSupportVersion });
+}
+
+export function createDeparturePreparationCompletedEvent(args: { planId: string; planTitle: string; planDate: string; actualAt: Date; source?: BehaviorEventSource }): BehaviorEvent {
+  return event(`departure_preparation_completed:${args.planId}:${args.planDate}`, 'departure_preparation_completed', args.source ?? 'manual', args.actualAt, { departurePlanId: args.planId, departurePlanTitleSnapshot: args.planTitle, departurePlanDate: args.planDate, actualAt: args.actualAt.toISOString(), departureSupportVersion: 1 });
 }
 
 export function createDepartureStartedEvent(args: { planId: string; planTitle: string; planDate: string; scheduledAt: Date; actualAt: Date; source?: BehaviorEventSource }): BehaviorEvent {

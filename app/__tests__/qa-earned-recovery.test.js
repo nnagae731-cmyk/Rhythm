@@ -79,7 +79,8 @@ test('連続する権限保存は直列化し、最初の書込失敗でも後�
   const first = saveRewardedAccessState({ ...DEFAULT_REWARDED_ACCESS_STATE, calendarImportCredits: 1 });
   const failure = expect(first).rejects.toThrow('first failed');
   const second = saveRewardedAccessState({ ...DEFAULT_REWARDED_ACCESS_STATE, calendarImportCredits: 2 });
-  await Promise.resolve();
+  // The queue now reads the committed debit marker before writing a snapshot.
+  for (let attempt = 0; attempt < 20 && !started; attempt += 1) await Promise.resolve();
   expect(started).toBe(true);
   expect(await storage.getItem(REWARDED_ACCESS_STORAGE_KEY)).toBeNull();
   fail(Error('first failed'));

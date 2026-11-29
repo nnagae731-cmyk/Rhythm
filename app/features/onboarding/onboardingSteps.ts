@@ -185,14 +185,14 @@ export const ONBOARDING_STEPS: Record<
     id: 'planRegistration',
     title: '予定に合わせて登録方法を選ぶ',
     description:
-      '時間を入れると、その日の流れを確認できます。',
+      'スケジュールの「予定を追加」から登録できます。予定表では、選んだ日付に追加できます。',
     actionLabel: '予定を登録',
   },
 
   calendarImport: {
     id: 'calendarImport',
     title: 'いつもの予定もRhythmへ',
-    description: '閲覧は無料。広告1回で予定をRhythmへ取り込めます。Premiumなら広告なしで使えます。',
+    description: 'スケジュールの「カレンダー取り込み」から選べます。閲覧は無料。広告1回で1件取り込み、Premiumなら広告なしで使えます。',
   },
 
   focus: {

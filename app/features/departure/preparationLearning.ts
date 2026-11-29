@@ -61,23 +61,26 @@ export function getPreparationObservations(
       .filter((plan): plan is DeparturePlan & { id: string } => Boolean(plan.id))
       .map((plan) => [plan.id, plan]),
   );
-  const byOccurrence = new Map<string, { preparation?: BehaviorEvent; departure?: BehaviorEvent }>();
+  const byOccurrence = new Map<string, { preparation?: BehaviorEvent; completed?: BehaviorEvent; departure?: BehaviorEvent }>();
 
   events
-    .filter((event) => event.type === 'departure_preparation_started' || event.type === 'departure_started')
+    .filter((event) => event.type === 'departure_preparation_started' || event.type === 'departure_preparation_completed' || event.type === 'departure_started')
     .forEach((event) => {
       const key = eventGroupKey(event);
       if (!key) return;
       const item = byOccurrence.get(key) ?? {};
-      const existing = event.type === 'departure_preparation_started' ? item.preparation : item.departure;
+      const existing = event.type === 'departure_preparation_started' ? item.preparation : event.type === 'departure_preparation_completed' ? item.completed : item.departure;
       if (!existing || (eventDate(event)?.getTime() ?? 0) > (eventDate(existing)?.getTime() ?? 0)) {
         if (event.type === 'departure_preparation_started') item.preparation = event;
+        else if (event.type === 'departure_preparation_completed') item.completed = event;
         else item.departure = event;
       }
       byOccurrence.set(key, item);
     });
 
-  return [...byOccurrence.values()].flatMap(({ preparation, departure }) => {
+  return [...byOccurrence.values()].flatMap(({ preparation, completed, departure: legacyDeparture }) => {
+    // Old observations remain readable. New starts never count waiting-to-depart as preparation.
+    const departure = completed ?? (preparation?.departureSupportVersion === 1 ? undefined : legacyDeparture);
     if (!preparation || !departure || !preparation.departurePlanId) return [];
     const preparationAt = eventDate(preparation);
     const departureAt = eventDate(departure);

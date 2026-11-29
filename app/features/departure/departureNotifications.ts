@@ -14,8 +14,8 @@ export async function cancelPendingDepartureNotifications(planId: string) {
 
 export { cancelPendingDepartureNotificationsUnsafe };
 
-// PREPARED is retained only to safely receive actions from notifications that
-// were scheduled by earlier app versions.
+// Keep the existing action identifiers. Mutation additionally requires the
+// current occurrence/revision payload; legacy payloads still support navigation.
 export type DepartureNotificationAction = 'DEPARTED' | 'PREPARING' | 'PREPARED' | 'PREPARE_LATER' | 'DEPARTURE_SNOOZE' | 'PREPARATION_SNOOZE';
 
 export const departureNotificationActions: readonly DepartureNotificationAction[] = ['DEPARTED', 'PREPARING', 'PREPARED', 'PREPARE_LATER', 'DEPARTURE_SNOOZE', 'PREPARATION_SNOOZE'];

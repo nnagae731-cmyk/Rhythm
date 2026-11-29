@@ -1,7 +1,7 @@
 import Svg, { Path, Rect } from 'react-native-svg';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, InteractionManager, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, InteractionManager, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { BehaviorEvent } from '../behaviorEvents';
 import { getDeparturePlanMode, getPlanScheduledTime, isArrivalReversePlan, isDepartureReminderPlan } from '../features/departure/departurePlanMode';
 import { recommendPreparationMinutes } from '../features/departure/preparationLearning';
@@ -39,6 +39,9 @@ type Props = {
   /** Shared editing reuses the form without personal travel/notification modes. */
   sharedOnly?: boolean;
   submitDisabled?: boolean;
+  pageLayout?: boolean;
+  registrationTarget?: React.ReactNode;
+  onRequestPremium?: (featureId?: PremiumGuideFeatureId) => void;
 };
 
 const DEFAULT_PREPARATION_MINUTES = 30;
@@ -76,13 +79,16 @@ export function DeparturePlanForm({
   onOpenTravelAppSettings,
   sharedOnly = false,
   submitDisabled = false,
+  pageLayout = false,
+  registrationTarget,
+  onRequestPremium,
 }: Props) {
   const theme = getThemeTokens(designMode, chicPalette?.id ?? 'cool');
   const isDark = designMode === 'dark';
   const isDesign = designMode === 'chic' || designMode === 'photo';
   const usesDarkInputSurface = isDark || (designMode === 'chic' && chicPalette?.id === 'nightSky');
   const mode = getDeparturePlanMode(plan);
-  const isReverse = isArrivalReversePlan(plan);
+  const isReverse = !sharedOnly && isArrivalReversePlan(plan);
   const canUseReverse = isReverse && planTier === 'premium';
   const isDirectDeparture = isDepartureReminderPlan(plan);
   const resolvedDestination = getMapSearchTarget(plan);
@@ -103,7 +109,6 @@ export function DeparturePlanForm({
   }, [plan.id, mode]);
   const submittingRef = useRef(false);
   const manuallyAdjustedPreparationRef = useRef(false);
-  const autoAppliedRef = useRef(false);
   const previousPlanIdRef = useRef<string | undefined>(plan.id);
   const previousDraftTitleRef = useRef(plan.title);
 
@@ -118,7 +123,6 @@ export function DeparturePlanForm({
     if (previousPlanIdRef.current !== plan.id) {
       previousPlanIdRef.current = plan.id;
       manuallyAdjustedPreparationRef.current = false;
-      autoAppliedRef.current = false;
       setLearningMessage(undefined);
     }
   }, [plan.id]);
@@ -129,7 +133,6 @@ export function DeparturePlanForm({
       && previousDraftTitleRef.current.trim() !== '';
     if (resetForNextNewPlan) {
       manuallyAdjustedPreparationRef.current = false;
-      autoAppliedRef.current = false;
       setLearningMessage(undefined);
     }
     previousDraftTitleRef.current = plan.title;
@@ -140,23 +143,15 @@ export function DeparturePlanForm({
     setLearningMessage(recommendation.sampleCount > 0 ? `実績では準備時間 ${recommendation.minutes}分がおすすめです` : undefined);
   }, [plan.id, recommendation.minutes, recommendation.sampleCount]);
 
+  // Learning proposes a value; remounts, Premium return or delayed learning
+  // must never silently overwrite a user's configured preparation time.
   useEffect(() => {
-    if (!canUseReverse || plan.id || manuallyAdjustedPreparationRef.current || autoAppliedRef.current) return;
-    const hasMeaningfulInput = plan.title.trim() !== '' || Boolean(plan.destination?.trim());
-    if (!hasMeaningfulInput) return;
-
-    const timer = setTimeout(() => {
-      autoAppliedRef.current = true;
-      setLearningMessage(recommendation.message);
-      if (plan.preparationMinutes !== recommendation.minutes) {
-        onChange({ ...plan, preparationMinutes: recommendation.minutes });
-      }
-    }, 450);
-    return () => clearTimeout(timer);
-  }, [canUseReverse, onChange, plan, recommendation]);
+    if (canUseReverse && !manuallyAdjustedPreparationRef.current) setLearningMessage(recommendation.message);
+  }, [canUseReverse, recommendation.message]);
 
   const updatePlan = (patch: Partial<DeparturePlan>) => onChange({ ...plan, ...patch });
   const closeThenPremium = (featureId?: PremiumGuideFeatureId) => {
+    if (onRequestPremium) { onRequestPremium(featureId); return; }
     onClose();
     InteractionManager.runAfterInteractions(() => requestAnimationFrame(() => requestAnimationFrame(() => onPremium(featureId))));
   };
@@ -165,18 +160,30 @@ export function DeparturePlanForm({
       closeThenPremium('route');
       return;
     }
-    const nextTime = getPlanScheduledTime(plan);
-    updatePlan({
-      planMode: nextMode,
-      countdownEnabled: nextMode !== 'calendar_only',
-      ...(nextMode === 'departure_reminder' ? { departureTime: nextTime, arrival: nextTime } : {}),
-    });
-    setShowDatePicker(false);
-    setShowTimePicker(false);
-    setShowEndTimePicker(false);
-    setDurationEditor(undefined);
-    setShowOtherDuration(false);
+    if (nextMode === mode) return;
+    if (plan.allDay && nextMode !== 'calendar_only') {
+      Alert.alert('出発サポートには時刻が必要です', '終日の設定を外して、時刻を設定しますか？', [
+        { text: 'キャンセル', style: 'cancel' },
+        { text: '時刻を設定する', onPress: () => updatePlan({ planMode: nextMode, countdownEnabled: true, allDay: false, arrival: '', ...(nextMode === 'departure_reminder' ? { departureTime: '' } : {}) }) },
+      ]);
+      return;
+    }
+    const currentTime = getPlanScheduledTime(plan);
+    const apply = (inherit: boolean) => {
+      updatePlan({ planMode: nextMode, countdownEnabled: nextMode !== 'calendar_only',
+        ...(nextMode === 'departure_reminder' ? { departureTime: inherit ? currentTime : '' } : { arrival: inherit ? currentTime : '' }),
+      });
+      setShowDatePicker(false); setShowTimePicker(false); setShowEndTimePicker(false);
+      setDurationEditor(undefined); setShowOtherDuration(false);
+    };
+    const meaningChanges = (mode === 'departure_reminder') !== (nextMode === 'departure_reminder');
+    if (meaningChanges && currentTime) {
+      Alert.alert('時刻の意味が変わります', nextMode === 'departure_reminder' ? '入力済みの時刻を出発時刻として使いますか？' : '入力済みの出発時刻を予定・到着時刻として使いますか？', [
+        { text: 'キャンセル', style: 'cancel' }, { text: '時刻を入力し直す', onPress: () => apply(false) }, { text: '時刻を引き継ぐ', onPress: () => apply(true) },
+      ]);
+    } else apply(true);
   };
+
   const selectedTime = getPlanScheduledTime(plan);
   const pickerTime = selectedTime || '12:00';
   const isAllDay = Boolean(plan.allDay);
@@ -212,16 +219,19 @@ export function DeparturePlanForm({
 
   const handleSubmit = async () => {
     if (submittingRef.current || submitDisabled) return;
+    // An expired reverse plan keeps its data, but cannot stack a Premium Modal
+    // over the active personal editor through the parent save guard.
+    if (isReverse && planTier !== 'premium') { closeThenPremium('route'); return; }
     setSubmitError(null);
     if (!plan.title.trim()) {
       Alert.alert('予定名を入力してください');
       return;
     }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(plan.date) || (!isAllDay && !isClock(selectedTime))) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(plan.date) || ((!isAllDay || isReverse || isDirectDeparture) && !isClock(selectedTime))) {
       Alert.alert('日付と時刻を確認してください');
       return;
     }
-    if (!isAllDay && plan.endAt && (!isClock(plan.endAt) || ((!sharedOnly || !plan.endDate || plan.endDate === plan.date) && (sharedOnly ? plan.endAt < selectedTime : plan.endAt <= selectedTime)))) {
+    if (!isAllDay && plan.endAt && (!isClock(plan.endAt) || (plan.endDate && plan.endDate < plan.date) || ((!plan.endDate || plan.endDate === plan.date) && (sharedOnly ? plan.endAt < selectedTime : plan.endAt <= selectedTime)))) {
       Alert.alert('終了時間を確認してください', '終了時間は開始時間より後にしてください。');
       return;
     }
@@ -240,34 +250,17 @@ export function DeparturePlanForm({
   const panel = { backgroundColor: theme.colors.surface, borderColor: theme.colors.border };
   const input = { backgroundColor: usesDarkInputSurface ? theme.colors.secondarySurface : theme.colors.surface, borderColor: theme.colors.border, color: theme.colors.primaryText };
 
-  return <View pointerEvents={submitting ? 'none' : 'auto'} accessibilityState={{ busy: submitting }} style={styles.root}>
+  const header = <>
     <View style={[styles.editorHeader, { borderColor: theme.colors.border }]}>
-      <View style={styles.editorTitleRow}><View style={{ flex: 1 }}><Text style={[styles.editorTitle, fieldText]}>{plan.id ? '予定を編集' : '予定を追加'}</Text><Text style={[styles.editorCopy, secondaryText]}>予定の形に合わせて、必要な項目だけ登録できます</Text></View></View>
+      <View style={styles.editorTitleRow}><View style={{ flex: 1 }}><Text style={[styles.editorTitle, fieldText]}>{plan.id ? '予定を編集' : '予定を追加'}</Text><Text style={[styles.editorCopy, secondaryText]}>予定の形に合わせて、必要な項目だけ登録できます</Text></View>{pageLayout && <><Pressable accessibilityRole="button" accessibilityLabel="キーボードを閉じる" onPress={Keyboard.dismiss} style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: theme.colors.primaryAccent, fontSize: 20 }}>⌄</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="予定の追加を閉じる" disabled={submitting} onPress={onClose} style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: theme.colors.primaryAccent }}>閉じる</Text></Pressable></>}</View>
     </View>
+  </>;
+  const fields = <>
 
-    {!sharedOnly && <View style={[styles.segmented, styles.segmentedThree, { borderColor: theme.colors.border, backgroundColor: usesDarkInputSurface ? theme.colors.secondarySurface : '#F6F7FB' }, isDesign && styles.segmentedDesign]}>
-      <Pressable
-        onPress={() => selectMode('calendar_only')}
-        style={[styles.segmentButton, mode === 'calendar_only' && { backgroundColor: theme.colors.primaryAccent }, mode === 'calendar_only' && styles.segmentActive]}
-      >
-        <Text style={[styles.segmentText, { color: mode === 'calendar_only' ? onAccent : theme.colors.primaryText }]}>予定表だけ</Text>
-      </Pressable>
-      <Pressable
-        onPress={() => selectMode('departure_reminder')}
-        style={[styles.segmentButton, mode === 'departure_reminder' && { backgroundColor: theme.colors.primaryAccent }, mode === 'departure_reminder' && styles.segmentActive]}
-      >
-        <Text style={[styles.segmentText, { color: mode === 'departure_reminder' ? onAccent : theme.colors.primaryText }]}>出発時刻</Text>
-      </Pressable>
-      <Pressable
-        onPress={() => selectMode('arrival_reverse')}
-        style={[styles.segmentButton, isReverse && { backgroundColor: theme.colors.primaryAccent }, isReverse && styles.segmentActive]}
-      >
-        <Text style={[styles.segmentText, { color: isReverse ? onAccent : theme.colors.primaryText }]}>到着から逆算{planTier === 'free' ? '\nPremium' : ''}</Text>
-      </Pressable>
-    </View>}
+
+
 
     <View style={[styles.sectionCard, panel]}>
-      <Text style={[styles.cardTitle, fieldText]}>基本情報</Text>
       <View style={styles.labelRow}><Text style={[styles.fieldLabel, fieldText]}>予定名</Text><Text style={[styles.required, { color: theme.colors.primaryAccent }]}>必須</Text></View>
       <TextInput
         style={[styles.titleInput, input, { minHeight: 56, maxHeight: 132, paddingVertical: 12, textAlignVertical: 'top' }]}
@@ -285,14 +278,14 @@ export function DeparturePlanForm({
           <View style={styles.labelRow}><Text style={[styles.fieldLabel, fieldText]}>日付</Text><Text style={[styles.required, { color: theme.colors.primaryAccent }]}>必須</Text></View>
           <Pressable style={[styles.dateTimeButton, input]} onPress={() => setShowDatePicker((current) => !current)}>
             <Svg testID="plan-date-calendar-icon" width={20} height={20} viewBox="0 0 24 24" accessible={false}><Rect x="3" y="5" width="18" height="16" rx="3" fill="none" stroke={theme.colors.primaryAccent} strokeWidth={1.8} /><Path d="M7 3v4M17 3v4M3 11h18M7 15h2M12 15h2M7 18h2" fill="none" stroke={theme.colors.primaryAccent} strokeWidth={1.8} strokeLinecap="round" /></Svg>
-            <Text numberOfLines={1} style={[styles.dateTimeValue, fieldText]}>{formatLiveDate(dateForReminder(plan.date, pickerTime))}</Text>
+            <Text style={[styles.dateTimeValue, fieldText]}>{formatLiveDate(dateForReminder(plan.date, pickerTime))}</Text>
           </Pressable>
         </View>
         <View style={styles.dateTimeField}>
-          <View style={styles.labelRow}><Text style={[styles.fieldLabel, fieldText]}>{canUseReverse ? '到着時刻' : isDirectDeparture ? '出発時刻' : '予定時刻'}</Text><Text style={[styles.required, { color: theme.colors.primaryAccent }]}>必須</Text></View>
+          <View style={styles.labelRow}><Text style={[styles.fieldLabel, fieldText]}>{isReverse ? '到着時刻' : isDirectDeparture ? '出発時刻' : '予定時刻'}</Text><Text style={[styles.required, { color: theme.colors.primaryAccent }]}>必須</Text></View>
           <Pressable disabled={isAllDay} style={[styles.dateTimeButton, input, isAllDay && { opacity: 0.7 }]} onPress={() => setShowTimePicker((current) => !current)}>
             <Text style={[styles.dateTimeIcon, { color: theme.colors.primaryAccent }]}>◷</Text>
-            <Text numberOfLines={1} style={[styles.dateTimeValue, fieldText]}>{isAllDay ? '終日' : `${formatLiveTime(dateForReminder(plan.date, pickerTime))}${canUseReverse ? ' 到着' : ''}`}</Text>
+            <Text style={[styles.dateTimeValue, fieldText]}>{isAllDay ? '終日' : selectedTime ? `${formatLiveTime(dateForReminder(plan.date, pickerTime))}${isReverse ? ' 到着' : ''}` : '指定してください'}</Text>
           </Pressable>
         </View>
       </View>
@@ -322,7 +315,7 @@ export function DeparturePlanForm({
           if (Platform.OS !== 'ios') setShowTimePicker(false);
           if (event.type === 'set' && selected) {
             const time = `${String(selected.getHours()).padStart(2, '0')}:${String(selected.getMinutes()).padStart(2, '0')}`;
-            updatePlan(isDirectDeparture ? { departureTime: time, arrival: time } : { arrival: time });
+            updatePlan(isDirectDeparture ? { departureTime: time } : { arrival: time });
           }
         }}
       />}
@@ -332,6 +325,7 @@ export function DeparturePlanForm({
           <Text style={[styles.dateTimeValue, fieldText]}>{plan.endAt ?? '設定なし'}</Text>
         </Pressable>
       </View>
+      {plan.endAt && <Pressable accessibilityRole="button" accessibilityLabel="終了時間を解除" onPress={() => { updatePlan({ endAt: undefined }); setShowEndTimePicker(false); }} style={{ minHeight: 44, justifyContent: 'center' }}><Text style={{ color: theme.colors.primaryAccent }}>終了時間を解除</Text></Pressable>}
       {showEndTimePicker && <DateTimePicker
         value={dateForReminder(plan.date, plan.endAt ?? pickerTime)}
         mode="time"
@@ -383,6 +377,31 @@ export function DeparturePlanForm({
         style={[styles.titleInput, input, { minHeight: 88, textAlignVertical: 'top' }]} />
     </View>}
 
+    {!sharedOnly && <Text accessibilityRole="header" style={[styles.cardTitle, fieldText, { marginBottom: 0 }]}>出発サポート</Text>}
+    {!sharedOnly && <View accessibilityRole="radiogroup" accessibilityLabel="出発サポート" style={[styles.segmented, styles.segmentedThree, { borderColor: theme.colors.border, backgroundColor: theme.colors.secondarySurface }, isDesign && styles.segmentedDesign]}>
+      <Pressable
+        accessibilityRole="radio" accessibilityState={{ checked: mode === 'calendar_only' }}
+        onPress={() => selectMode('calendar_only')}
+        style={[styles.segmentButton, mode === 'calendar_only' && { backgroundColor: theme.colors.primaryAccent }, mode === 'calendar_only' && styles.segmentActive]}
+      >
+        <Text style={[styles.segmentText, { color: mode === 'calendar_only' ? onAccent : theme.colors.primaryText }]}>予定表だけ</Text>
+      </Pressable>
+      <Pressable
+        accessibilityRole="radio" accessibilityState={{ checked: mode === 'departure_reminder' }}
+        onPress={() => selectMode('departure_reminder')}
+        style={[styles.segmentButton, mode === 'departure_reminder' && { backgroundColor: theme.colors.primaryAccent }, mode === 'departure_reminder' && styles.segmentActive]}
+      >
+        <Text style={[styles.segmentText, { color: mode === 'departure_reminder' ? onAccent : theme.colors.primaryText }]}>出発時刻</Text>
+      </Pressable>
+      <Pressable
+        accessibilityRole="radio" accessibilityState={{ checked: isReverse }}
+        onPress={() => selectMode('arrival_reverse')}
+        style={[styles.segmentButton, isReverse && { backgroundColor: theme.colors.primaryAccent }, isReverse && styles.segmentActive]}
+      >
+        <Text style={[styles.segmentText, { color: isReverse ? onAccent : theme.colors.primaryText }]}>到着から逆算{planTier === 'free' ? '\nPremium' : ''}</Text>
+      </Pressable>
+    </View>}
+
     {canUseReverse && <View style={[styles.sectionCard, panel]}>
       <Text style={[styles.cardTitle, fieldText]}>Rhythmが逆算</Text>
       <View style={[styles.durationRows, { borderColor: theme.colors.border }]}>
@@ -412,8 +431,9 @@ export function DeparturePlanForm({
       </View> : null}
       {learningMessage && <View style={[styles.learningHint, { backgroundColor: usesDarkInputSurface ? theme.colors.secondarySurface : theme.colors.softAccent }]}>
         <Text style={[styles.learningHintText, { color: theme.colors.primaryAccent }]}>{learningMessage}</Text>
+        {recommendation.sampleCount > 0 && <Pressable accessibilityRole="button" accessibilityLabel="おすすめの準備時間を使う" onPress={() => applyDuration('preparationMinutes', recommendation.minutes, true)} style={{ minHeight: 44, justifyContent: 'center' }}><Text style={{ color: theme.colors.primaryAccent, fontWeight: '700' }}>{recommendation.minutes}分を使う</Text></Pressable>}
       </View>}
-      <View style={[styles.timelineLine, { backgroundColor: theme.colors.primaryAccent }]}>
+      {isClock(selectedTime) && <><View style={[styles.timelineLine, { backgroundColor: theme.colors.primaryAccent }]}>
         <View style={[styles.timelineDot, { borderColor: theme.colors.primaryAccent, backgroundColor: theme.colors.surface }]} />
         <View style={[styles.timelineDot, styles.timelineMiddleDot, { borderColor: theme.colors.primaryAccent, backgroundColor: theme.colors.surface }]} />
         <View style={[styles.timelineDot, styles.timelineLastDot, { borderColor: theme.colors.primaryAccent, backgroundColor: theme.colors.surface }]} />
@@ -422,21 +442,31 @@ export function DeparturePlanForm({
         <View style={styles.momentItem}><Text style={[styles.momentTime, fieldText]}>{formatLiveTime(moments.prepare)}</Text><Text style={[styles.momentLabel, secondaryText]}>準備開始</Text></View>
         <View style={[styles.momentItem, styles.momentCenter]}><Text style={[styles.momentTime, fieldText]}>{formatLiveTime(moments.leave)}</Text><Text style={[styles.momentLabel, secondaryText]}>出発</Text></View>
         <View style={[styles.momentItem, styles.momentLast]}><Text style={[styles.momentTime, fieldText]}>{formatLiveTime(moments.arrival)}</Text><Text style={[styles.momentLabel, secondaryText]}>到着</Text></View>
-      </View>
+      </View></>}
     </View>}
 
-    <View style={[styles.submitArea, { borderColor: theme.colors.border }]}>
+
+  </>;
+  const footer = (
+    <View testID="plan-fixed-footer" style={[styles.submitArea, { borderColor: theme.colors.border, backgroundColor: theme.colors.surface, flexShrink: 0 }, pageLayout && { padding: 16, paddingBottom: 12 }]}>
       {submitError ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.colors.danger, fontSize: 14, lineHeight: 22, marginBottom: 10 }}>{submitError}</Text> : null}
-      {canUseReverse && <Text style={[styles.finalTimeline, secondaryText]}>{formatLiveTime(moments.prepare)} 準備開始 ・ {formatLiveTime(moments.leave)} 出発</Text>}
+      {canUseReverse && isClock(selectedTime) && <Text style={[styles.finalTimeline, secondaryText]}>{formatLiveTime(moments.prepare)} 準備開始 ・ {formatLiveTime(moments.leave)} 出発</Text>}
       <Pressable accessibilityRole="button" accessibilityState={{ busy: submitting, disabled: submitting || submitDisabled }} disabled={submitting || submitDisabled} style={[styles.submitButton, { backgroundColor: theme.colors.primaryAccent, opacity: submitting || submitDisabled ? 0.65 : 1 }]} onPress={() => void handleSubmit()}>
         <Text style={[styles.submitButtonText, { color: onAccent }]}>{submitting ? '保存中…' : plan.id ? '変更を保存' : canUseReverse ? 'この予定を登録' : isDirectDeparture ? '出発時刻を登録' : '予定表に追加'}</Text>
       </Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel="予定の追加を閉じる" style={[styles.bottomCloseButton, { borderColor: theme.colors.border, backgroundColor: usesDarkInputSurface ? theme.colors.secondarySurface : theme.colors.surface }]} onPress={onClose}>
+      {!pageLayout && <Pressable accessibilityRole="button" accessibilityLabel="予定の追加を閉じる" style={[styles.bottomCloseButton, { borderColor: theme.colors.border, backgroundColor: usesDarkInputSurface ? theme.colors.secondarySurface : theme.colors.surface }]} onPress={onClose}>
         <Text style={[styles.bottomCloseButtonText, fieldText]}>閉じる</Text>
-      </Pressable>
+      </Pressable>}
     </View>
-
-  </View>;
+  );
+  if (pageLayout) return <KeyboardAvoidingView testID="plan-keyboard-avoidance" behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1, minHeight: 0 }}>
+    <View pointerEvents={submitting ? 'none' : 'auto'} accessibilityState={{ busy: submitting }} style={{ flex: 1, minHeight: 0 }}>
+      <View style={{ paddingHorizontal: 18, paddingTop: 12, flexShrink: 0 }}>{header}</View>
+      <ScrollView testID="plan-fields-scroll" style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ padding: 18, paddingBottom: 24, gap: 16 }} keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}>{registrationTarget}{fields}</ScrollView>
+      {footer}
+    </View>
+  </KeyboardAvoidingView>;
+  return <View pointerEvents={submitting ? 'none' : 'auto'} accessibilityState={{ busy: submitting }} style={styles.root}>{header}{fields}{footer}</View>;
 }
 
 const styles = StyleSheet.create({
@@ -458,8 +488,8 @@ const styles = StyleSheet.create({
   required: { fontSize: 12, fontWeight: '900' },
   optional: { fontSize: 12, fontWeight: '700' },
   titleInput: { minHeight: 52, borderWidth: 1, borderRadius: 14, paddingHorizontal: 14, fontSize: 16, fontWeight: '700' },
-  dateTimeRow: { flexDirection: 'row', gap: 10, marginTop: 14 },
-  dateTimeField: { flex: 1, minWidth: 0 },
+  dateTimeRow: { gap: 10, marginTop: 14 },
+  dateTimeField: { minWidth: 0 },
   dateTimeButton: { minHeight: 54, borderWidth: 1, borderRadius: 14, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 11 },
   dateTimeIcon: { fontSize: 20, fontWeight: '900' },
   dateTimeValue: { flex: 1, fontSize: 14, fontWeight: '800' },

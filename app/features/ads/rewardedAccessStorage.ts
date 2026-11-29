@@ -5,6 +5,8 @@ export const REWARDED_ACCESS_STORAGE_KEY =
   'rhythm-rewarded-access-v1';
 export const EARNED_REWARD_STORAGE_KEY = 'rhythm-earned-reward-v1';
 export const REWARD_STORAGE_PROBE_KEY = 'rhythm-reward-storage-probe-v1';
+export const CALENDAR_IMPORT_RECEIPT_STORAGE_KEY = 'rhythm-calendar-import-v1';
+export type CalendarImportConsumption = { count: number; lastReceiptId: string };
 
 export type PhotoSlotAccess = { sampleUnlocked: boolean; personalProgress: number; personalUnlockedUntil: string | null };
 export type RewardedAccessState = {
@@ -15,6 +17,8 @@ export type RewardedAccessState = {
   photoAccessByTarget?: Partial<Record<PhotoThemePhotoTarget, PhotoSlotAccess>>;
   /** Idempotency marker for a durably recorded earned-ad receipt. */
   lastAppliedRewardId?: string;
+  /** Local, monotonic debit marker. Contains no event content. */
+  calendarImportConsumption?: CalendarImportConsumption;
 
   wishCreateProgress: number;
 
@@ -152,6 +156,17 @@ function normalizePhotoSlots(value: unknown): Partial<Record<PhotoThemePhotoTarg
   return result;
 }
 
+function calendarConsumption(value: unknown): CalendarImportConsumption | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const raw = value as CalendarImportConsumption;
+  return Number.isSafeInteger(raw.count) && raw.count > 0 && typeof raw.lastReceiptId === 'string' && raw.lastReceiptId.length > 0 && raw.lastReceiptId.length <= 200
+    ? { count: raw.count, lastReceiptId: raw.lastReceiptId } : undefined;
+}
+
+function assertCalendarConsumption(value: unknown) {
+  if (value && typeof value === 'object' && 'calendarImportConsumption' in value && !calendarConsumption((value as RewardedAccessState).calendarImportConsumption)) throw new Error('取り込み回数の保存状態を確認できません。');
+}
+
 export function normalizeRewardedAccessState(
   value: unknown,
 ): RewardedAccessState {
@@ -171,6 +186,7 @@ export function normalizeRewardedAccessState(
     ...(raw.photoAccessByTarget ? { photoAccessByTarget: normalizePhotoSlots(raw.photoAccessByTarget) } : {}),
     ...(raw.photoAccess && typeof raw.photoAccess === 'object' ? { photoAccess: { sampleUnlocked: raw.photoAccess.sampleUnlocked === true, personalProgress: Math.min(1, normalizeNonNegativeInteger(raw.photoAccess.personalProgress)), personalUnlockedUntil: normalizeNullableString(raw.photoAccess.personalUnlockedUntil) } } : {}),
     ...(typeof raw.lastAppliedRewardId === 'string' ? { lastAppliedRewardId: raw.lastAppliedRewardId } : {}),
+    ...(calendarConsumption(raw.calendarImportConsumption) ? { calendarImportConsumption: calendarConsumption(raw.calendarImportConsumption) } : {}),
 
     wishCreateProgress: Math.min(
       normalizeNonNegativeInteger(
@@ -272,9 +288,9 @@ export async function loadRewardedAccessState(): Promise<RewardedAccessState> {
       return DEFAULT_REWARDED_ACCESS_STATE;
     }
 
-    return normalizeRewardedAccessState(
-      JSON.parse(raw),
-    );
+    const parsed = JSON.parse(raw);
+    assertCalendarConsumption(parsed);
+    return normalizeRewardedAccessState(parsed);
   } catch (error) {
     console.warn(
       '[Ads] Rewarded access state could not be loaded.',
@@ -290,17 +306,56 @@ export async function loadRewardedAccessState(): Promise<RewardedAccessState> {
 
 let rewardSaveQueue: Promise<void> = Promise.resolve();
 
+export async function readCommittedRewardedAccessState() {
+  await rewardSaveQueue;
+  return loadRewardedAccessState();
+}
+
 export function saveRewardedAccessState(
   state: RewardedAccessState,
 ): Promise<void> {
-  const serialized = JSON.stringify(normalizeRewardedAccessState(state));
-  const save = rewardSaveQueue.then(() => AsyncStorage.setItem(REWARDED_ACCESS_STORAGE_KEY, serialized));
+  const snapshot = normalizeRewardedAccessState(state);
+  const save = rewardSaveQueue.then(async () => {
+    const current = await readRewardStateForWrite();
+    const seen = snapshot.calendarImportConsumption?.count ?? 0;
+    const committed = current.calendarImportConsumption?.count ?? 0;
+    if (seen > committed) throw new Error('取り込み回数の保存状態が変わりました。再確認してください。');
+    // A stale unrelated setting/ad write must not resurrect a spent credit or
+    // erase the receipt marker after an import committed in this same queue.
+    const next = { ...snapshot, calendarImportCredits: Math.max(0, snapshot.calendarImportCredits - (committed - seen)),
+      ...(current.calendarImportConsumption ? { calendarImportConsumption: current.calendarImportConsumption } : {}) };
+    await AsyncStorage.setItem(REWARDED_ACCESS_STORAGE_KEY, JSON.stringify(next));
+  });
   rewardSaveQueue = save.catch(() => undefined);
   return save;
 }
 
+async function readRewardStateForWrite(): Promise<RewardedAccessState> {
+  const raw = await AsyncStorage.getItem(REWARDED_ACCESS_STORAGE_KEY);
+  const parsed = raw ? JSON.parse(raw) : DEFAULT_REWARDED_ACCESS_STATE;
+  assertCalendarConsumption(parsed);
+  return normalizeRewardedAccessState(parsed);
+}
+
+/** Call only after the personal plan's durable save receipt. Atomic and retryable. */
+export function consumeCalendarImportCredit(receiptId: string): Promise<RewardedAccessState> {
+  const consume = rewardSaveQueue.then(async () => {
+    if (!receiptId || receiptId.length > 200) throw new Error('取り込みの識別情報を確認できません。');
+    const current = await readRewardStateForWrite();
+    if (current.calendarImportConsumption?.lastReceiptId === receiptId) return current;
+    if (current.calendarImportCredits < 1) throw new Error('取り込み回数の記録を再確認してください。');
+    const count = (current.calendarImportConsumption?.count ?? 0) + 1;
+    if (!Number.isSafeInteger(count)) throw new Error('取り込み回数の記録を確認できません。');
+    const next = { ...current, calendarImportCredits: current.calendarImportCredits - 1, calendarImportConsumption: { count, lastReceiptId: receiptId } };
+    await AsyncStorage.setItem(REWARDED_ACCESS_STORAGE_KEY, JSON.stringify(next));
+    return next;
+  });
+  rewardSaveQueue = consume.then(() => undefined, () => undefined);
+  return consume;
+}
+
 export function resetRewardedAccessState(): Promise<void> {
-  const reset = rewardSaveQueue.then(() => AsyncStorage.multiRemove([REWARDED_ACCESS_STORAGE_KEY, EARNED_REWARD_STORAGE_KEY, REWARD_STORAGE_PROBE_KEY]));
+  const reset = rewardSaveQueue.then(() => AsyncStorage.multiRemove([REWARDED_ACCESS_STORAGE_KEY, EARNED_REWARD_STORAGE_KEY, REWARD_STORAGE_PROBE_KEY, CALENDAR_IMPORT_RECEIPT_STORAGE_KEY]));
   rewardSaveQueue = reset.catch(() => undefined);
   return reset;
 }

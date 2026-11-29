@@ -29,6 +29,45 @@ async function mount(state = {}) {
 }
 afterEach(() => { cleanup(); jest.restoreAllMocks(); if (oldPlan === undefined) delete process.env.EXPO_PUBLIC_RHYTHM_PLAN; else process.env.EXPO_PUBLIC_RHYTHM_PLAN = oldPlan; });
 
+test('カレンダー取り込みはスケジュールのModal内、選択後はdismissを待って既存取り込みへ渡す',async()=>{
+ const Calendar=require('expo-calendar'),{Modal}=require('react-native');
+ const event={id:'modal-event',calendarId:'ordinary',title:'取り込みModalQA',startDate:new Date().toISOString(),endDate:new Date(Date.now()+3600000).toISOString(),allDay:false};
+ jest.spyOn(Calendar,'requestCalendarPermissionsAsync').mockResolvedValue({granted:true,status:'granted'});
+ jest.spyOn(Calendar,'getCalendarPermissionsAsync').mockResolvedValue({granted:true,status:'granted'});
+ jest.spyOn(Calendar,'getCalendarsAsync').mockResolvedValue([{id:'ordinary',title:'個人カレンダー',type:'local',source:{type:'local'}}]);
+ jest.spyOn(Calendar,'getEventsAsync').mockResolvedValue([event]);
+ const app=await mount();fireEvent.press(app.getByText('予定'));
+ expect(app.queryByLabelText('iPhoneカレンダー取り込み')).toBeNull();
+ const props=app.UNSAFE_getByType(TimelineScreen).props;app.unmount();
+ const onImportCalendarEvent=jest.fn(()=>true),view=render(<TimelineScreen {...props} initialTab="deadline" calendarImportCalendarIds={['ordinary']} calendarImportKnownCalendarIds={['ordinary']} onImportCalendarEvent={onImportCalendarEvent}/>);
+ expect(view.getByLabelText('個人予定を追加')).toBeTruthy();
+ fireEvent.press(view.getByLabelText('iPhoneカレンダー取り込み'));
+ const sheet=within(view.getByTestId('calendar-import-modal'));
+ await waitFor(()=>expect(sheet.getByText('取り込みModalQA')).toBeTruthy());
+ fireEvent.press(sheet.getByText(/取り込むカレンダー 1件/));
+ expect(view.getByTestId('calendar-import-selector')).toBeTruthy();
+ expect(view.UNSAFE_getAllByType(Modal).filter(node=>node.props.visible)).toHaveLength(1);
+ fireEvent.press(sheet.getByText('取り込みModalQA'));
+ expect(onImportCalendarEvent).not.toHaveBeenCalled();
+ const modal=view.UNSAFE_getAllByType(Modal).find(node=>node.props.testID==='calendar-import-modal');
+ expect(modal.props.visible).toBe(false);
+ act(()=>modal.props.onDismiss());act(()=>modal.props.onDismiss());
+ expect(onImportCalendarEvent).toHaveBeenCalledTimes(1);expect(onImportCalendarEvent).toHaveBeenCalledWith(event);
+},90000);
+
+test('取り込みModalのキャンセルでは予定を取り込まない',async()=>{
+ const Calendar=require('expo-calendar');
+ jest.spyOn(Calendar,'requestCalendarPermissionsAsync').mockResolvedValue({granted:true,status:'granted'});
+ jest.spyOn(Calendar,'getCalendarPermissionsAsync').mockResolvedValue({granted:true,status:'granted'});
+ jest.spyOn(Calendar,'getCalendarsAsync').mockResolvedValue([]);
+ const app=await mount();fireEvent.press(app.getByText('予定'));const props=app.UNSAFE_getByType(TimelineScreen).props;app.unmount();
+ const imported=jest.fn(),view=render(<TimelineScreen {...props} initialTab="deadline" onImportCalendarEvent={imported}/>);
+ fireEvent.press(view.getByLabelText('iPhoneカレンダー取り込み'));
+ fireEvent.press(view.getByLabelText('カレンダー取り込みを閉じる'));
+ const modal=view.UNSAFE_getAllByType(require('react-native').Modal).find(node=>node.props.testID==='calendar-import-modal');act(()=>modal.props.onDismiss());
+ expect(imported).not.toHaveBeenCalled();
+},90000);
+
 test('設定だけは自動insetを無効にし、ヘッダー直下の先頭余白とクリップを確保する', async () => {
   const { StyleSheet } = require('react-native');
   const view = await mount();
@@ -54,7 +93,8 @@ test('本番Appで空ガイダンスは既存の追加/記録へ接続し、予�
   expect(view.getByTestId('analysis-records-guidance')).toBeTruthy();
   fireEvent.press(view.getByText('予定を確認する'));
   expect(view.getByTestId('departure-guidance')).toBeTruthy();
-  fireEvent.press(view.getByText('予定を追加する'));
+  fireEvent.press(view.getByText('スケジュールで予定を確認'));
+  fireEvent.press(view.getByText('＋ 予定を追加'));
   expect(view.getByTestId('plan-date-calendar-icon')).toBeTruthy();
   const props = view.UNSAFE_getByType(TimelineScreen).props;
   act(() => props.onClosePlanEditor());

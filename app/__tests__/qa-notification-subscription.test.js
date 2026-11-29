@@ -14,6 +14,7 @@ const { ONBOARDING_STORAGE_KEY } = require('../features/onboarding/onboardingSto
 const { PremiumModal } = require('../components/PremiumModal');
 const App = require('../App').default;
 const originalPlan = process.env.EXPO_PUBLIC_RHYTHM_PLAN;
+const { departureNotificationRevision } = require('../features/departure/departureNotificationPolicy');
 const task = { id: 'listener-task', title: '通知分離の読込目印', done: false, category: 'その他', priority: '中', bucket: 'now' };
 const response = (action, data) => ({ actionIdentifier: action, notification: { request: { identifier: 'listener-instance', content: { data, body: 'task' } } } });
 beforeEach(async () => {
@@ -29,6 +30,83 @@ afterEach(() => {
   cleanup(); jest.restoreAllMocks();
   if (originalPlan === undefined) delete process.env.EXPO_PUBLIC_RHYTHM_PLAN; else process.env.EXPO_PUBLIC_RHYTHM_PLAN = originalPlan;
 });
+
+test('本番通知で旧payload・別日・編集前・重複回答を拒否し、現行の開始と完了だけ保存する', async () => {
+ const date=require('../features/schedule/dateTimeUtils').dateKey(new Date(Date.now()+86400000));
+ const plan={id:'notification-plan',date,title:'通知の予定',arrival:'12:00',planMode:'arrival_reverse',preparationMinutes:30,travelMinutes:30,bufferMinutes:10};
+ await rhythm.saveRhythmState({tasks:[task],departurePlans:[plan]});
+ const view=render(<App/>);await waitFor(()=>expect(view.getAllByText(task.title).length).toBeGreaterThan(0),{timeout:10000});
+ const listener=Notifications.addNotificationResponseReceivedListener.mock.calls[0][0];
+ const send=async(action,data,id)=>act(async()=>listener({...response(action,data),notification:{request:{identifier:id,content:{data}}}}));
+ const data={departurePlanId:plan.id,departureDate:date,departureRevision:departureNotificationRevision(plan)};
+ await send('PREPARING',{departurePlanId:plan.id,departureDate:date},'old');
+ await send('PREPARING',{...data,departureDate:'2000-01-01'},'other-day');
+ await send('DEPARTED',{...data,departureRevision:departureNotificationRevision({...plan,arrival:'13:00'})},'old-edit');
+ expect((await rhythm.loadRhythmState()).behaviorEvents?.filter(e=>e.departurePlanId===plan.id)??[]).toHaveLength(0);
+ await send('PREPARING',data,'start');await send('PREPARING',data,'start');
+ await waitFor(async()=>expect((await rhythm.loadRhythmState()).behaviorEvents.filter(e=>e.type==='departure_preparation_started')).toHaveLength(1));
+ await send('PREPARED',data,'complete');await send('PREPARATION_SNOOZE',data,'stale-snooze');
+ await waitFor(async()=>expect((await rhythm.loadRhythmState()).behaviorEvents.filter(e=>e.type==='departure_preparation_completed')).toHaveLength(1));
+ expect((await rhythm.loadRhythmState()).behaviorEvents.some(e=>e.notificationInstanceId==='stale-snooze')).toBe(false);
+},60000);
+
+test('行動の保存後は準備通知を再予約せず、出発済みは再起動しても予約しない', async () => {
+ // Explicitly resolve the entitlement boundary; the default disconnected IAP mock cannot exercise startup reconciliation.
+ const purchases=require('../features/purchases/useRhythmStoreKit'),originalHook=purchases.useRhythmStoreKit;
+ jest.spyOn(purchases,'useRhythmStoreKit').mockImplementation((...args)=>({...originalHook(...args),entitlementsResolved:true}));
+ const date=require('../features/schedule/dateTimeUtils').dateKey(new Date(Date.now()+86400000));
+ const plan={id:'notification-stage-plan',date,title:'段階通知の予定',arrival:'12:00',planMode:'arrival_reverse',preparationMinutes:30,travelMinutes:30,bufferMinutes:10};
+ await rhythm.saveRhythmState({tasks:[task],departurePlans:[plan]});
+ let view=render(<App/>);await waitFor(()=>expect(view.getAllByText(task.title).length).toBeGreaterThan(0),{timeout:10000});
+ await waitFor(()=>expect(Notifications.scheduleNotificationAsync.mock.calls.filter(([n])=>n.content.data?.departurePlanId===plan.id)).toHaveLength(5));
+ const {fireEvent}=require('@testing-library/react-native'),{TimelineScreen}=require('../screens/TimelineScreen');
+ fireEvent.press(view.getByText('予定'));Notifications.scheduleNotificationAsync.mockClear();
+ act(()=>view.UNSAFE_getByType(TimelineScreen).props.onPreparationStarted(plan.id,'prepared'));
+ await waitFor(()=>expect(Notifications.scheduleNotificationAsync.mock.calls.filter(([n])=>n.content.data?.departurePlanId===plan.id)).toHaveLength(3));
+ expect(Notifications.scheduleNotificationAsync.mock.calls.filter(([n])=>n.content.data?.departurePlanId===plan.id).map(([n])=>n.content.data.departureStage).sort()).toEqual(['late_warning','leave_now','ten_minutes']);
+ act(()=>view.UNSAFE_getByType(TimelineScreen).props.onDeparted(plan.id));
+ await waitFor(async()=>expect((await rhythm.loadRhythmState()).departureCheckIns).toHaveLength(1));
+ await act(async()=>{});view.unmount();Notifications.scheduleNotificationAsync.mockClear();
+ view=render(<App/>);await waitFor(()=>expect(view.getAllByText(task.title).length).toBeGreaterThan(0),{timeout:10000});await act(async()=>{});
+ expect(Notifications.scheduleNotificationAsync.mock.calls.filter(([n])=>n.content.data?.departurePlanId===plan.id)).toHaveLength(0);
+},60000);
+
+test('準備完了の永続化が終わるまで通知操作を開始しない', async () => {
+ const date=require('../features/schedule/dateTimeUtils').dateKey(new Date(Date.now()+86400000));
+ const plan={id:'notification-save-gate',date,title:'保存待ちの予定',arrival:'12:00',planMode:'arrival_reverse',preparationMinutes:30,travelMinutes:30,bufferMinutes:10};
+ await rhythm.saveRhythmState({tasks:[task],departurePlans:[plan]});
+ const view=render(<App/>);await waitFor(()=>expect(view.getAllByText(task.title).length).toBeGreaterThan(0),{timeout:10000});
+ let release,blocked=false;const gate=new Promise(resolve=>{release=resolve;}),originalSet=storage.setItem.getMockImplementation();
+ jest.spyOn(storage,'setItem').mockImplementation((key,value)=>{if(key===STORAGE_KEY&&value.includes('departure_preparation_completed')){blocked=true;return gate.then(()=>originalSet(key,value));}return originalSet(key,value);});
+ Notifications.scheduleNotificationAsync.mockClear();Notifications.getAllScheduledNotificationsAsync.mockClear();
+ const listener=Notifications.addNotificationResponseReceivedListener.mock.calls[0][0];
+ try {
+  await act(async()=>listener(response('PREPARED',{departurePlanId:plan.id,departureDate:date,departureRevision:departureNotificationRevision(plan)})));
+  await waitFor(()=>expect(blocked).toBe(true));
+  expect(Notifications.getAllScheduledNotificationsAsync).not.toHaveBeenCalled();expect(Notifications.scheduleNotificationAsync).not.toHaveBeenCalled();
+  await act(async()=>release());
+  await waitFor(()=>expect(Notifications.scheduleNotificationAsync.mock.calls.filter(([n])=>n.content.data?.departurePlanId===plan.id)).toHaveLength(3));
+ } finally {release();}
+},60000);
+
+test('準備完了後の取消失敗は未解決として残り、再起動の再照合で準備通知を復活させない', async () => {
+ const date=require('../features/schedule/dateTimeUtils').dateKey(new Date(Date.now()+86400000));
+ const plan={id:'notification-cancel-retry',date,title:'取消再試行の予定',arrival:'12:00',planMode:'arrival_reverse',preparationMinutes:30,travelMinutes:30,bufferMinutes:10};
+ await rhythm.saveRhythmState({tasks:[task],departurePlans:[plan]});
+ let view=render(<App/>);await waitFor(()=>expect(view.getAllByText(task.title).length).toBeGreaterThan(0),{timeout:10000});
+ Notifications.getAllScheduledNotificationsAsync.mockRejectedValueOnce(Error('cancel unavailable'));
+ const listener=Notifications.addNotificationResponseReceivedListener.mock.calls[0][0];
+ await act(async()=>listener(response('PREPARED',{departurePlanId:plan.id,departureDate:date,departureRevision:departureNotificationRevision(plan)})));
+ const {pendingNotificationReconciliations}=require('../features/notifications/pendingReconciliation');
+ await waitFor(async()=>expect(await pendingNotificationReconciliations('departure')).toContain(plan.id));
+ view.unmount();Notifications.scheduleNotificationAsync.mockClear();
+ const purchases=require('../features/purchases/useRhythmStoreKit'),originalHook=purchases.useRhythmStoreKit;
+ jest.spyOn(purchases,'useRhythmStoreKit').mockImplementation((...args)=>({...originalHook(...args),entitlementsResolved:true}));
+ view=render(<App/>);await waitFor(()=>expect(view.getAllByText(task.title).length).toBeGreaterThan(0),{timeout:10000});
+ await waitFor(async()=>expect(await pendingNotificationReconciliations('departure')).not.toContain(plan.id));
+ const stages=Notifications.scheduleNotificationAsync.mock.calls.filter(([n])=>n.content.data?.departurePlanId===plan.id).map(([n])=>n.content.data.departureStage);
+ expect(stages.length).toBeGreaterThan(0);expect(stages).not.toContain('prepare');expect(stages).not.toContain('wake_up');
+},60000);
 
 test('callback identityとplanTierの変更でも復元/登録は1回。最新callbackで応答しunmountだけで解除する', async () => {
   const load = jest.spyOn(rhythm, 'loadRhythmState');
