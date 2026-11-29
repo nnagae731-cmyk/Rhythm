@@ -79,7 +79,7 @@ export function HomeScreen({
   completionIcon: string;
   selectionMode: boolean;
   selectedTaskIds: string[];
-  onAdd: () => void;
+  onAdd: (routine?: boolean) => void;
   onSyncEditingChange?: (editing: boolean) => void;
   onOpenFocus: () => void;
   initialTab?: 'now' | 'list' | 'routine';
@@ -264,7 +264,7 @@ export function HomeScreen({
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
         <Text style={{ color: designMode === 'chic' ? chicPalette.textPrimary : theme?.colors?.primaryText ?? '#182235', fontSize: 18, fontWeight: '900' }}>{now.getMonth() + 1}月{now.getDate()}日（{weekdayLabels[now.getDay()]}）</Text>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <Pressable accessibilityRole="button" accessibilityLabel="タスクを追加" onPress={onAdd} style={{ minHeight: 40, paddingHorizontal: 13, borderRadius: 12, borderWidth: 1, borderColor: focusShortcutBorder, backgroundColor: designMode === 'chic' ? chicPalette.accentSoft : theme?.colors?.softAccent ?? '#E8EEFF', justifyContent: 'center' }}><Text style={{ color: focusShortcutAccent, fontSize: 13, fontWeight: '900' }}>＋追加</Text></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="タスクを追加" onPress={() => onAdd(homeTab === 'routine')} style={{ minHeight: 40, paddingHorizontal: 13, borderRadius: 12, borderWidth: 1, borderColor: focusShortcutBorder, backgroundColor: designMode === 'chic' ? chicPalette.accentSoft : theme?.colors?.softAccent ?? '#E8EEFF', justifyContent: 'center' }}><Text style={{ color: focusShortcutAccent, fontSize: 13, fontWeight: '900' }}>＋追加</Text></Pressable>
           {homeTab !== 'routine' && <Pressable accessibilityRole="button" accessibilityLabel={selectionMode ? '選択を終了' : 'タスクを選択'} onPress={onSelectionMode} style={{ minHeight: 40, paddingHorizontal: 13, borderRadius: 12, borderWidth: 1, borderColor: selectionMode ? focusShortcutAccent : focusShortcutBorder, backgroundColor: selectionMode ? focusShortcutAccent : focusShortcutBackground, justifyContent: 'center' }}><Text style={{ color: selectionMode ? (designMode === 'chic' ? chicPalette.onAccent : theme?.colors?.screenBackground ?? '#FFFFFF') : focusShortcutText, fontSize: 13, fontWeight: '900' }}>{selectionMode ? '取消' : '選択'}</Text></Pressable>}
         </View>
       </View>
@@ -294,7 +294,7 @@ export function HomeScreen({
       </>}
       {homeTab === 'routine' && <>
         <View style={{ paddingHorizontal: 4, marginBottom: 8 }}><Text style={{ color: focusShortcutText, fontSize: 16, fontWeight: '900' }}>今日のルーティン</Text><Text style={{ color: focusShortcutMuted, fontSize: 12, marginTop: 3 }}>{routineCompletedCount} / {routineTasks.length} 完了</Text></View>
-        {routineTasks.length === 0 ? <GuidanceCard testID="home-routine-guidance" title="毎日の小さな習慣を、ここに" description="登録したルーティンをここで確認・チェックできます。タスク登録で「ルーティンにする」と繰り返しの間隔を選んでみましょう。" actionLabel="ルーティンを追加する" onAction={onAdd} designMode={designMode} chicPalette={chicPalette} /> : routineTasks.map((task) => <RoutineTaskRow key={`routine-${task.routineId ?? task.id}`} task={task} styles={styles} designMode={designMode} chicPalette={chicPalette} isDark={isDark} completionIcon={completionIcon} textColor={focusShortcutText} accentColor={focusShortcutAccent} borderColor={focusShortcutBorder} onPress={() => setActionTask(task)} onCheck={() => { const current = allTasks.find((item) => item.id === task.id); if (!current || current.status === 'skipped') return; if (current.done) { onRestore?.(current.id); return; } if (current.subtasks?.some((item) => !item.done)) onCompleteParent(current.id); else onToggle(current.id); }} onSkip={() => onSkip(task.id)} />)}
+        {routineTasks.length === 0 ? <GuidanceCard testID="home-routine-guidance" title="毎日の小さな習慣を、ここに" description="登録したルーティンをここで確認・チェックできます。登録画面の「ルーティン」で、繰り返す間隔を選んでみましょう。" actionLabel="ルーティンを追加する" onAction={() => onAdd(true)} designMode={designMode} chicPalette={chicPalette} /> : routineTasks.map((task) => <RoutineTaskRow key={`routine-${task.routineId ?? task.id}`} task={task} styles={styles} designMode={designMode} chicPalette={chicPalette} isDark={isDark} completionIcon={completionIcon} textColor={focusShortcutText} accentColor={focusShortcutAccent} borderColor={focusShortcutBorder} onPress={() => setActionTask(task)} onCheck={() => { const current = allTasks.find((item) => item.id === task.id); if (!current || current.status === 'skipped') return; if (current.done) { onRestore?.(current.id); return; } if (current.subtasks?.some((item) => !item.done)) onCompleteParent(current.id); else onToggle(current.id); }} onSkip={() => onSkip(task.id)} />)}
       </>}
       {homeTab === 'list' && <>
       {showTodoOnboarding && (

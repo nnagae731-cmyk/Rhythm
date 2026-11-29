@@ -164,8 +164,8 @@ export const ONBOARDING_STEPS: Record<
     id: 'taskDetails',
     title: '必要な時だけ、細かく設定',
     description:
-      '通知・期限・繰り返し・ルーティン・サブタスクなどを設定できます。',
-    actionLabel: '詳しく設定を見る',
+      'タイトルの下でチェックリスト・メモを追加できます。「いつやる？」「忘れずに・間に合わせる」「分類する」から必要な設定を選べます。',
+    actionLabel: '登録画面を見る',
   },
 
   voice: {
@@ -215,7 +215,7 @@ export const ONBOARDING_STEPS: Record<
     title: '続けたいことをルーティンに',
     description:
       '続けられた日・連続日数・継続率を記録できます。途中で止まっても、中断・再開として残ります。',
-    actionLabel: 'ルーティンにする',
+    actionLabel: 'ルーティンを登録する',
   },
 
   history: {

@@ -1,5 +1,7 @@
 # Rhythm Feature Onboarding
 
+2026-11-29登録画面の先行更新：実TaskModalは種類タブ、「何をする？」直下のチェックリスト・メモ、用途別の設定行、固定保存フッターへ移行。旧「ルーティンにする」スイッチ/「詳しい設定」操作の説明はこの配置へ読み替える。onboardingStepsの説明・actionLabelは更新し、ID・完了記録・実画面プレビュー構造は維持。音声/Premium復帰の全draft保持と全プレビュー実機確認は継続中。詳細は `docs/todo-registration-achievement-progress.md`。
+
 Rhythmの初回使い方案内を管理する。
 
 オンボーディングは、

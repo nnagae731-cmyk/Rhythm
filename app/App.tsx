@@ -46,6 +46,10 @@ import { DepartureCountdownCard, TimelineScreen } from './screens/TimelineScreen
 import { DesignAppliedPreview, SettingsScreen } from './screens/SettingsScreen';
 import { HistoryScreen, MonthlyReflectionCardView, ReflectionCardModel } from './screens/HistoryScreen';
 import { TaskModal } from './components/TaskModal';
+import { AllDoneCeremony, type CeremonyCandidate } from './components/AllDoneCeremony';
+import { becameAllDone } from './features/feedback/allDone';
+import { completedTreasureIds } from './features/feedback/achievementModel';
+import { normalCompletionPulse, type CompletionOrigin, type NormalCompletionPulse } from './features/feedback/normalCompletion';
 import { mergeTaskMemoEdit, taskWithUnifiedMemos } from './features/tasks/taskMemos';
 import { BulkTaskModal } from './components/BulkTaskModal';
 import { DeparturePlanForm } from './components/DeparturePlanForm';
@@ -113,9 +117,7 @@ import {
   Alert,
   ActivityIndicator,
   AppState,
-  Animated,
   useColorScheme,
-  Easing,
   Image,
 
   Keyboard,
@@ -141,7 +143,7 @@ import { getChicPatternVisual, getNightSkyPalette, getNightSkyThemeTokens } from
 import { TimeTabButton } from './components/TimeTabButton';
 import { withCalendarBandAlpha, CalendarMarkPicker, DesignCalendarPlanActions } from './components/CalendarMarkPicker';
 import { CompactNumberSetting, ThemeColorSelector } from './components/SettingsControls';
-import { getFocusCompletionAlertCopy, focusCompletionMessages, taskCompletionMessages, CompletionFeedbackKind, playCompletionSound, triggerHaptic } from './features/feedback/completionFeedback';
+import { getFocusCompletionAlertCopy, playCompletionSound, triggerHaptic } from './features/feedback/completionFeedback';
 import { designFloralAssets, designPatternChoices, designBackgroundAssets, isImageDesignPattern } from './features/design/designAssets';
 import { normalizeTaskDateKey, normalizePlanDate, planDateKey, isPlanOnDate, isRegularVisibleTask, ScheduleConflict, findScheduleConflict, ScheduleSwitchCandidate, findScheduleSwitchCandidate, getDepartureMoments, getPlanCountdownAt } from './features/schedule/scheduleConflict';
 import { getMapSearchTarget, openMapSearch } from './features/departure/mapSearch';
@@ -339,13 +341,14 @@ export default function App() {
   const affirmationOperationGenerationRef = React.useRef<Record<string, number>>({});
   const completeTaskIdsRef = React.useRef<(ids: string[], source?: 'manual' | 'notification') => void>(() => undefined);
   const restoreLinkedTaskRef = React.useRef<(id: string) => void>(() => undefined);
-  const [completionAffirmation, setCompletionAffirmation] = useState<string>();
-  const completionAffirmationTimerRef = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const completionAffirmationLastRef = React.useRef<string | undefined>(undefined);
-  const completionAffirmationRunRef = React.useRef(0);
+  const [achievementPulse, setAchievementPulse] = useState<NormalCompletionPulse>();
+  const [ceremonyCandidate, setCeremonyCandidate] = useState<CeremonyCandidate>();
+  const [ceremonyActive, setCeremonyActive] = useState(false);
+  const ceremonyAnchor = React.useRef<View | null>(null);
+  const achievementSequence = React.useRef(0), achievementOrigin = React.useRef<CompletionOrigin | undefined>(undefined);
+  const verifiedVisualPremiumRef = React.useRef(false);
   const lastAffirmationNotificationTextRef = React.useRef<string | undefined>(undefined);
   const preparationFeedbackKeysRef = React.useRef(new Set<string>());
-  const completionAffirmationOpacity = React.useRef(new Animated.Value(0)).current;
   const [photoTheme, setPhotoTheme] = useState<PhotoThemeSettings>({ placement: 'background' });
   const [photoEntryTarget, setPhotoEntryTarget] = useState<PhotoThemePhotoTarget>();
   const [travelApps, setTravelApps] = useState<TravelAppSettings>(DEFAULT_TRAVEL_APP_SETTINGS);
@@ -415,7 +418,10 @@ export default function App() {
   const [voiceUsageLimitOpen, setVoiceUsageLimitOpen] = useState(false);
   const voiceRewardBusyRef = React.useRef(false);
   const openVoiceInputRef = React.useRef<(autoStart?: boolean) => void>(() => undefined);
-  const [voiceTaskDraft, setVoiceTaskDraft] = useState<VoiceParseResult>();
+  const [taskAuxiliaryDismissed, setTaskAuxiliaryDismissed] = useState(0);
+  const taskVoiceReceiverRef = React.useRef<((result: VoiceParseResult) => void) | undefined>(undefined);
+  const noteTaskAuxiliaryDismissed = React.useCallback(() => { taskVoiceReceiverRef.current = undefined; setTaskAuxiliaryDismissed(value => value + 1); }, []);
+  const [voiceTaskDraft, setVoiceTaskDraft] = useState<VoiceParseResult & { isRoutine?: boolean }>();
   const [voiceWishDraft, setVoiceWishDraft] = useState<{ mode: 'wish' | 'action'; title: string; wishId?: string }>();
   const [editingTask, setEditingTask] = useState<Task | null>(null);
   const [selectionMode, setSelectionMode] = useState(false);
@@ -558,6 +564,7 @@ export default function App() {
     onPremiumTrialStarted: handlePremiumTrialStarted,
   });
   const storeKitEntitlementsResolved = !storeKit.configured || storeKit.entitlementsResolved;
+  verifiedVisualPremiumRef.current = storePremiumAccess && storeKitEntitlementsResolved;
   useEffect(() => {
     logPremiumDiagnostic('PREMIUM_MODAL_VISIBLE', { plan: planTier, purchaseStatus: purchaseDiagnosticPendingRef.current ? 'processing' : 'idle', planTier, modalVisible: premiumOpen, entitlementsResolved: storeKitEntitlementsResolved, pending: purchaseDiagnosticPendingRef.current });
   }, [planTier, premiumOpen, storeKitEntitlementsResolved]);
@@ -911,27 +918,6 @@ export default function App() {
     widgetPhotoUnlockTargetRef.current = widgetType;
     openRewardedPrompt('widgetPhoto', 'ウィジェットの写真を3日間使う', '広告を1回見ると、選んだウィジェットで写真を3日間使えます。', () => undefined);
   }, [hasDesignCustomizeAccess, openRewardedPrompt, planTier, rewardedAccess]);
-  const showCompletionAffirmation = React.useCallback((kind: CompletionFeedbackKind = 'task', withHaptic = false) => {
-    const configured = [...affirmations.map((item) => item.text.trim()), ...affirmationCustomTexts.map((item) => item.text.trim())].filter(Boolean);
-    const fallback = kind === 'focus' ? focusCompletionMessages : taskCompletionMessages;
-    const candidates = [...configured, ...fallback];
-    const nonRepeating = candidates.filter((text) => text !== completionAffirmationLastRef.current && text !== lastAffirmationNotificationTextRef.current);
-    const pool = nonRepeating.length > 0 ? nonRepeating : candidates.filter((text) => text !== completionAffirmationLastRef.current);
-    const text = pool[Math.floor(Math.random() * pool.length)] ?? fallback[0] ?? 'よく頑張ったね';
-    completionAffirmationLastRef.current = text;
-    const runId = completionAffirmationRunRef.current + 1;
-    completionAffirmationRunRef.current = runId;
-    if (completionAffirmationTimerRef.current) clearTimeout(completionAffirmationTimerRef.current);
-    setCompletionAffirmation(text);
-    completionAffirmationOpacity.stopAnimation();
-    completionAffirmationOpacity.setValue(0);
-    Animated.sequence([
-      Animated.timing(completionAffirmationOpacity, { toValue: 1, duration: 180, easing: Easing.out(Easing.ease), useNativeDriver: true }),
-      Animated.delay(2200),
-      Animated.timing(completionAffirmationOpacity, { toValue: 0, duration: 320, easing: Easing.in(Easing.ease), useNativeDriver: true }),
-    ]).start(({ finished }) => { if (finished && completionAffirmationRunRef.current === runId) setCompletionAffirmation(undefined); });
-    if (withHaptic) triggerHaptic(hapticsEnabled, [0, 35, 70]);
-  }, [affirmations, affirmationCustomTexts, completionAffirmationOpacity, hapticsEnabled]);
   const currentWishState = getMonthlyWishState(wishMonths, currentWishMonthKey);
   const saveCurrentWishState = React.useCallback((updater: (current: MonthlyWishState) => MonthlyWishState) => {
     setWishMonths((current) => {
@@ -1814,7 +1800,9 @@ export default function App() {
     recordBehaviorEvent(createNotificationActionEvent({ notificationInstanceId: args.notificationInstanceId, action: args.action, taskId: args.taskId, taskTitle: task?.title ?? scheduled?.taskTitleSnapshot, actualAt: args.actualAt, scheduledAt: scheduled?.scheduledAt }));
   }, [recordBehaviorEvent]);
 
-  const completeTaskIds = React.useCallback((ids: string[], source: 'manual' | 'notification' = 'manual'): boolean => {
+  const completeTaskIds = React.useCallback((ids: string[], source: 'manual' | 'notification' = 'manual', uiVisual = false): boolean => {
+    const origin = uiVisual ? achievementOrigin.current : undefined;
+    if (uiVisual) achievementOrigin.current = undefined;
     const previousTasks = tasksRef.current;
     const result = completeTasksAndCollectEvents(tasksRef.current, ids);
     if (result.tasks === tasksRef.current) return false;
@@ -1822,6 +1810,9 @@ export default function App() {
     setTasks(result.tasks);
     setWishMonths(current => wishMonthsAfterTaskCompletion(current, result.tasks, result.newlyCompleted.map(task => task.id)));
     if (result.newlyCompleted.length === 0) return false;
+    const pulse = normalCompletionPulse({ id: ++achievementSequence.current, now: Date.now(), premiumVerified: verifiedVisualPremiumRef.current, foreground: AppState.currentState === 'active', uiOperation: uiVisual, source, completed: result.newlyCompleted, origin });
+    if (pulse) setAchievementPulse(pulse);
+    if (uiVisual && source === 'manual' && verifiedVisualPremiumRef.current && AppState.currentState === 'active' && becameAllDone(previousTasks, result.tasks, result.newlyCompleted.map(task => task.id), dateKey())) setCeremonyCandidate({ id: achievementSequence.current, at: Date.now(), day: dateKey(), lastRoutine: result.newlyCompleted.every(task => task.isRoutine), treasureId: completedTreasureIds(result.newlyCompleted, dateKey(), dateKey).slice(-1)[0] });
     result.newlyCompleted.forEach((task) => { void cancelPendingTaskNotifications(task.id).catch((error) => console.warn('Task notification cancellation failed.', error)); void cancelScheduleSwitchNotificationsForTask(task.id); });
     const previousIds = new Set(previousTasks.map((task) => task.id));
     result.tasks.filter((task) => !previousIds.has(task.id) && !task.done).forEach((nextTask) => {
@@ -1829,7 +1820,6 @@ export default function App() {
     });
     void playCompletionSound();
     triggerHaptic(hapticsEnabled, 18);
-    showCompletionAffirmation('task');
     result.newlyCompleted.forEach((task) => {
       const completedAt = new Date(task.completedAt!);
       recordBehaviorEvent(createTaskCompletedBehaviorEvent({
@@ -1844,7 +1834,7 @@ export default function App() {
       if (task.isRoutine) recordBehaviorEvent(createRoutineStateChangedBehaviorEvent({ taskId: task.id, routineId: task.routineId ?? task.id, routineTitle: task.title, occurredAt: completedAt, targetDate: dateKey(completedAt), completed: true, source }));
     });
     return true;
-  }, [hapticsEnabled, recordBehaviorEvent, setWishMonths, showCompletionAffirmation]);
+  }, [hapticsEnabled, recordBehaviorEvent, setWishMonths]);
   affirmationsRef.current = affirmations;
   completeTaskIdsRef.current = completeTaskIds;
 
@@ -1857,7 +1847,7 @@ export default function App() {
       const withCompletedSubtasks = tasksRef.current.map((task) => task.id === taskId ? { ...task, subtasks: nextSubtasks } : task);
       tasksRef.current = withCompletedSubtasks;
       setTasks(withCompletedSubtasks);
-      completeTaskIds([taskId]);
+      completeTaskIds([taskId], 'manual', true);
       return;
     }
     const updated = { ...current, subtasks: nextSubtasks, done: false, status: 'active' as const, skippedAt: undefined, completedAt: undefined };
@@ -1865,12 +1855,12 @@ export default function App() {
     tasksRef.current = next;
     setTasks(next);
     if (current.done) setWishMonths(months => wishMonthsAfterTaskCompletion(months, next, [taskId]));
-    if (allDone && !current.done) { void playCompletionSound(); triggerHaptic(hapticsEnabled, 18); showCompletionAffirmation('task'); }
+    if (allDone && !current.done) { void playCompletionSound(); triggerHaptic(hapticsEnabled, 18); }
   }, [completeTaskIds, setWishMonths]);
 
   const completeParentTask = React.useCallback((taskId: string) => {
     const current = tasksRef.current.find((task) => task.id === taskId);
-    if (!current || current.done || !current.subtasks?.some((item) => !item.done)) return completeTaskIds([taskId]);
+    if (!current || current.done || !current.subtasks?.some((item) => !item.done)) return completeTaskIds([taskId], 'manual', true);
     Alert.alert('親タスクを完了しますか？', '未完了のサブタスクもすべて完了にします。', [
       { text: 'キャンセル', style: 'cancel' },
       { text: '完了にする', onPress: () => {
@@ -1882,7 +1872,7 @@ export default function App() {
         const withCompletedSubtasks = tasksRef.current.map((task) => task.id === taskId ? { ...task, subtasks: task.subtasks?.map((item) => ({ ...item, done: true })) } : task);
         tasksRef.current = withCompletedSubtasks;
         setTasks(withCompletedSubtasks);
-        completeTaskIds([taskId]);
+        completeTaskIds([taskId], 'manual', true);
       } },
     ]);
   }, [completeTaskIds]);
@@ -3030,10 +3020,10 @@ export default function App() {
       const key = `${item.id}:${planDateKey(item)}`;
       if (prepareAt.getTime() <= now.getTime() && now.getTime() - prepareAt.getTime() < 60_000 && !preparationFeedbackKeysRef.current.has(key)) {
         preparationFeedbackKeysRef.current.add(key);
-        showCompletionAffirmation('task', true);
+        triggerHaptic(hapticsEnabled, [0, 35, 70]);
       }
     });
-  }, [departurePlans, hydrated, now, planTier, showCompletionAffirmation]);
+  }, [departurePlans, hydrated, now, planTier, hapticsEnabled]);
 
   const priorityRank: Record<Priority, number> = { 高: 0, 中: 1, 低: 2 };
   const todayTaskDate = dateKey(now);
@@ -3127,25 +3117,25 @@ export default function App() {
   };
 
   const updateTask = (title: string, category: Category, priority: Priority, remindDate?: string, remindAt?: string, deadlineDate?: string, deadlineTime?: string, deadlineNotifyBefore?: number, navigationEnabled?: boolean, preparationMinutes?: number, travelMinutes?: number, bufferMinutes?: number, repeatRule: RepeatRule = 'none', nudgeMode: NudgeMode = 'once', scheduledDate?: string, scheduledTime?: string, endAt?: string, isRoutine = false, subtasks: Subtask[] = [], estimatedMinutes?: number, listItems?: TaskListItem[]) => {
-    if (!editingTask) return;
+    if (!editingTask) return false;
     if (scheduledTime && endAt && endAt <= scheduledTime) {
       Alert.alert('終了時間を確認してください', '終了時間は開始時間より後にしてください。');
-      return;
+      return false;
     }
     if (isRoutine && repeatRule === 'none') {
       Alert.alert('繰り返しを選んでください', 'ルーティンには毎日・平日・毎週・毎月のいずれかを設定してください。');
-      return;
+      return false;
     }
     const routineLimit = hasPremiumAccess(planTier, 'full_history') ? 100 : 5;
     const existingRoutineId = editingTask.routineId ?? editingTask.id;
     const activeRoutineIds = new Set(tasksRef.current.filter((item) => item.isRoutine && (item.routineId ?? item.id) !== existingRoutineId).map((item) => item.routineId ?? item.id));
     if (isRoutine && !editingTask.isRoutine && activeRoutineIds.size >= routineLimit) {
       Alert.alert('ルーティン登録数の上限', `現在のプランでは${routineLimit}件まで登録できます。`);
-      return;
+      return false;
     }
     const applyUpdate = (detachOrigin = false) => {
     const latestTask = tasksRef.current.find(task => task.id === editingTask.id);
-    if (!latestTask) return;
+    if (!latestTask) return false;
     const reactivatesRoutine = isRoutine && !latestTask.isRoutine && Boolean(latestTask.routineId);
     const endedAt = latestTask.isRoutine && !isRoutine ? new Date().toISOString() : latestTask.routineEndedAt;
     const existingStatus = getTaskStatus(latestTask);
@@ -3171,12 +3161,15 @@ export default function App() {
     else void scheduleAllTaskNotifications(updated);
     void syncScheduleSwitchNotificationsForTask(updated.id);
     queueScheduleConflictCheck(updated, departurePlansRef.current);
+    return true;
     };
     if (readWishTaskOrigin(tasksRef.current.find(task => task.id === editingTask.id)?.origin) && (repeatRule !== 'none' || isRoutine)) {
-      Alert.alert('目標との連動を解除しますか？', '繰り返しに変更すると、このToDoと目標の行動の完了連動を解除します。元の行動と完了状態は残ります。', [
-        { text: 'キャンセル', style: 'cancel' }, { text: '連動を解除して変更', onPress: () => applyUpdate(true) },
-      ]);
-    } else applyUpdate();
+      return new Promise<boolean>(resolve => {
+        Alert.alert('目標との連動を解除しますか？', '繰り返しに変更すると、このToDoと目標の行動の完了連動を解除します。元の行動と完了状態は残ります。', [
+          { text: 'キャンセル', style: 'cancel', onPress: () => resolve(false) }, { text: '連動を解除して変更', onPress: () => resolve(applyUpdate(true)) },
+        ], { cancelable: true, onDismiss: () => resolve(false) });
+      });
+    } else return applyUpdate();
   };
 
   const updateTaskList = React.useCallback((taskId: string, items: TaskListItem[]) => {
@@ -3740,6 +3733,16 @@ export default function App() {
   }, []);
 
   const handleVoiceRoute = (result: VoiceParseResult): boolean => {
+    if (taskVoiceReceiverRef.current) {
+      if (!['todo', 'routine'].includes(result.intent) || !result.title.trim()) {
+        Alert.alert('ToDoとして入力してください', 'この画面ではToDo・ルーティンの入力を補助します。ほかの登録は共通の音声入力から行えます。');
+        return false;
+      }
+      const receive = taskVoiceReceiverRef.current; taskVoiceReceiverRef.current = undefined;
+      receive(result); setVoiceAutoStart(false); setVoiceOpen(false);
+      if (Platform.OS !== 'ios') InteractionManager.runAfterInteractions(noteTaskAuxiliaryDismissed);
+      return true;
+    }
     setVoiceOpen(false);
     setVoiceTaskDraft(undefined);
     setVoiceWishDraft(undefined);
@@ -3758,7 +3761,7 @@ export default function App() {
       return true;
     }
     if (result.intent === 'todo' || result.intent === 'routine') {
-      setVoiceTaskDraft(result);
+      setVoiceTaskDraft({ ...result, isRoutine: result.intent === 'routine' });
       setScreen('home');
       setAddOpen(true);
       return Boolean(result.title.trim());
@@ -4041,7 +4044,6 @@ export default function App() {
 
   const completeFocusSession = (session: FocusSession) => {
     setFocusSessions((current) => current.some((item) => item.id === session.id) ? current : [session, ...current].slice(0, 300));
-    showCompletionAffirmation('focus');
   };
 
   const handleFocusTaskFinished = React.useCallback((session: FocusSession): boolean => {
@@ -5113,7 +5115,7 @@ export default function App() {
     setFocusCompletionPromptOpen(false);
     setFocusCompletionNotice(false);
     if (!target) return;
-    if (action === 'complete') completeTaskIds([target.id], 'manual');
+    if (action === 'complete') completeTaskIds([target.id], 'manual', true);
     if (action === 'continue') { setTimelineInitialTab('focus'); setScreen('timeline'); }
   };
 
@@ -5161,7 +5163,7 @@ export default function App() {
   return (
     <FocusRuntimeProvider options={focusControllerOptions}>
     <FamilySharingProvider premiumCanCreate={storePremiumAccess} entitlementsResolved={storeKitEntitlementsResolved} onPremium={() => openPremiumFeature()} enabled={hydrated && !firstRunDemoActive} headerEntryEnabled={screen === 'timeline' && !firstRunDemoActive} onImportEvent={importSharedEvent} designMode={uiDesignMode} chicPalette={chicPalette}>
-    <View onTouchStart={noteSyncInteraction} style={{ flex: 1, backgroundColor: imageDesignBackground?.background ?? (uiDesignMode === 'chic' ? getChicPatternVisual(effectiveChicPattern, chicPalette).background : theme.colors.screenBackground) }}>
+    <View onTouchStart={event => { noteSyncInteraction(); const point = event?.nativeEvent; achievementOrigin.current = point && Number.isFinite(point.pageX) && Number.isFinite(point.pageY) ? { x: point.pageX, y: point.pageY, at: Date.now() } : undefined; }} style={{ flex: 1, backgroundColor: imageDesignBackground?.background ?? (uiDesignMode === 'chic' ? getChicPatternVisual(effectiveChicPattern, chicPalette).background : theme.colors.screenBackground) }}>
       {imageDesignBackground && imageDesignBackgroundSize && <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, { overflow: 'hidden', backgroundColor: imageDesignBackground.background }]}><Image source={imageDesignBackground.source} style={[imageDesignBackgroundSize, { position: 'absolute', top: 0, alignSelf: 'center' }]} /></View>}
       <SafeAreaView style={[styles.safe, uiDesignMode === 'minimal' && styles.safeMinimal, uiDesignMode === 'dark' && styles.safeDark, designMode === 'photo' && styles.safePhoto, !hydrated && { opacity: 0 }, { backgroundColor: 'transparent' }]}>
       <StatusBar style={uiDesignMode === 'dark' || (designMode === 'chic' && effectiveChicPattern === 'nightSky') ? 'light' : 'dark'} />
@@ -5190,11 +5192,12 @@ export default function App() {
               selectionMode={selectionMode}
               selectedTaskIds={selectedTaskIds}
               onSyncEditingChange={setSyncHomeEditing}
-              onAdd={() => {
+              onAdd={(routine = false) => {
                 if (firstRunDemoActive && productionGuideFeature === 'todo') {
                   void advanceGuide('todo');
                   return;
                 }
+                setVoiceTaskDraft(routine ? { intent: 'routine', title: '', transcript: '', isRoutine: true } : undefined);
                 setAddOpen(true);
               }}
               onOpenFocus={() => {
@@ -5221,7 +5224,7 @@ export default function App() {
                   return;
                 }
                 const task = tasksRef.current.find((item) => item.id === id);
-                completeTaskIds([id]);
+                completeTaskIds([id], 'manual', true);
                 if (task && !task.done) void onboarding.complete('todoComplete');
               }}
               onToggleSubtask={(taskId, subtaskId) => {
@@ -5268,7 +5271,7 @@ export default function App() {
                 const parentIds = selected.filter((task) => !task.done && task.subtasks?.some((item) => !item.done)).map((task) => task.id);
                 const regularIds = selected.filter((task) => !parentIds.includes(task.id)).map((task) => task.id);
                 parentIds.forEach((id) => completeParentTask(id));
-                if (regularIds.length > 0) completeTaskIds(regularIds);
+                if (regularIds.length > 0) completeTaskIds(regularIds, 'manual', true);
                 if (selectedTaskIds.some((id) => !tasksRef.current.find((task) => task.id === id)?.done)) void onboarding.complete('todoComplete');
                 setSelectionMode(false);
                 setSelectedTaskIds([]);
@@ -5357,7 +5360,7 @@ export default function App() {
                 if (task.bucket !== bucket) void onboarding.complete('taskBuckets');
               }}
               styles={styles}
-              renderTodayWinStrip={(todayTasks, openFocus, toggleTask, openTaskActions, isSelectionMode, selectedIds) => <TodayWinStrip tasks={todayTasks} designMode={uiDesignMode} chicPattern={effectiveChicPattern} chicPalette={chicPalette} onRestore={firstRunDemoActive ? () => undefined : restoreTaskById} onOpenCompleted={() => firstRunDemoActive ? void advanceGuide('completedTasks') : void onboarding.complete('completedTasks')} onOpenFocus={openFocus} onToggleTask={toggleTask} onOpenTaskActions={openTaskActions} selectionMode={isSelectionMode} selectedTaskIds={selectedIds} />}
+              renderTodayWinStrip={(todayTasks, openFocus, toggleTask, openTaskActions, isSelectionMode, selectedIds) => <TodayWinStrip ceremonyAnchor={ceremonyAnchor} ceremonyActive={ceremonyActive} completionPulse={achievementPulse} premiumVisuals={storePremiumAccess && storeKitEntitlementsResolved} visualsBlocked={firstRunDemoActive || addOpen || editingTask !== null || premiumOpen || voiceOpen || bulkAddOpen || focusCompletionPromptOpen} tasks={todayTasks} designMode={uiDesignMode} chicPattern={effectiveChicPattern} chicPalette={chicPalette} onRestore={firstRunDemoActive ? () => undefined : restoreTaskById} onOpenCompleted={() => firstRunDemoActive ? void advanceGuide('completedTasks') : void onboarding.complete('completedTasks')} onOpenFocus={openFocus} onToggleTask={toggleTask} onOpenTaskActions={openTaskActions} selectionMode={isSelectionMode} selectedTaskIds={selectedIds} />}
               todayReviewExists={Boolean(savedTodayJournal)}
               todayReviewSummary={planTier === 'premium' ? savedTodayJournal?.shortNote || savedTodayJournal?.memo : undefined}
               todayReviewPhotoUri={planTier === 'premium' ? savedTodayJournal?.photo || savedTodayJournal?.photos?.[0] : undefined}
@@ -5807,9 +5810,6 @@ export default function App() {
           )}
         </ScrollView>
 
-        {/* Reserve transient layout space inside SafeAreaView, above navigation
-            and status notices, instead of covering the date/add controls. */}
-        {completionAffirmation && <Animated.View testID="completion-affirmation" style={{ flexShrink: 1, marginTop: 8, marginBottom: getBottomNavTopOffset(uiDesignMode) + 16 + statusNoticeHeight, paddingHorizontal: 20, opacity: completionAffirmationOpacity, alignItems: 'center' }}><ScrollView testID="completion-affirmation-scroll" style={{ width: '100%', maxWidth: 340, maxHeight: Math.min(160, screenHeight * 0.2), flexShrink: 1 }} contentContainerStyle={{ alignItems: 'center' }}><View style={{ width: '100%', maxWidth: 340, paddingHorizontal: 18, paddingVertical: 12, borderRadius: 18, backgroundColor: uiDesignMode === 'dark' ? '#20293A' : uiDesignMode === 'chic' ? chicPalette.cardSurface : '#FFFFFF', borderWidth: 1, borderColor: uiDesignMode === 'dark' ? '#40506A' : uiDesignMode === 'chic' ? chicPalette.border : '#E5E0E5', shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 4 }}><Text style={{ textAlign: 'center', color: uiDesignMode === 'dark' ? '#F4F7FC' : uiDesignMode === 'chic' ? chicPalette.textPrimary : '#282538', fontSize: 14, fontWeight: '600' }}>{completionAffirmation}</Text></View></ScrollView></Animated.View>}
 
         {productionGuideOverlay}
 
@@ -5921,7 +5921,7 @@ export default function App() {
         onStepChange={setTomorrowPrepStep}
         onMoveTomorrow={moveTaskToTomorrow}
         onLater={moveTaskToLater}
-        onCompleteTask={(taskId) => completeTaskIds([taskId], 'manual')}
+        onCompleteTask={(taskId) => completeTaskIds([taskId], 'manual', true)}
         onEditTask={(task) => { setTomorrowPrepOpen(false); setEditingTask(task); }}
         onEditPlan={(target) => { setTomorrowPrepOpen(false); setScreen('timeline'); openPlanEditor(target); }}
         onClose={() => setTomorrowPrepOpen(false)}
@@ -5976,8 +5976,8 @@ export default function App() {
         chicPalette={chicPalette}
       />
 
-      {addOpen && <TaskModal visible templates={taskTemplates} savedTemplates={savedTaskTemplates} designMode={uiDesignMode} chicPalette={chicPalette} planTier={planTier} onPremium={firstRunDemoActive ? () => undefined : openPremiumFeature} onClose={() => { setAddOpen(false); setVoiceTaskDraft(undefined); }} onOpenVoice={openVoiceInput} onOpenBulkAdd={() => { setAddOpen(false); setBulkAddOpen(true); }} onSave={firstRunDemoActive ? () => undefined : addTask} initialDraft={firstRunDemoActive ? undefined : voiceTaskDraft} readOnlyPreview={firstRunDemoActive} guideOverlay={productionGuideFeature === 'taskDetails' ? productionGuideCard : undefined} styles={styles} helpers={{ getThemeTokens: getThemedThemeTokens, todayInputValue, hasPremiumAccess, dateForReminder, dateKey, formatLiveTime, colors: themedColors, summarizePremiumTaskTemplate }} components={{ CompactNumberSetting }} />}
-      <BulkTaskModal visible={bulkAddOpen} designMode={uiDesignMode} chicPalette={chicPalette} styles={styles} today={todayInputValue()} onClose={() => setBulkAddOpen(false)} onSave={firstRunDemoActive ? () => undefined : addBulkTasks} />
+      {addOpen && <TaskModal visible templates={taskTemplates} savedTemplates={savedTaskTemplates} designMode={uiDesignMode} chicPalette={chicPalette} planTier={planTier} onPremium={firstRunDemoActive ? () => undefined : openPremiumFeature} onClose={() => { taskVoiceReceiverRef.current = undefined; setAddOpen(false); setVoiceTaskDraft(undefined); }} onOpenVoice={receive => { taskVoiceReceiverRef.current = receive; openVoiceInput(); }} auxiliaryState={{ active: voiceOpen || voiceUsageLimitOpen || premiumOpen || designCustomizeOpen || bulkAddOpen, dismissed: taskAuxiliaryDismissed }} onOpenBulkAdd={() => setBulkAddOpen(true)} onSave={firstRunDemoActive ? () => undefined : (...args) => addTask(...args) ?? false} initialDraft={firstRunDemoActive ? undefined : voiceTaskDraft} readOnlyPreview={firstRunDemoActive} guideOverlay={productionGuideFeature === 'taskDetails' ? productionGuideCard : undefined} styles={styles} helpers={{ getThemeTokens: getThemedThemeTokens, todayInputValue, hasPremiumAccess, dateForReminder, dateKey, formatLiveTime, colors: themedColors, summarizePremiumTaskTemplate }} components={{ CompactNumberSetting }} />}
+      <BulkTaskModal visible={bulkAddOpen} designMode={uiDesignMode} chicPalette={chicPalette} styles={styles} today={todayInputValue()} onDismiss={noteTaskAuxiliaryDismissed} onClose={() => { setBulkAddOpen(false); if (Platform.OS !== 'ios') InteractionManager.runAfterInteractions(noteTaskAuxiliaryDismissed); }} onSave={firstRunDemoActive ? () => undefined : addBulkTasks} />
       {editingTask !== null && <TaskModal
         visible
         task={editingTask}
@@ -5987,8 +5987,9 @@ export default function App() {
         chicPalette={chicPalette}
         planTier={planTier}
         onPremium={firstRunDemoActive ? () => undefined : openPremiumFeature}
-        onClose={() => setEditingTask(null)}
-        onOpenVoice={openVoiceInput}
+        onClose={() => { taskVoiceReceiverRef.current = undefined; setEditingTask(null); }}
+        auxiliaryState={{ active: voiceOpen || voiceUsageLimitOpen || premiumOpen || designCustomizeOpen || bulkAddOpen, dismissed: taskAuxiliaryDismissed }}
+        onOpenVoice={receive => { taskVoiceReceiverRef.current = receive; openVoiceInput(); }}
         onSave={firstRunDemoActive ? () => undefined : updateTask}
         readOnlyPreview={firstRunDemoActive}
         guideOverlay={productionGuideFeature === 'taskDetails' ? productionGuideCard : undefined}
@@ -5996,7 +5997,7 @@ export default function App() {
         helpers={{ getThemeTokens: getThemedThemeTokens, todayInputValue, hasPremiumAccess, dateForReminder, dateKey, formatLiveTime, colors: themedColors, summarizePremiumTaskTemplate }}
         components={{ CompactNumberSetting }}
       />}
-      <PremiumModal visible={premiumOpen} initialFeatureId={premiumTargetFeature} designMode={uiDesignMode} chicPalette={chicPalette} planTier={planTier} isDevelopment={__DEV__} onMockPlanTier={handleMockPlanTier} onClose={() => { logPremiumDiagnostic('PREMIUM_MODAL_DISMISSED', { plan: planTier, purchaseStatus: purchaseDiagnosticPendingRef.current ? 'processing' : 'idle', planTier, modalVisible: premiumOpen, entitlementsResolved: storeKitEntitlementsResolved, pending: purchaseDiagnosticPendingRef.current }); setPremiumOpen(false); if (Platform.OS !== 'ios') resumeTopImageAfterAccessFlow(); }} onDismiss={() => { if (Platform.OS !== 'ios') return; const pending = premiumAfterDismissRef.current; premiumAfterDismissRef.current = undefined; if (pending) pending(); else resumeTopImageAfterAccessFlow(); }} onOpenDesignCustomize={() => { premiumAfterDismissRef.current = () => setDesignCustomizeOpen(true); setPremiumOpen(false); if (Platform.OS !== 'ios') InteractionManager.runAfterInteractions(() => { const pending = premiumAfterDismissRef.current; premiumAfterDismissRef.current = undefined; pending?.(); }); }} styles={styles} helpers={{ getThemeTokens: getThemedThemeTokens }} renderReadOnlyPreview={renderPremiumReadOnlyPreview} products={storeKit.products} productStatus={storeKit.status} purchaseError={storeKit.errorMessage} onPurchasePlan={purchasePremiumWithDiagnostics} onRestorePurchase={() => { void restorePremiumPurchase(); }} />
+      <PremiumModal visible={premiumOpen} initialFeatureId={premiumTargetFeature} designMode={uiDesignMode} chicPalette={chicPalette} planTier={planTier} isDevelopment={__DEV__} onMockPlanTier={handleMockPlanTier} onClose={() => { logPremiumDiagnostic('PREMIUM_MODAL_DISMISSED', { plan: planTier, purchaseStatus: purchaseDiagnosticPendingRef.current ? 'processing' : 'idle', planTier, modalVisible: premiumOpen, entitlementsResolved: storeKitEntitlementsResolved, pending: purchaseDiagnosticPendingRef.current }); setPremiumOpen(false); if (Platform.OS !== 'ios') { noteTaskAuxiliaryDismissed(); resumeTopImageAfterAccessFlow(); } }} onDismiss={() => { if (Platform.OS !== 'ios') return; const pending = premiumAfterDismissRef.current; premiumAfterDismissRef.current = undefined; if (pending) pending(); else { noteTaskAuxiliaryDismissed(); resumeTopImageAfterAccessFlow(); } }} onOpenDesignCustomize={() => { premiumAfterDismissRef.current = () => setDesignCustomizeOpen(true); setPremiumOpen(false); if (Platform.OS !== 'ios') InteractionManager.runAfterInteractions(() => { const pending = premiumAfterDismissRef.current; premiumAfterDismissRef.current = undefined; pending?.(); }); }} styles={styles} helpers={{ getThemeTokens: getThemedThemeTokens }} renderReadOnlyPreview={renderPremiumReadOnlyPreview} products={storeKit.products} productStatus={storeKit.status} purchaseError={storeKit.errorMessage} onPurchasePlan={purchasePremiumWithDiagnostics} onRestorePurchase={() => { void restorePremiumPurchase(); }} />
       <VoiceUsageLimitModal
         visible={voiceUsageLimitOpen}
         designMode={uiDesignMode}
@@ -6005,10 +6006,11 @@ export default function App() {
         onReward={grantVoiceReward}
         onRewarded={() => setVoiceOpen(true)}
         onPremium={() => openPremiumFeature('voice')}
+        onDismiss={noteTaskAuxiliaryDismissed}
         onClose={() => setVoiceUsageLimitOpen(false)}
       />
-      <VoiceInputModal visible={voiceOpen} autoStart={voiceAutoStart} designMode={uiDesignMode} chicPalette={chicPalette} dateKey={dateKey} onClose={() => { setVoiceAutoStart(false); setVoiceOpen(false); }} onRoute={handleVoiceRoute} hapticsEnabled={hapticsEnabled} isPremium={planTier === 'premium'} remainingUses={remainingVoiceUses(voiceUsage, dateKey())} onRecognitionAccepted={consumeVoiceInput} />
-      <DesignCustomizeModal visible={designCustomizeOpen} designMode={uiDesignMode} chicPalette={chicPalette} purchased={storeDesignCustomizeEntitlement} premiumIncluded={storePremiumAccess} rewardedAvailable={designRewardAvailable} rewardedLabel={designRewardLabel} onRewarded={startDesignRewardForCurrent} localizedPrice={storeKit.designProduct?.displayPrice} priceStatus={storeKit.status} purchaseError={storeKit.errorMessage} onPurchase={purchaseDesignCustomize} onRestore={restoreDesignCustomizePurchase} onPremium={() => { designCustomizeAfterDismissRef.current = () => openPremiumFeature('photo_design'); setDesignCustomizeOpen(false); if (Platform.OS !== 'ios') InteractionManager.runAfterInteractions(() => { const pending = designCustomizeAfterDismissRef.current; designCustomizeAfterDismissRef.current = undefined; pending?.(); }); }} onClose={() => { setDesignCustomizeOpen(false); pendingDesignApplyRef.current = undefined; pendingDesignTrialRef.current = undefined; if (Platform.OS !== 'ios') resumeTopImageAfterAccessFlow(); }} onDismiss={() => { if (Platform.OS !== 'ios') return; const nextModal = designCustomizeAfterDismissRef.current; designCustomizeAfterDismissRef.current = undefined; if (nextModal) { nextModal(); return; } const startReward = designRewardAfterCustomizeDismissRef.current; designRewardAfterCustomizeDismissRef.current = undefined; if (startReward) startReward(); else if (!premiumOpenRef.current) resumeTopImageAfterAccessFlow(); }} />
+      <VoiceInputModal visible={voiceOpen} autoStart={voiceAutoStart} designMode={uiDesignMode} chicPalette={chicPalette} dateKey={dateKey} onDismiss={noteTaskAuxiliaryDismissed} onClose={() => { setVoiceAutoStart(false); setVoiceOpen(false); if (Platform.OS !== 'ios') InteractionManager.runAfterInteractions(noteTaskAuxiliaryDismissed); }} onRoute={handleVoiceRoute} hapticsEnabled={hapticsEnabled} isPremium={planTier === 'premium'} remainingUses={remainingVoiceUses(voiceUsage, dateKey())} onRecognitionAccepted={consumeVoiceInput} />
+      <DesignCustomizeModal visible={designCustomizeOpen} designMode={uiDesignMode} chicPalette={chicPalette} purchased={storeDesignCustomizeEntitlement} premiumIncluded={storePremiumAccess} rewardedAvailable={designRewardAvailable} rewardedLabel={designRewardLabel} onRewarded={startDesignRewardForCurrent} localizedPrice={storeKit.designProduct?.displayPrice} priceStatus={storeKit.status} purchaseError={storeKit.errorMessage} onPurchase={purchaseDesignCustomize} onRestore={restoreDesignCustomizePurchase} onPremium={() => { designCustomizeAfterDismissRef.current = () => openPremiumFeature('photo_design'); setDesignCustomizeOpen(false); if (Platform.OS !== 'ios') InteractionManager.runAfterInteractions(() => { const pending = designCustomizeAfterDismissRef.current; designCustomizeAfterDismissRef.current = undefined; pending?.(); }); }} onClose={() => { setDesignCustomizeOpen(false); pendingDesignApplyRef.current = undefined; pendingDesignTrialRef.current = undefined; if (Platform.OS !== 'ios') resumeTopImageAfterAccessFlow(); }} onDismiss={() => { if (Platform.OS !== 'ios') return; const nextModal = designCustomizeAfterDismissRef.current; designCustomizeAfterDismissRef.current = undefined; if (nextModal) { nextModal(); return; } const startReward = designRewardAfterCustomizeDismissRef.current; designRewardAfterCustomizeDismissRef.current = undefined; if (startReward) startReward(); else if (!premiumOpenRef.current) { noteTaskAuxiliaryDismissed(); resumeTopImageAfterAccessFlow(); } }} />
       {__DEV__ && <OnboardingCaptureStudio visible={captureStudioOpen} onClose={() => setCaptureStudioOpen(false)} renderStep={renderOnboardingCaptureStep} renderGuideStep={renderGuideCaptureStep} renderPremiumStep={renderPremiumReadOnlyPreview} colors={{ background: theme.colors.screenBackground, surface: theme.colors.surface, border: theme.colors.border, text: theme.colors.primaryText, muted: theme.colors.secondaryText, accent: theme.colors.primaryAccent, onAccent: uiDesignMode === 'chic' && chicPalette ? chicPalette.onAccent : uiDesignMode === 'dark' ? theme.colors.screenBackground : '#FFFFFF' }} />}
        {false && <DesignPreviewModal visible={Boolean(designPreviewPattern)} initialPattern={designPreviewPattern} initialMode={designPreviewMode} chicCheckColor={chicCheckColor} planTier={planTier} designCustomizePurchased={hasDesignCustomizeAccess || isPremiumDesignUnlocked(rewardedAccess, now) || isPremiumDesignTrialActive(rewardedAccess, now)} photoUri={designPreviewPhotoUri} onPickPhoto={() => void pickPhotoForDesignPreview()} onClose={() => { pendingDesignApplyRef.current = undefined; pendingDesignTrialRef.current = undefined; setDesignPreviewPattern(undefined); setDesignPreviewPhotoUri(undefined); setDesignPreviewMonoPattern(undefined); setDesignPreviewMode('chic'); }} onUse={(mode, pattern) => {
         if (mode === 'photo') {
@@ -6183,6 +6185,7 @@ export default function App() {
   renderStep={renderOnboardingEmbeddedStep}
 />
       </SafeAreaView>
+      <AllDoneCeremony candidate={ceremonyCandidate} tasks={tasks} premium={storePremiumAccess && storeKitEntitlementsResolved} blocked={!hydrated || firstRunDemoActive || addOpen || editingTask !== null || premiumOpen || voiceOpen || bulkAddOpen || focusCompletionPromptOpen} themeKey={`${uiDesignMode}:${chicPalette.id}:${screen}`} dark={uiDesignMode === 'dark' || (uiDesignMode === 'chic' && effectiveChicPattern === 'nightSky')} mono={uiDesignMode === 'minimal' || uiDesignMode === 'dark'} colors={uiDesignMode === 'minimal' || uiDesignMode === 'dark' ? { accent: theme.colors.primaryAccent, strong: theme.colors.primaryText, soft: theme.colors.softAccent, surface: theme.colors.surface, border: theme.colors.border } : { accent: chicPalette.accent, strong: chicPalette.accentStrong, soft: chicPalette.accentSoft, surface: chicPalette.cardSurface, border: chicPalette.border }} anchor={ceremonyAnchor} onActive={setCeremonyActive} />
     </View>
     </FamilySharingProvider>
     </FocusRuntimeProvider>

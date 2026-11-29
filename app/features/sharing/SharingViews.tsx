@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSharedUI } from './FamilySettingsCard';
 import { acceptedSharingMembers, sharingItemOnDate, sharingAuthor, sharingItemTime, type SharingMemberFilter } from './sharingCalendarModel';
 import { recordKey, type FamilyRecord, type RecordAddress } from './records';
@@ -40,15 +40,18 @@ export function SharingMemberFilters({ value, onChange, designMode, chicPalette,
     </Pressable>)}
   </ScrollView>;
 }
-export function SharingAgendaItem({ record, designMode, chicPalette }: ThemeProps & { record: FamilyRecord }) {
+export function SharingAgendaItem({ record, designMode, chicPalette, leading, pendingLabel }: ThemeProps & { record: FamilyRecord; leading?: React.ReactNode; pendingLabel?: string }) {
   const sharing = useSharedUI(), colors = getThemeTokens(designMode, chicPalette?.id ?? 'cool').colors;
   const group = sharing?.snapshot && sharedRecordGroup(sharing.snapshot, record);
   if (!sharing || !group) return null;
   const author = sharingAuthor(record, sharing.snapshot, sharing.membersByGroup[recordKey(group)] ?? []), canWrite = Boolean(sharing.snapshot && sharingGroupAccess(sharing.snapshot, group, true));
-  return <Pressable accessibilityRole="button" accessibilityLabel={`共有${record.type === 'SharedTodo' ? 'TODO' : '予定'}：${sharing.groups.length > 1 ? sharingGroupLabel(group, sharing.groups) + '：' : ''}${record.fields.title}`} onPress={() => sharing.openItem(record)} style={{ padding: 12, marginBottom: 8, borderWidth: 1, borderColor: colors.border, borderRadius: 14, backgroundColor: colors.surface, flexDirection: 'row', alignItems: 'center', gap: 9 }}>
-    <View style={{ width: 8, height: 20, borderRadius: 3, backgroundColor: sharingGroupColor(group), borderWidth: 1, borderColor: colors.secondaryText }} />
-    <View style={{ flex: 1 }}><Text style={{ color: colors.primaryText, fontSize: 14, fontWeight: '700' }}>{record.fields.done === 1 ? '✓ ' : ''}{String(record.fields.title)}</Text><Text style={{ color: colors.secondaryText, fontSize: 11, lineHeight: 17, marginTop: 3 }}>{sharingGroupLabel(group, sharing.groups)} · {sharingItemTime(record)} · {author.name} · 共有{record.type === 'SharedTodo' ? 'TODO' : '予定'} · {canWrite ? '編集可能' : '閲覧専用'}</Text></View><Text style={{ color: colors.primaryAccent }}>›</Text>
-  </Pressable>;
+  const label = `共有${record.type === 'SharedTodo' ? 'TODO' : '予定'}：${sharing.groups.length > 1 ? sharingGroupLabel(group, sharing.groups) + '：' : ''}${record.fields.title}`;
+  const content = <><View style={{ width: 8, height: 20, borderRadius: 3, backgroundColor: sharingGroupColor(group), borderWidth: 1, borderColor: colors.secondaryText }} />
+    <View style={{ flex: 1, minWidth: 0 }}><Text style={{ color: colors.primaryText, fontSize: leading ? 15 : 14, lineHeight: leading ? 21 : undefined, fontWeight: '700' }}>{record.fields.done === 1 ? '✓ ' : ''}{String(record.fields.title)}</Text><Text style={{ color: colors.secondaryText, fontSize: leading ? 12 : 11, lineHeight: leading ? 18 : 17, marginTop: 3 }}>{sharingGroupLabel(group, sharing.groups)} · {sharingItemTime(record)} · {author.name} · 共有{record.type === 'SharedTodo' ? 'TODO' : '予定'} · {canWrite ? '編集可能' : '閲覧専用'}</Text>{pendingLabel && <Text accessibilityLiveRegion="polite" style={{ color: colors.primaryAccent, fontSize: 12, marginTop: 3 }}>{pendingLabel}</Text>}</View><Text style={{ color: colors.primaryAccent }}>›</Text></>;
+  const card = { marginBottom: 8, borderWidth: 1, borderColor: colors.border, borderRadius: 14, backgroundColor: colors.surface, flexDirection: 'row' as const, alignItems: 'center' as const };
+  // Sibling press targets: checking must never open the details sheet.
+  if (leading) return <View testID="shared-todo-row" style={card}>{leading}<Pressable accessibilityRole="button" accessibilityLabel={label} onPress={() => sharing.openItem(record)} style={{ flex: 1, minHeight: 76, paddingVertical: 12, paddingRight: 12, flexDirection: 'row', alignItems: 'center', gap: 9 }}>{content}</Pressable></View>;
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={() => sharing.openItem(record)} style={[card, { padding: 12, gap: 9 }]}>{content}</Pressable>;
 }
 /** The schedule's shared list, not a card/entry in the personal ToDo screen. */
 export function EveryoneTodayCard({ now, designMode, chicPalette }: ThemeProps & { now: Date }) {
@@ -91,22 +94,60 @@ export function ScheduleSharingView({ now, designMode, chicPalette, preview = fa
 /** Shared records stay outside Task[], personal achievements and bulk actions. */
 export function SharedTodoSection({ now, mode, designMode, chicPalette, selectionMode = false }: ThemeProps & { now: Date; mode: 'now' | 'list'; selectionMode?: boolean }) {
   const sharing = useSharedUI(), colors = getThemeTokens(designMode, chicPalette?.id ?? 'cool').colors;
-  const [selection, setSelection] = useState('all'), [completedOpen, setCompletedOpen] = useState(false), [toggling, setToggling] = useState(false);
-  const pending = React.useRef(false);
+  const [selection, setSelection] = useState('all'), [completedOpen, setCompletedOpen] = useState(false);
+  type Pending = { desired: boolean; phase: 'saving' | 'reflecting'; identity: string };
+  const [pendingRows, setPendingRows] = useState<Record<string, Pending>>({}), [failure, setFailure] = useState(false);
+  const pending = React.useRef(new Map<string, Pending>()), mounted = React.useRef(true);
   const identity = JSON.stringify([sharing?.snapshot?.userId, sharing?.groups.map(recordKey).sort()]);
-  useEffect(() => { setSelection('all'); setCompletedOpen(false); }, [identity, mode]);
+  const currentIdentity = React.useRef(identity); currentIdentity.current = identity;
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  useEffect(() => { setSelection('all'); setCompletedOpen(false); pending.current.clear(); setPendingRows({}); setFailure(false); }, [identity, mode]);
+  useEffect(() => {
+    let changed = false;
+    for (const [key, value] of pending.current) {
+      if (value.phase !== 'reflecting') continue;
+      const current = sharing?.snapshot?.records.find(record => recordKey(record) === key && record.fields.isDeleted !== 1);
+      if (!current || (current.fields.done === 1) === value.desired || sharing?.needsReview) { pending.current.delete(key); changed = true; if (sharing?.needsReview) setFailure(true); }
+    }
+    if (changed) setPendingRows(Object.fromEntries(pending.current));
+  }, [sharing?.snapshot, sharing?.needsReview, pendingRows]);
+  useEffect(() => {
+    if (!Object.values(pendingRows).some(value => value.phase === 'reflecting')) return;
+    const timer = setTimeout(() => {
+      for (const [key, value] of pending.current) if (value.phase === 'reflecting') pending.current.delete(key);
+      if (mounted.current) { setPendingRows(Object.fromEntries(pending.current)); setFailure(true); }
+    }, 10000);
+    return () => clearTimeout(timer);
+  }, [pendingRows]);
   if (!sharing?.snapshot) return null;
   const base = integratedSharingItems(sharing.snapshot).filter(record => record.type === 'SharedTodo' && (mode === 'list' || sharedTodoIsNow({ ...record, fields: { ...record.fields, done: 0 } }, now)));
   if (!base.length) return null;
   const target = sharing.groups.find(group => recordKey(group) === selection);
   const records = target ? base.filter(record => record.scope === target.scope && record.ownerName === target.ownerName && record.zoneName === target.zoneName) : base;
   const unfinished = records.filter(record => record.fields.done !== 1), completed = records.filter(record => record.fields.done === 1);
+  const toggle = (record: FamilyRecord) => {
+    const key = recordKey(record), group = sharedRecordGroup(sharing.snapshot!, record);
+    if (selectionMode || !group || !sharingGroupAccess(sharing.snapshot!, group, true) || pending.current.has(key)) return;
+    const requested: Pending = { desired: record.fields.done !== 1, phase: 'saving', identity };
+    pending.current.set(key, requested); setPendingRows(Object.fromEntries(pending.current)); setFailure(false);
+    void sharing.toggleTodo(record).catch(() => false).then(saved => {
+      if (!mounted.current || currentIdentity.current !== identity || pending.current.get(key) !== requested) return;
+      if (saved) pending.current.set(key, { ...requested, phase: 'reflecting' });
+      else { pending.current.delete(key); setFailure(true); }
+      setPendingRows(Object.fromEntries(pending.current));
+    });
+  };
   const row = (record: FamilyRecord) => {
     const group = sharedRecordGroup(sharing.snapshot!, record), canWrite = !selectionMode && Boolean(group && sharingGroupAccess(sharing.snapshot!, group, true));
-    return <View key={recordKey(record)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><Pressable accessibilityRole="checkbox" accessibilityLabel={`共有ToDoの完了：${String(record.fields.title)}`} accessibilityState={{ checked: record.fields.done === 1, disabled: !canWrite || toggling }} disabled={!canWrite || toggling} onPress={() => { if (!canWrite || pending.current) return; pending.current = true; setToggling(true); void sharing.toggleTodo(record).finally(() => { pending.current = false; setToggling(false); }); }} style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: canWrite ? colors.primaryAccent : colors.secondaryText, fontSize: 24 }}>{record.fields.done === 1 ? '☑' : '☐'}</Text></Pressable><View style={{ flex: 1 }}><SharingAgendaItem record={record} designMode={designMode} chicPalette={chicPalette} /></View></View>;
+    const state = pendingRows[recordKey(record)], checked = state ? state.desired : record.fields.done === 1;
+    const checkbox = <Pressable accessibilityRole="checkbox" accessibilityLabel={`共有ToDoの完了：${String(record.fields.title)}`} accessibilityHint={state ? '変更を保存・確認中です' : canWrite ? '完了状態だけを変更します。詳細は右側を押してください' : '閲覧専用です'} accessibilityState={{ checked, disabled: !canWrite || Boolean(state), busy: Boolean(state) }} disabled={!canWrite || Boolean(state)} onPress={() => toggle(record)} style={{ width: 56, minHeight: 76, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' }}>
+      <View style={{ width: 30, height: 30, borderRadius: 8, borderWidth: 2, borderColor: canWrite ? colors.primaryAccent : colors.secondaryText, backgroundColor: checked ? colors.softAccent : colors.surface, alignItems: 'center', justifyContent: 'center' }}>{state ? <ActivityIndicator size="small" color={colors.primaryAccent} /> : checked ? <Text style={{ color: colors.primaryAccent, fontSize: 20, fontWeight: '800' }}>✓</Text> : null}</View>
+    </Pressable>;
+    return <SharingAgendaItem key={recordKey(record)} record={record} designMode={designMode} chicPalette={chicPalette} leading={checkbox} pendingLabel={state ? state.phase === 'saving' ? '保存中…' : '反映を確認中…' : undefined} />;
   };
   return <View testID="shared-todo-section" style={{ marginTop: 16 }}><Text style={{ color: colors.primaryText, fontSize: 15, fontWeight: '800' }}>共有ToDo</Text><Text style={{ color: colors.secondaryText, fontSize: 12 }}>未完了 {unfinished.length}件 · 個人の達成数には含みません</Text><SharingGroupFilters value={target ? selection : 'all'} onChange={setSelection} includePersonal={false} designMode={designMode} chicPalette={chicPalette} />
     {selectionMode && <Text style={{ color: colors.secondaryText, fontSize: 12 }}>個人の選択中です。共有ToDoは一括操作の対象外です。</Text>}
+    {failure && <Pressable accessibilityRole="button" accessibilityLabel="共有ToDoの保存状態を再確認する" onPress={sharing.openSettings} style={{ minHeight: 48, paddingVertical: 8 }}><Text accessibilityLiveRegion="polite" style={{ color: colors.danger, fontSize: 12, lineHeight: 18 }}>変更の反映を確認できませんでした。共有設定で同期して再確認してください。</Text></Pressable>}
     {unfinished.map(row)}{!records.length && <Text style={{ color: colors.secondaryText, fontSize: 12 }}>このグループの対象の共有ToDoはありません。</Text>}
     {completed.length > 0 && <><Pressable accessibilityRole="button" accessibilityState={{ expanded: completedOpen }} onPress={() => setCompletedOpen(value => !value)} style={{ minHeight: 44, justifyContent: 'center' }}><Text style={{ color: colors.secondaryText }}>完了した共有ToDo（{completed.length}件） {completedOpen ? '⌃' : '⌄'}</Text></Pressable>{completedOpen && completed.map(row)}</>}
   </View>;

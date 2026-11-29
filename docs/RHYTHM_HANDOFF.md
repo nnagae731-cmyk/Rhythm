@@ -1,5 +1,43 @@
 # Rhythm Full Handoff
 
+## 2026-11-29 コミット・push承認後の最終確認
+
+最終全体再実行：**78 suites / 1115 tests PASS（212.954秒）**。1116件からの1件減は、廃止した下部Banner専用の高さテストを削除したため（4テーマの非表示/保存/通知余白テストは維持）。初回全体実行では予定保存失敗後の再試行テストが1件失敗（1114 PASS/1 FAIL、244.892秒）。コード/テスト変更なしで当該43件を単独再実行PASS、その後全78/1115件を再実行PASS。時間依存の可能性が残り、原因確定/実機保存障害の解消を示すものではない。型・export・staged diff/新規ファイル空白チェックPASS。
+
+ユーザーが今回までのToDo登録/達成演出/共有ToDo操作改善のcommit・pushを承認。最新仕様は下部通常メッセージなし、全完了4200ms（Reduce Motion3000ms）。型チェック・iOS JS export再検証PASS（1215 modules / 35 assets、bundle `e34f08cd09bd8a9537c9844305e2c951`、thread workspace `outputs/todo-checkpoint-ios`）。共有Nativeコンパイル/最終2台実機QAおよび今回の最終UI再確認は引き続き未完了。EAS Build・Production deployなし。予定/出発全面改修・Vision本体は未着手。
+
+## 2026-11-29 下部の通常完了メッセージ廃止（最新指示）
+
+ユーザー実機で「下すぎる、ない方がいい」と判断。下部CompletionMessageBannerとランダム文言/専用アニメーションstateを除去。通常完了の音/振動/瓶/グラフ、4200msのPremium全完了セレモニーは維持。準備開始の既存振動も維持。アファメーションの登録・保存・通知機能は削除しない。関連4スイート68件・型チェック・diff check PASS。今回の除去後は全テスト/iOS JS export未再実行（直前の全1116件結果とは区別）。Banner専用1件を廃止し、4テーマのAppテストは「表示しない/余白を追加しない/完了を保存する」検証へ更新。実機で非表示は再確認待ち。Build/commit/pushなし。
+
+## 2026-11-29 実機指摘への追従（最新）
+
+最新自動検証：**78 suites / 1116 tests PASS（216.925秒）**、型チェック・iOS JS export（1216 modules / 35 assets、`72c4cf0897aaa888617c9d8ecf7d8513`）・差分/新規ファイル空白確認PASS。従来1098件から共有操作15＋表示/時間3件を追加。今回の実機再確認は未完了。
+
+ユーザーは達成アニメーションの動きを確認済み。全完了は少し短いとの指摘により4200ms（Reduce Motion3000ms）へ。入口/着地速度を保ち余韻と復帰のみ延長。通常完了メッセージの薄い帯状の見切れは、主スクロール外の実測下部通知スタックへ非縮小のBannerを配置して修正。共有ToDoチェックはカード内56×最小76ptへ、項目別保存中・異なる項目の直列キュー・同一項目二重送信防止を追加。実Native永続化/Outbox/権限を迂回しない。詳細と実機再確認手順は `docs/device-feedback-completion-followup.md`。追加依存/Native/Build/commit/pushなし。予定・出発の全面改修は調査のみ、実装未着手。
+
+## 2026-11-29 最優先：演出の日本語・Mono明暗・瓶/宝石の最終品質調整
+
+最新指示に沿い全テーマを「今日も、ぜんぶできた。」「一日おつかれさま。」へ統一。Mono Lightは明るい既存surface/暗い文字、Darkは暗い面/明るい文字と青系発光。セレモニー瓶のみ標準約1.4倍（通常82×78維持）、不透明な宝石材質/カット/反射/大きさと底からの重なりを改善。追加の「中身を多く」の希望は架空の個数を追加せず23～27の実アイテムと密な積み方で反映、3/6/12IDサンプルを作成。32単位飛行枠・通常と全完了で同じ重力/跳ね曲線・同じ着地座標を維持。
+
+以前のPremium内操作プレビュー追加は最新指示で撤回し、本番入口/専用propsを除去。内部検証用の共通基盤だけを残す。以前の「Premium→達成演出を試す」の案内は現行ではない。発動条件・1日1回・権利・完了数・共有・登録画面仕様は変更しない。最後の曲線共有と密度調整まで含む最終全体は **76 suites / 1098件PASS（216.223秒）**。型チェック・iOS JS export（1215 modules / 35 assets、`59fe56414fc6a9e19b6f4eaa51ef0702`）・diff/new-file whitespace check PASS。詳細/プレビュー/検証境界：`docs/achievement-final-polish.md`、実機QA：`docs/todo-achievement-device-qa.md`。
+
+48静止時点、Mono2/Design14柄×9色/Photo9色×2サンプルの146条件、Green/Pink/Night Skyの実ソース比較を用意。これはNative実機の滑らかさや最終品質承認ではない。共有Nativeコンパイル/最終2台QAは引き続き未完了。依存/Native/EAS Build/commit/push/Productionなし、HEAD=origin/main `3da2b02`のまま。ビジョンボード/設定/分析改修は未着手。
+
+## 2026-11-29 最新：ドラフト保持・共通瓶・Premium演出の先行実装
+
+下の976件時点の未実装記述を置換する最新段階。TaskModalをメモリ上で保持してnative dismissを待つ音声/Premium/広告上限/一括切替、テンプレート取消・適用、保存/キャンセル後の受信破棄を追加。共通ガラス瓶/決定配置/12個・8本上限、Premium通常Design/Photo1000ms・Mono700ms、実操作pulse/実測座標/中断を実装。実Homeへの接続とプレビュー非発火を回帰確認。全完了は承認済み対象条件と「Nativeなし・アカウント確認時のみ」の方式で、既存CloudKit API＋既存AsyncStorageに分離記録。通常/全完了で同じ瓶・グラフを再利用し、先行中央演出/スキップを追加。共有は達成へ混入しない。
+
+全74 suites / 1051 tests PASS（257.127秒、976＋75）、型チェック・iOS JS export（1214 modules/35 assets、`32c7dd3aae6b8f45717178b7f343711f`）・diff check PASS。最終ソースで再実行中の結果は進捗資料へ追記。14パレットの実SVGと軌道静止図は確認済みだが、iOS実画面/動き/FPS/参考動画との仕上がりは未確認。演出品質と登録画面の実機QAを完了扱いにしない。インタラクティブPremiumプレビューも構成承認待ち。全完了の当日記録はaccount/device単位で、複数端末同時再生の厳密防止なし。詳細：`docs/todo-registration-achievement-progress.md`末尾、`app/features/feedback/README.md`。
+
+共有復元ポイントHEAD=origin/main `3da2b02`のまま。追加依存/Native変更/EAS Build/ToDo commit/push/Production/ビジョンボードなし。共有Nativeコンパイル・最終2台QAは引き続き未完了。次はMetro/実機でModal連鎖と通常/全完了の動き・ガラス前後/実数値/取消/中断/権利/全テーマを比較して調整する。
+
+## 2026-11-29 共有復元ポイント保存済み・ToDo登録改修の先行段階
+
+ToDo先行段階の最終検証：70 suites / 976 tests PASS（959＋17、197.324秒）、型チェック・iOS JS export（1208 modules/35 assets）・diff check PASS。ToDoは未commit/未push、追加Buildなし。
+
+共有復元ポイント `3da2b02a4f71aa83b44c0207489be7ca76f92ad8` をmainへcommit/pushし、HEAD=origin/main・cleanを確認後にToDo改修へ着手。共有はNativeコンパイル/最終実機QA未完了のまま。現在のToDo差分は未commit/未push。用途別配置・種類タブ・常時チェックリスト/メモ・固定フッター・解析取消/手動優先・保存受付/連打・Wish確認取消・ルーティン導線を先行実装。進捗と検証結果/未完了は `docs/todo-registration-achievement-progress.md`。音声/Premiumからの全draft保持と実機レイアウトは残る。瓶/演出/セレモニーはまだ変更なし。共有Native/認可/同期/集計/個人保存形式を変更しない。追加EAS Buildは保留、ToDo差分のcommit/pushは別承認、Production/ビジョンボードなし。
+
 ## 2026-11-29 共有の実装復元ポイントとToDo着手条件変更（最優先）
 
 69 suites / 959 tests、型チェック・iOS JS export・diff check PASS。共有は「実装・自動検証完了、Nativeコンパイル・最終実機QA未完了」。最終QA・保存応答の実機計測・CloudKit制約は `docs/sharing-multi-group-simplified.md` と `docs/sharing-save-response.md` に保持。オーナーは再検証後の共有復元ポイントcommit/pushを承認し、その後ToDo登録/演出改修へ進む条件へ変更した。共有最終QA完了をToDo着手条件とする古い指示は置換。追加Buildは保留・Production禁止、ToDo改修後のcommit/pushは別承認。個人/共有データ分離と959件の検証内容を維持し、ビジョンボード本体は対象外。

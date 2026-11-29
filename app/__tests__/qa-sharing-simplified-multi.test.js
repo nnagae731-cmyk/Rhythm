@@ -171,10 +171,11 @@ test('共有項目を別groupで開いてもスケジュールの共有タブを
   expect(view.getByTestId('everyone-today-card')).toBeTruthy(); expect(view.queryByText('個人タイムライン')).toBeNull();
 });
 test('個人ToDoから共有へ切替はnative onDismiss後、個人の入力をコピーしない', async () => {
+  jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   const f = fixture(), onSave = jest.fn();
   const dates = require('../features/schedule/dateTimeUtils');
   function Form() { const [visible, setVisible] = React.useState(true); return <TaskModal visible={visible} templates={[]} savedTemplates={[]} initialDraft={{ title: '個人だけの下書き' }} {...themeProps} planTier="free" onPremium={() => {}} onSave={onSave} onClose={() => setVisible(false)} styles={require('../styles/appStyles').styles} helpers={{ ...dates, todayInputValue: () => day, getThemeTokens: require('../theme').getThemeTokens, hasPremiumAccess: require('../premiumAccess').hasPremiumAccess, summarizePremiumTaskTemplate: () => '' }} components={{ CompactNumberSetting: () => null }} />; }
-  const view = render(tree(f, <Form />)); await ready(view); fireEvent.press(view.getByLabelText('共有ToDoの登録に切り替える'));
+  const view = render(tree(f, <Form />)); await ready(view); fireEvent.press(view.getByLabelText('共有ToDoの登録に切り替える')); act(() => Alert.alert.mock.calls.at(-1)[2].find(button => button.text === '切り替える').onPress());
   expect(view.queryByText('登録先のグループを選ぶ')).toBeNull(); const formModal = view.UNSAFE_getAllByType(Modal).find(node => node.props.transparent); expect(formModal.props.visible).toBe(false);
   act(() => formModal.props.onDismiss()); await waitFor(() => expect(view.getByText('登録先のグループを選ぶ')).toBeTruthy());
   const sheet = require('@testing-library/react-native').within(view.getByTestId('sharing-settings-sheet')); fireEvent.press(sheet.getByText('C'));

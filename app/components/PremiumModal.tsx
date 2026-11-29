@@ -369,7 +369,7 @@ export function PremiumModal({ visible, initialFeatureId, designMode, chicPalett
   const [modalMounted, setModalMounted] = useState(visible);
   useEffect(() => {
     if (visible) setModalMounted(true);
-    else if (Platform.OS !== 'ios') setModalMounted(false);
+    if (!visible && Platform.OS !== 'ios') setModalMounted(false);
   }, [visible]);
   const [selectedPlan, setSelectedPlan] = useState<'annual' | 'monthly'>('annual');
   const monthlyAmount = products?.monthly?.amount;
@@ -465,6 +465,11 @@ export function PremiumModal({ visible, initialFeatureId, designMode, chicPalett
           </View>
           <Pressable style={styles.premiumTextLink} onPress={onClose}><Text style={[styles.premiumTextLinkText, { color: accentStrong }]}>閉じる</Text></Pressable>
         </ScrollView> : <ScrollView style={styles.premiumCarouselArea} contentContainerStyle={styles.premiumModalScroll} showsVerticalScrollIndicator={false} nestedScrollEnabled keyboardShouldPersistTaps="handled">
+          <View style={{ paddingHorizontal: 4, paddingVertical: 12 }}>
+            <Text accessibilityRole="header" style={{ color: primaryText, fontSize: 17, fontWeight: '800' }}>毎日の達成が、ご褒美になる。</Text>
+            <Text style={{ color: secondaryText, fontSize: 13, lineHeight: 21, marginTop: 6 }}>個人ToDoを完了するたびに、テーマカラーに合った特別なアニメーション。その日のToDoとルーティンをすべて完了すると、1日1回のセレモニーでお祝いします。</Text>
+            <Text style={{ color: secondaryText, fontSize: 12, lineHeight: 19, marginTop: 4 }}>特別な演出はPremium限定です。基本の達成表示と瓶への蓄積は無料でも利用できます。全完了セレモニーはiCloudアカウントを確認できる場合に再生します。</Text>
+          </View>
           <ScrollView ref={featurePickerRef} horizontal nestedScrollEnabled directionalLockEnabled showsHorizontalScrollIndicator={false} style={styles.premiumFeaturePicker} contentContainerStyle={styles.premiumFeaturePickerContent}>
             {PREMIUM_GUIDE_FEATURES.map((feature) => <PremiumFeatureEntryCard key={feature.id} icon={PREMIUM_FEATURE_ICONS[feature.id]} title={PREMIUM_FEATURE_NAV_LABELS[feature.id]} active={feature.id === selectedFeature.id} accent={accent} accentStrong={accentStrong} secondaryText={secondaryText} border={theme.colors.border} onPress={() => setSelectedFeatureId(feature.id)} onLayout={(event) => {
               featureTabOffsets.current[feature.id] = event.nativeEvent.layout.x;

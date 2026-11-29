@@ -47,7 +47,8 @@ test('本番Appで空ガイダンスは既存の追加/記録へ接続し、予�
   const view = await mount();
   fireEvent.press(view.getByText('ルーティン'));
   fireEvent.press(view.getByText('ルーティンを追加する'));
-  expect(view.getByText('新しいタスク')).toBeTruthy();
+  expect(view.getByText('新規登録')).toBeTruthy();
+  expect(view.getByRole('tab', { name: 'ルーティン' }).props.accessibilityState.selected).toBe(true);
   act(() => view.UNSAFE_getByType(TaskModal).props.onClose());
   fireEvent.press(view.getByRole('tab', { name: '分析' }));
   expect(view.getByTestId('analysis-records-guidance')).toBeTruthy();

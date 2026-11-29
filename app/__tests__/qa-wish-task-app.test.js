@@ -226,9 +226,9 @@ test('過去月の関連だけを更新し、書込保留中の別TODO編集も�
 test('関連TODOの繰り返し変更は確認取消で維持、明示確認後だけ解除して通常の次回生成を行う',async()=>{
  await seed([linked(),ordinary()]);const view=await boot();await openTaskEditor(view);
  const details=view.queryByText('必要なら詳しく設定');if(details)fireEvent.press(details);fireEvent.press(view.getByText('繰り返し'));fireEvent.press(view.getByText('毎日'));fireEvent.press(view.getByText('変更を保存'));
- await waitFor(()=>expect(Alert.alert).toHaveBeenCalledWith('目標との連動を解除しますか？',expect.any(String),expect.any(Array)));
+ await waitFor(()=>expect(Alert.alert).toHaveBeenCalledWith('目標との連動を解除しますか？',expect.any(String),expect.any(Array),expect.objectContaining({cancelable:true})));
  let buttons=Alert.alert.mock.calls.find(a=>a[0]==='目標との連動を解除しますか？')[2];act(()=>buttons.find(b=>b.style==='cancel').onPress?.());expect((await loadRhythmState()).tasks.find(t=>t.id==='linked').origin).toEqual(origin);
- fireEvent.press(view.getByText('変更を保存'));buttons=Alert.alert.mock.calls.filter(a=>a[0]==='目標との連動を解除しますか？').at(-1)[2];act(()=>buttons.find(b=>b.text==='連動を解除して変更').onPress());
+ await waitFor(()=>expect(view.getByText('変更を保存')).toBeTruthy());fireEvent.press(view.getByText('変更を保存'));buttons=Alert.alert.mock.calls.filter(a=>a[0]==='目標との連動を解除しますか？').at(-1)[2];act(()=>buttons.find(b=>b.text==='連動を解除して変更').onPress());
  await waitFor(async()=>expect((await loadRhythmState()).tasks.find(t=>t.id==='linked').repeatRule).toBe('daily'));expect((await loadRhythmState()).tasks.find(t=>t.id==='linked').origin).toBeUndefined();
  await taskCheck(view);await waitFor(async()=>expect((await loadRhythmState()).tasks.find(t=>t.id==='linked').done).toBe(true));expect((await action()).completed).toBe(false);expect((await loadRhythmState()).tasks.filter(t=>t.repeatRule==='daily')).toHaveLength(2);
 },60000);

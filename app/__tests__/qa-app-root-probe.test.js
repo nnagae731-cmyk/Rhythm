@@ -21,15 +21,15 @@ test('本番Appでルーティンの間隔をその場で選び、保存・再�
  await storage.setItem(ONBOARDING_STORAGE_KEY,JSON.stringify({version:1,firstRunStage:'done',completed:Object.fromEntries(['intro','todo','todoComplete','taskDetails'].map(id=>[id,'2026-01-01']))}));
  let view=render(<App/>);await waitFor(()=>expect(view.getAllByText('ルーティン読込の目印').length).toBeGreaterThan(0),{timeout:10000});dismissTomorrowPrompt(view);
  fireEvent.press(view.getByLabelText('タスクを追加'));let form=within(view.UNSAFE_getByType(TaskModal));fireEvent.changeText(form.getByPlaceholderText('例：資料をバッグに入れる'),'皿を洗う習慣QA');
- fireEvent.press(form.getByRole('switch',{name:'ルーティンにする'}));expect(form.queryByTestId('task-optional-details')).toBeNull();
- expect(form.getByRole('button',{name:'登録する'}).props.accessibilityState.disabled).toBe(true);fireEvent.press(form.getByRole('radio',{name:'平日'}));fireEvent.press(form.getByText('登録する'));
+ fireEvent.press(form.getByRole('tab',{name:'ルーティン'}));expect(form.queryByTestId('task-optional-details')).toBeNull();
+ expect(form.getByRole('button',{name:'ルーティンを登録する'}).props.accessibilityState.disabled).toBe(true);fireEvent.press(form.getByRole('radio',{name:'平日'}));fireEvent.press(form.getByText('ルーティンを登録する'));
  const saved=async()=>(await loadRhythmState()).tasks.find(t=>t.title==='皿を洗う習慣QA');
  await waitFor(async()=>{expect((await saved())?.isRoutine).toBe(true);expect((await saved())?.repeatRule).toBe('weekdays');});
  view.unmount();view=render(<App/>);await waitFor(()=>expect(view.getAllByText('ルーティン読込の目印').length).toBeGreaterThan(0),{timeout:10000});dismissTomorrowPrompt(view);
  fireEvent.press(view.getByText('ルーティン'));await waitFor(()=>expect(view.getByText('皿を洗う習慣QA')).toBeTruthy());
  fireEvent.press(view.getByText('皿を洗う習慣QA'),{stopPropagation:()=>{}});fireEvent.press(view.getByText('編集'));dismissTaskAction(view);
  form=within(view.UNSAFE_getByType(TaskModal));expect(form.getByRole('radio',{name:'平日'}).props.accessibilityState.checked).toBe(true);
- fireEvent.press(form.getByRole('radio',{name:'毎月'}));fireEvent.press(form.getByText('詳しい設定を閉じる'));expect(form.queryByTestId('task-optional-details')).toBeNull();
+ fireEvent.press(form.getByRole('radio',{name:'毎月'}));expect(form.getByTestId('task-setting-deadline')).toBeTruthy();
  fireEvent.press(form.getByText('変更を保存'));await waitFor(async()=>expect((await saved()).repeatRule).toBe('monthly'));expect((await saved()).isRoutine).toBe(true);
 },60000);
 afterEach(()=>{cleanup();jest.restoreAllMocks();Notifications.getAllScheduledNotificationsAsync.mockReset().mockResolvedValue([]);});
@@ -42,12 +42,12 @@ test.each(['minimal','dark','chic'])('本番Appでタイトル直下の関連メ
  await storage.setItem(ONBOARDING_STORAGE_KEY,JSON.stringify({version:1,firstRunStage:'done',completed:Object.fromEntries(['intro','todo','todoComplete','taskDetails'].map(id=>[id,'2026-01-01']))}));
  let view=render(<App/>);await waitFor(()=>expect(view.getAllByText('メモ読込の目印').length).toBeGreaterThan(0),{timeout:10000});dismissTomorrowPrompt(view);
  const form=()=>within(view.UNSAFE_getByType(TaskModal)),section=()=>within(view.getByTestId('task-memos-section'));
- const add=text=>{fireEvent.changeText(section().getByPlaceholderText('メモを追加'),text);fireEvent.press(section().getByRole('button',{name:'関連メモを追加する'}));};
+ const add=text=>{fireEvent.changeText(section().getByPlaceholderText('買うもの・持ち物・補足など'),text);fireEvent.press(section().getByRole('button',{name:'チェックリスト・メモを追加する'}));};
  fireEvent.press(view.getByLabelText('タスクを追加'));fireEvent.changeText(form().getByPlaceholderText('例：資料をバッグに入れる'),'買い物とメモQA');
  expect(form().queryByText('サブタスク')).toBeNull();expect(form().queryByText('詳しい設定')).toBeNull();
- const json=JSON.stringify(view.toJSON());expect(json.indexOf('task-memos-section')).toBeLessThan(json.indexOf('実行する日'));
- fireEvent.press(section().getByRole('button',{name:'関連メモ'}));add('牛乳を買う');add('パンを買う');
- fireEvent.press(form().getByText('登録する'));
+ const json=JSON.stringify(view.toJSON());expect(json.indexOf('task-memos-section')).toBeLessThan(json.indexOf('task-setting-date'));
+ expect(section().getByPlaceholderText('買うもの・持ち物・補足など')).toBeTruthy();add('牛乳を買う');add('パンを買う');
+ fireEvent.press(form().getByText('ToDoを登録する'));
  const saved=async()=>(await loadRhythmState()).tasks.find(t=>t.title==='買い物とメモQA');
  // Real storage receipt + full themed App render can exceed waitFor's 1s default.
  await waitFor(async()=>expect((await saved())?.listItems.map(i=>i.text)).toEqual(['牛乳を買う','パンを買う']),{timeout:7000});
@@ -56,9 +56,9 @@ test.each(['minimal','dark','chic'])('本番Appでタイトル直下の関連メ
  await waitFor(async()=>expect((await saved()).listItems.every(i=>i.checked)).toBe(true));expect((await saved()).done).toBe(false);
  view.unmount();view=render(<App/>);await waitFor(()=>expect(view.getAllByText('買い物とメモQA').length).toBeGreaterThan(0),{timeout:10000});dismissTomorrowPrompt(view);
  fireEvent.press(view.getAllByText('買い物とメモQA')[0],{stopPropagation:()=>{}});fireEvent.press(view.getByText('編集'));dismissTaskAction(view);
- expect(section().getByRole('button',{name:'関連メモ'}).props.accessibilityState.expanded).toBe(true);
+ expect(section().getByText('チェックリスト・メモ')).toBeTruthy();
  fireEvent.changeText(section().getByDisplayValue('牛乳を買う'),'牛乳と卵を買う');add('財布を用意');
- fireEvent.press(section().getByRole('button',{name:'財布を用意を上へ'}));expect(section().getAllByLabelText('関連メモの内容').map(i=>i.props.value)).toEqual(['牛乳と卵を買う','財布を用意','パンを買う']);
+ fireEvent.press(section().getByRole('button',{name:'財布を用意を上へ'}));expect(section().getAllByLabelText('チェックリスト・メモの内容').map(i=>i.props.value)).toEqual(['牛乳と卵を買う','財布を用意','パンを買う']);
  fireEvent.press(section().getByRole('button',{name:'パンを買うを削除'}));fireEvent.press(form().getByText('変更を保存'));
  await waitFor(async()=>expect((await saved()).listItems.map(i=>i.text)).toEqual(['牛乳と卵を買う','財布を用意']));
  const edited=(await saved()).listItems;expect(edited[0].checked).toBe(true);expect(edited[1].checked).toBe(false);
@@ -91,8 +91,8 @@ test('本番Appで長いTODOを折り返して入力・保存し、再読込後�
  const title='長いTODOの内容を最後まで確認する'.repeat(6),App=require('../App').default;
  let view=render(<App/>);await waitFor(()=>expect(view.getAllByText('長文TODOの読込目印').length).toBeGreaterThan(0),{timeout:10000});dismissTomorrowPrompt(view);
  fireEvent.press(view.getByLabelText('タスクを追加'));const input=view.getByPlaceholderText('例：資料をバッグに入れる');
- expect(input.props.multiline).toBe(true);expect(view.getByText('必要なら詳しく設定')).toBeTruthy();
- fireEvent.changeText(input,title);fireEvent.press(view.getByText('登録する'));
+ expect(input.props.multiline).toBe(true);expect(view.getByText('いつやる？')).toBeTruthy();
+ fireEvent.changeText(input,title);fireEvent.press(view.getByText('ToDoを登録する'));
  await waitFor(async()=>expect((await loadRhythmState()).tasks.some(task=>task.title===title)).toBe(true));
  view.unmount();view=render(<App/>);await waitFor(()=>expect(view.getAllByText(title).length).toBeGreaterThan(0),{timeout:10000});
  expect((await loadRhythmState()).tasks.find(task=>task.title===title).title).toBe(title);
@@ -158,10 +158,10 @@ test('読込失敗中は編集を開かず、既存データを上書きせず�
 test('書込失敗を未保存表示で知らせ、保存の再試行で最新TODOを保持する',async()=>{
  await storage.clear();await saveRhythmState({tasks:[{id:'write-retry',title:'書込復帰の読込目印',done:false,category:'その他',priority:'中',bucket:'now'}]});await storage.setItem(ONBOARDING_STORAGE_KEY,JSON.stringify({version:1,completed:{intro:'2026-01-01',todo:'2026-01-01'},firstRunStage:'done'}));
  let fail=true;const original=storage.setItem.getMockImplementation();jest.spyOn(storage,'setItem').mockImplementation((key,value)=>key===STORAGE_KEY&&value.includes('未保存を復帰するTODO')&&fail?Promise.reject(Error('write failed')):original(key,value));const alert=jest.spyOn(Alert,'alert').mockImplementation(()=>{});
- const App=require('../App').default;let view=render(<App/>);await waitFor(()=>expect(view.getAllByText('書込復帰の読込目印').length).toBeGreaterThan(0),{timeout:7000});dismissTomorrowPrompt(view);fireEvent.press(view.getByLabelText('タスクを追加'));fireEvent.changeText(view.getByPlaceholderText('例：資料をバッグに入れる'),'未保存を復帰するTODO');fireEvent.press(view.getByText('登録する'));
+ const App=require('../App').default;let view=render(<App/>);await waitFor(()=>expect(view.getAllByText('書込復帰の読込目印').length).toBeGreaterThan(0),{timeout:7000});dismissTomorrowPrompt(view);fireEvent.press(view.getByLabelText('タスクを追加'));fireEvent.changeText(view.getByPlaceholderText('例：資料をバッグに入れる'),'未保存を復帰するTODO');fireEvent.press(view.getByText('ToDoを登録する'));
  await waitFor(()=>expect(view.getByText('保存を再試行')).toBeTruthy(),{timeout:7000});expect((await loadRhythmState()).tasks.some(t=>t.title==='未保存を復帰するTODO')).toBe(false);
  fail=false;fireEvent.press(view.getByText('保存を再試行'));await waitFor(async()=>expect((await loadRhythmState()).tasks.map(t=>t.title)).toEqual(expect.arrayContaining(['書込復帰の読込目印','未保存を復帰するTODO'])),{timeout:7000});await waitFor(()=>expect(view.queryByText('保存を再試行')).toBeNull(),{timeout:7000});
- fail=true;fireEvent.press(view.getByLabelText('タスクを追加'));fireEvent.changeText(view.getByPlaceholderText('例：資料をバッグに入れる'),'二度目の失敗も通知');fireEvent.press(view.getByText('登録する'));await waitFor(()=>expect(alert.mock.calls.filter(a=>a[0]==='保存できませんでした').length).toBeGreaterThanOrEqual(2),{timeout:7000});fail=false;fireEvent.press(view.getByText('保存を再試行'));await waitFor(async()=>expect((await loadRhythmState()).tasks.some(t=>t.title==='二度目の失敗も通知')).toBe(true),{timeout:7000});
+ fail=true;fireEvent.press(view.getByLabelText('タスクを追加'));fireEvent.changeText(view.getByPlaceholderText('例：資料をバッグに入れる'),'二度目の失敗も通知');fireEvent.press(view.getByText('ToDoを登録する'));await waitFor(()=>expect(alert.mock.calls.filter(a=>a[0]==='保存できませんでした').length).toBeGreaterThanOrEqual(2),{timeout:7000});fail=false;fireEvent.press(view.getByText('保存を再試行'));await waitFor(async()=>expect((await loadRhythmState()).tasks.some(t=>t.title==='二度目の失敗も通知')).toBe(true),{timeout:7000});
  view.unmount();view=render(<App/>);await waitFor(()=>expect(view.getAllByText('未保存を復帰するTODO').length).toBeGreaterThan(0),{timeout:7000});
 },60000);
 test('日記削除は永続化完了を待ち、失敗時に文章と写真参照を復元して再試行できる',async()=>{
@@ -365,7 +365,7 @@ test('本番AppからTODOを登録し保存・再起動相当の再読込後も�
  await waitFor(()=>expect(view.getByLabelText('タスクを追加')).toBeTruthy(),{timeout:7000});
  fireEvent.press(view.getByLabelText('タスクを追加'));
  fireEvent.changeText(view.getByPlaceholderText('例：資料をバッグに入れる'),'連動テストの買い物');
- fireEvent.press(view.getByText('登録する'));
+ fireEvent.press(view.getByText('ToDoを登録する'));
  await waitFor(()=>expect(view.getAllByText('連動テストの買い物').length).toBeGreaterThan(0),{timeout:7000});
  await waitFor(async()=>expect((await loadRhythmState()).tasks.some(t=>t.title==='連動テストの買い物')).toBe(true),{timeout:7000});
  view.unmount();const next=render(<App/>);
@@ -395,10 +395,10 @@ test('本番Appで保存失敗を通知し、その後の操作で再保存で�
  jest.spyOn(storage,'setItem').mockImplementation((key,value)=>{if(key===STORAGE_KEY&&value.includes('失敗後のQA')&&!failed){failed=true;return Promise.reject(Error('disk'));}return original(key,value);});
  const App=require('../App').default;const view=render(<App/>);await waitFor(()=>expect(view.getByLabelText('タスクを追加')).toBeTruthy(),{timeout:7000});
  dismissTomorrowPrompt(view);
- fireEvent.press(view.getByLabelText('タスクを追加'));fireEvent.changeText(view.getByPlaceholderText('例：資料をバッグに入れる'),'失敗後のQA');fireEvent.press(view.getByText('登録する'));
+ fireEvent.press(view.getByLabelText('タスクを追加'));fireEvent.changeText(view.getByPlaceholderText('例：資料をバッグに入れる'),'失敗後のQA');fireEvent.press(view.getByText('ToDoを登録する'));
  await waitFor(()=>expect(alert).toHaveBeenCalledWith('保存できませんでした',expect.any(String)),{timeout:7000});
  expect((await loadRhythmState()).tasks.some(t=>t.title==='失敗後のQA')).toBe(false);
- fireEvent.press(view.getByLabelText('タスクを追加'));fireEvent.changeText(view.getByPlaceholderText('例：資料をバッグに入れる'),'再試行QA');fireEvent.press(view.getByText('登録する'));
+ fireEvent.press(view.getByLabelText('タスクを追加'));fireEvent.changeText(view.getByPlaceholderText('例：資料をバッグに入れる'),'再試行QA');fireEvent.press(view.getByText('ToDoを登録する'));
  await waitFor(async()=>expect((await loadRhythmState()).tasks.map(t=>t.title)).toEqual(expect.arrayContaining(['失敗後のQA','再試行QA'])),{timeout:7000});
  jest.restoreAllMocks();
 },20000);

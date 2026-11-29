@@ -1,5 +1,7 @@
 # 家族共有（CloudKit基盤）
 
+2026-11-29実機操作改善（未commit）：共有ToDoのチェックをカード内56×最小76ptへ拡大。項目ごとに保存中/反映確認中を表示し、別項目の操作を直列キューで受け付ける。同一項目の二重送信、別グループ/別アカウントへの誤送信、先行した他端末完了の意図しない取消を防ぐ。実行時の実権限確認とNative永続化receiptは維持。JS即時表示をCloudKit同期済みと扱わず、未実行キューは保存済みではない。旧Native経路/新Native経路・強制終了/失効/2台同期は実機再確認が必要。詳細 `docs/device-feedback-completion-followup.md`。
+
 **一時区切り（最新）**：69 suites / 959 tests、型・iOS JS export・diff check PASS。実装・自動検証完了だが、今回のNativeコンパイル・最終実機QAは未完了。再検証後の復元ポイントcommit/pushとToDo改修への移行は承認済み。追加EAS Buildは保留。共有全体の完成ではない。最新QA/計測/制約は `docs/sharing-multi-group-simplified.md`, `docs/sharing-save-response.md`。以下の過去のcommit禁止/ToDo着手禁止は今回の指示で読み替える。
 
 **最新の複数グループ仕様（以下の過去記録より優先）**：Free所有1/Premium所有5、招待参加は無料、全員合計5。終了後も既存全グループ利用を維持し選択ロックなし。共通Sheet/カレンダー/別共有ToDoセクションへ統合し、個人集計に混ぜない。グループ色はzoneNameから自動、色同期レコードなし。Nativeの新規追加gate/名前変更/プロフィールscope分離には新Nativeビルドが必要で今回は未実行。実装・検証結果・最終QAは `docs/sharing-multi-group-simplified.md`。保存応答改善も継続。追加依存・EAS Build・commit・push・Production deployなし。

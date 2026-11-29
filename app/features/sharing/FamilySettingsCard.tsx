@@ -60,6 +60,7 @@ export function FamilySharingProvider({ designMode, chicPalette, api = familySha
   const [snapshot, setSnapshot] = useState<FamilySnapshot>();
   const snapshotRef = useRef<FamilySnapshot | undefined>(undefined);
   const localCommitSupported = useRef(false), mutationRevision = useRef(0);
+  const todoQueue = useRef<Promise<unknown>>(Promise.resolve()), todoEpoch = useRef(0), pendingTodos = useRef(new Set<string>());
   const [members, setMembers] = useState<FamilySettingsMember[]>([]);
   const [memberError, setMemberError] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -77,7 +78,7 @@ export function FamilySharingProvider({ designMode, chicPalette, api = familySha
   const identity = useRef('');
   const profileHydrated = useRef(''), profileDirty = useRef(false);
   const generation = useRef(0);
-  const clear = () => { snapshotRef.current = undefined; localCommitSupported.current = false; admissionSupported.current = false; metadataSupported.current = false; setRename(undefined); memberMapRef.current = {}; setMembersByGroup({}); setSnapshot(undefined); setMembers([]); };
+  const clear = () => { todoEpoch.current++; snapshotRef.current = undefined; localCommitSupported.current = false; admissionSupported.current = false; metadataSupported.current = false; setRename(undefined); memberMapRef.current = {}; setMembersByGroup({}); setSnapshot(undefined); setMembers([]); };
   useEffect(() => { paintTrace.current?.mark('react_commit'); paintTrace.current = undefined; }, [snapshot]);
   useEffect(() => { if (!editor) { editorTrace.current?.mark('editor_closed'); editorTrace.current = undefined; } }, [editor]);
   const refresh = useCallback(async (trace?: SharingTrace): Promise<void> => {
@@ -105,6 +106,7 @@ export function FamilySharingProvider({ designMode, chicPalette, api = familySha
       const next = result.value, groups = familySettingsGroups(next);
       const key = JSON.stringify([next.userId, groups.map(recordKey).sort()]);
       const identityChanged = identity.current !== key;
+      if (identityChanged) todoEpoch.current++;
       if (identityChanged) setRename(undefined);
       if (identityChanged) { memberMapRef.current = {}; setMembersByGroup({}); selectedGroupKey.current = ''; setMemberEditor(undefined); setEditor(undefined); setCreateTarget(undefined); setAdmissionPanel(undefined); setManagedKey(undefined); setGroupName(''); setDisplayName(''); setColor(initialColor.current); setInviteURL(''); setNotice(''); setOperationError(''); setMembers([]); identity.current = key; profileHydrated.current = ''; profileDirty.current = false; }
       snapshotRef.current = next; setSnapshot(next); setError('');
@@ -308,8 +310,15 @@ export function FamilySharingProvider({ designMode, chicPalette, api = familySha
     const source = snapshotRef.current, currentRecord = requested ? source?.records.find(item => recordKey(item) === recordKey(requested) && item.fields.isDeleted !== 1 && item.type === 'SharedTodo') : selected;
     const targetGroup = source && currentRecord ? sharedRecordGroup(source, currentRecord) : undefined;
     if (!currentRecord || !source || !targetGroup || !sharingGroupAccess(source, targetGroup, true)) return Promise.resolve(false);
-    const trace = createSharingTrace('toggleTodo');
-    return perform(async () => {
+    const trace = createSharingTrace('toggleTodo'), epoch = todoEpoch.current, lifetime = generation.current;
+    const pendingKey = JSON.stringify([epoch, source.userId, recordKey(currentRecord)]), desiredDone = currentRecord.fields.done !== 1;
+    if (pendingTodos.current.has(pendingKey)) return Promise.resolve(false);
+    pendingTodos.current.add(pendingKey);
+    const operation = todoQueue.current.catch(() => undefined).then(async () => {
+      const currentSource = snapshotRef.current;
+      if (!alive.current || lifetime !== generation.current || epoch !== todoEpoch.current || currentSource?.userId !== source.userId || !sharingGroupAccess(currentSource, targetGroup, true)) return false;
+      trace.mark('queue_started');
+      const saved = await perform(async () => {
       const live = localCommitSupported.current ? snapshotRef.current : undefined;
       const result = live ? { ok: true as const, value: live } : await trace.measure('preflight_snapshot', () => trace.id ? api.snapshot(trace.id) : api.snapshot());
       if (!result.ok) throw Error('Snapshot unavailable');
@@ -318,10 +327,18 @@ export function FamilySharingProvider({ designMode, chicPalette, api = familySha
       if (latest.userId !== source.userId || !sharingGroupAccess(latest, target, true)) throw Error('Access changed');
       const current = latest.records.find(record => recordKey(record) === recordKey(currentRecord) && record.type === 'SharedTodo' && record.fields.isDeleted !== 1 && sameSharingZone(record, target));
       if (!current) throw Error('Todo unavailable');
-      const input = { id: current.recordName, title: String(current.fields.title), done: current.fields.done !== 1, ...(typeof current.fields.dueAt === 'number' ? { dueAt: current.fields.dueAt } : {}) };
+      // Preserve the user's requested state: a concurrent peer completion must
+      // not turn a queued "complete" into an unintended "undo".
+      if ((current.fields.done === 1) === desiredDone) return { ok: true, value: current };
+      const input = { id: current.recordName, title: String(current.fields.title), done: desiredDone, ...(typeof current.fields.dueAt === 'number' ? { dueAt: current.fields.dueAt } : {}) };
       if (localCommitSupported.current) return commitItem({ group: target, userId: latest.userId, original: current, kind: 'saveTodo', input }, trace);
       return trace.measure('native_commit_legacy', () => api.saveTodo(target, input));
-    }, '完了状態を端末に保存しました。', true, trace);
+      }, '完了状態を端末に保存しました。', true, trace);
+      if (!saved && epoch === todoEpoch.current) todoEpoch.current++; // queued siblings require recheck after an uncertain failure
+      return saved;
+    }).finally(() => { pendingTodos.current.delete(pendingKey); });
+    todoQueue.current = operation;
+    return operation;
   };
   const context: SharedUI = { snapshot, group, groups, access, members, membersByGroup, loading, status, needsReview: Boolean(error || operationError || memberError || status === '同期失敗'), canWrite, canOpen: !closingForNative, headerEntryEnabled, openSettings, openItem, toggleTodo: record => changeTodo(record), openCreate: (kind, target) => { const writable = groups.filter(root => snapshot && sharingGroupAccess(snapshot, root, true)); if (!target && writable.length > 1) { setCreateTarget(kind); setSelectedItem(undefined); setExpanded(false); } else startEditor(kind, undefined, target ?? writable[0]); } };
   return <SharingContext.Provider value={context}>

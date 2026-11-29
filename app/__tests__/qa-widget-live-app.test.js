@@ -77,7 +77,7 @@ test.each([
  ['Mono Dark',{designMode:'dark',monoAppearance:'dark'},'dark'],
  ['Design',{designMode:'chic',chicPattern:'dot',chicCheckColor:'cool'},'chic'],
  ['Photo',{designMode:'photo',photoTheme:{imageUri:'file:///qa-photo.jpg',placement:'background'}},'chic'],
-])('%s: 完了メッセージは小画面でも本文・ナビと別の領域を使い長文を保持する',async(_name,settings,expectedMode)=>{
+])('%s: 完了後に下部メッセージや専用余白を追加せず保存は維持する',async(_name,settings,expectedMode)=>{
  const previousPlan=process.env.EXPO_PUBLIC_RHYTHM_PLAN;
  process.env.EXPO_PUBLIC_RHYTHM_PLAN='premium';
  const dimensions=jest.spyOn(require('react-native'),'useWindowDimensions').mockReturnValue({width:320,height:568,scale:2,fontScale:1.3});
@@ -91,17 +91,15 @@ test.each([
   fireEvent.press(view.getByText('一覧'));
   random=jest.spyOn(Math,'random').mockReturnValueOnce(0);
   fireEvent.press(view.getAllByRole('checkbox')[0],{stopPropagation:()=>{}});
-  await waitFor(()=>expect(view.getByTestId('completion-affirmation')).toBeTruthy());
-  const toast=view.getByTestId('completion-affirmation');
-  expect(view.getByText(message)).toBeTruthy();
-  expect(StyleSheet.flatten(toast.props.style).position).toBeUndefined();
-  expect(view.getByTestId('app-main-scroll').findAll(n=>n.props.testID==='completion-affirmation')).toHaveLength(0);
-  expect(view.UNSAFE_getByType(BottomNav).parent.findAll(n=>n.props.testID==='completion-affirmation').length).toBeGreaterThan(0);
-  expect(StyleSheet.flatten(toast.props.style).marginBottom).toBe(getBottomNavTopOffset(expectedMode)+16);
-  expect(StyleSheet.flatten(view.getByTestId('completion-affirmation-scroll').props.style).maxHeight).toBeCloseTo(568*0.2);
+  expect(view.queryByTestId('completion-affirmation')).toBeNull();
+  expect(view.queryByTestId('completion-affirmation-scroll')).toBeNull();
+  expect(view.queryByText(message)).toBeNull();
+  expect(view.UNSAFE_getByType(BottomNav)).toBeTruthy();
+  expect(StyleSheet.flatten(view.getByTestId('app-status-notices').props.style).bottom).toBe(getBottomNavTopOffset(expectedMode)+8);
   fireEvent(view.getByTestId('app-status-notices'),'layout',{nativeEvent:{layout:{x:16,y:400,width:288,height:72}}});
-  expect(StyleSheet.flatten(view.getByTestId('completion-affirmation').props.style).marginBottom).toBe(getBottomNavTopOffset(expectedMode)+16+72);
+  expect(StyleSheet.flatten(view.getByTestId('app-main-scroll').props.contentContainerStyle).paddingBottom).toBeGreaterThanOrEqual(getBottomNavTopOffset(expectedMode)+8+72+16);
   await waitFor(async()=>expect((await loadRhythmState()).tasks[0].done).toBe(true));
+  expect(view.queryByTestId('completion-affirmation')).toBeNull();
  }finally{cleanup();dimensions.mockRestore();random?.mockRestore();if(previousPlan===undefined)delete process.env.EXPO_PUBLIC_RHYTHM_PLAN;else process.env.EXPO_PUBLIC_RHYTHM_PLAN=previousPlan;}
 },90000);
 
@@ -246,7 +244,7 @@ test('Live Activity開始の応答待ち中にOFFにしたら古い開始処理�
 },90000);
 test('本番AppのTODO登録・完了がWidget snapshotに反映される',async()=>{
  await saveRhythmState({tasks:[]});const App=require('../App').default;const view=render(<App/>);await waitFor(()=>expect(view.getByLabelText('タスクを追加')).toBeTruthy(),{timeout:7000});
- fireEvent.press(view.getByLabelText('タスクを追加'));fireEvent.changeText(view.getByPlaceholderText('例：資料をバッグに入れる'),'Widget連動QA');fireEvent.press(view.getByText('登録する'));
+ fireEvent.press(view.getByLabelText('タスクを追加'));fireEvent.changeText(view.getByPlaceholderText('例：資料をバッグに入れる'),'Widget連動QA');fireEvent.press(view.getByText('ToDoを登録する'));
  await waitFor(()=>expect(native.saveSnapshot.mock.calls.some(([json])=>JSON.parse(json).currentTask?.title==='Widget連動QA')).toBe(true),{timeout:7000});
  const prompt=view.queryByText('今日はしない');if(prompt)fireEvent.press(prompt);fireEvent.press(view.getByText('一覧'));fireEvent.press(view.getAllByRole('checkbox')[0],{stopPropagation:()=>{}});
  await waitFor(()=>expect(JSON.parse(native.saveSnapshot.mock.calls.at(-1)[0]).currentTask?.title).not.toBe('Widget連動QA'),{timeout:7000});

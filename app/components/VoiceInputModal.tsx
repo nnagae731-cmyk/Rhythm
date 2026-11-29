@@ -36,10 +36,10 @@ function useSpeechEvent(eventName: string, listener: (event: SpeechEvent) => voi
   }, [eventName, listener, enabled]);
 }
 
-type Props = { visible: boolean; designMode: DesignMode; chicPalette?: ChicThemePalette; dateKey: (date: Date) => string; onClose: () => void; onRoute: (result: VoiceParseResult) => boolean; hapticsEnabled?: boolean; isPremium?: boolean; remainingUses?: number; onRecognitionAccepted?: () => void; autoStart?: boolean; inlinePreview?: boolean };
+type Props = { visible: boolean; designMode: DesignMode; chicPalette?: ChicThemePalette; dateKey: (date: Date) => string; onClose: () => void; onDismiss?: () => void; onRoute: (result: VoiceParseResult) => boolean; hapticsEnabled?: boolean; isPremium?: boolean; remainingUses?: number; onRecognitionAccepted?: () => void; autoStart?: boolean; inlinePreview?: boolean };
 const INTENT_LABELS: Array<[VoiceIntent, string]> = [['todo', 'ToDo'], ['schedule', '予定'], ['routine', 'ルーティン'], ['focus', '集中'], ['wish', '叶えたいこと'], ['wishAction', '目標の行動']];
 
-export function VoiceInputModal({ visible, designMode, chicPalette, dateKey, onClose, onRoute, hapticsEnabled = true, isPremium = false, remainingUses, onRecognitionAccepted, autoStart = false, inlinePreview = false }: Props) {
+export function VoiceInputModal({ visible, designMode, chicPalette, dateKey, onClose, onDismiss, onRoute, hapticsEnabled = true, isPremium = false, remainingUses, onRecognitionAccepted, autoStart = false, inlinePreview = false }: Props) {
   const theme = getThemeTokens(designMode, chicPalette?.id ?? 'cool');
   const isChic = designMode === 'chic' && !!chicPalette;
   const surface = isChic ? chicPalette!.cardSurface : theme.colors.surface;
@@ -262,7 +262,7 @@ export function VoiceInputModal({ visible, designMode, chicPalette, dateKey, onC
     <Pressable onPress={onClose} style={styles.cancel}><Text style={[styles.cancelText, { color: muted }]}>キャンセル</Text></Pressable>
   </Pressable>;
   if (inlinePreview) return <View pointerEvents="none" style={{ width: '100%' }}>{content}</View>;
-  return <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}><Pressable style={styles.backdrop} onPress={onClose}>{content}</Pressable></Modal>;
+  return <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} onDismiss={onDismiss}><Pressable style={styles.backdrop} onPress={onClose}>{content}</Pressable></Modal>;
 }
 
 const styles = StyleSheet.create({
