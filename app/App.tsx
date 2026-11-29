@@ -37,7 +37,7 @@ import { getEffectiveChicPattern, getEffectiveNudgeMode, hasPremiumAccess, PlanT
 import { AnalysisScreen } from './AnalysisScreen';
 import { BThemeRibbonDecoration, BThemeRibbonPreload } from './components/BThemeRibbonDecoration';
 import { CThemeRibbonDecoration, CThemeRibbonPreload } from './components/CThemeRibbonDecoration';
-import { appendBehaviorEvent, appendBehaviorEvents, BehaviorEvent, createDeparturePreparationStartedEvent, createDepartureStartedEvent, createNotificationActionEvent, createNotificationScheduledEvent, createRoutineDeactivatedBehaviorEvent, createRoutineStateChangedBehaviorEvent, createTaskCompletedBehaviorEvent, createTaskCompletionRevertedBehaviorEvent, NotificationAction } from './behaviorEvents';
+import { appendBehaviorEvent, appendBehaviorEvents, BehaviorEvent, createDeparturePreparationStartedEvent, createDepartureStartedEvent, createNotificationActionEvent, createNotificationCancelledEvent, createNotificationScheduledEvent, createRoutineDeactivatedBehaviorEvent, createRoutineStateChangedBehaviorEvent, createTaskCompletedBehaviorEvent, createTaskCompletionRevertedBehaviorEvent, NotificationAction } from './behaviorEvents';
 import { DEFAULT_PREMIUM_GUIDE_FEATURE, PremiumGuideFeatureId } from './premiumGuide';
 import { createPremiumTaskTemplate, hasSameTemplateSettings, PremiumTaskTemplate, summarizePremiumTaskTemplate } from './taskTemplates';
 import { SharingHeader as Header } from './features/sharing/SharingViews';
@@ -51,12 +51,16 @@ import { DepartureCountdownCard, TimelineScreen } from './screens/TimelineScreen
 import { DesignAppliedPreview, SettingsScreen } from './screens/SettingsScreen';
 import { HistoryScreen, MonthlyReflectionCardView, ReflectionCardModel } from './screens/HistoryScreen';
 import { TaskModal } from './components/TaskModal';
+import { ContentAdFooter } from './components/ContentAdFooter';
+import { finishContentBatch,registerContentBatch, type ContentBatchTicket,prepareContentAds,preloadContentInterstitial,setContentAdsSafety,showAdPrivacyOptions,readAdPrivacyRequirement,initializeContentAdHistory } from './services/contentAds';
+import { subscribeFullscreenAds } from './services/adSessionGate';
 import { AllDoneCeremony, type CeremonyCandidate } from './components/AllDoneCeremony';
 import { becameAllDone } from './features/feedback/allDone';
 import { completedTreasureIds } from './features/feedback/achievementModel';
 import { normalCompletionPulse, type CompletionOrigin, type NormalCompletionPulse } from './features/feedback/normalCompletion';
 import { mergeTaskMemoEdit, taskWithUnifiedMemos } from './features/tasks/taskMemos';
-import { BulkTaskModal } from './components/BulkTaskModal';
+import { createPersonalTask, MAX_TASK_REGISTRATION_CARDS, type TaskRegistrationEntry } from './features/tasks/taskRegistration';
+import { preparePlanRegistration, type PlanRegistrationCard, type PlanRegistrationDraftSession } from './features/schedule/planRegistration';
 import { DeparturePlanForm } from './components/DeparturePlanForm';
 import { AffirmationSettingsCard, MAX_AFFIRMATIONS } from './components/AffirmationSettingsCard';
 import { PremiumFeatureIcon, PremiumModal } from './components/PremiumModal';
@@ -93,8 +97,8 @@ import { categories, priorities, completionIcons, designModes, getLateRiskMessag
 import { planScheduledAt, selectCurrentTask, selectCurrentTasks } from './features/tasks/taskSelectors';
 import { normalizeSharedEvent, parseSharedEventLink, upsertSharedEvent } from './features/shared/sharedUtils';
 import { getMonthlyWishState, normalizeWishMonthsForSave, reviewIdentity, reviewsForMonth, wishMonthKey } from './features/wish/wishUtils';
-import { cancelPendingTaskNotifications, cancelPendingTaskNotificationsUnsafe, getUnreconciledTaskNotificationIds, reconcileTaskNotificationsUnsafe } from './features/tasks/taskNotifications';
-import { cancelPendingDepartureNotifications, cancelPendingDepartureNotificationsUnsafe } from './features/departure/departureNotifications';
+import { cancelPendingTaskNotifications as cancelPendingTaskNotificationsNative, cancelPendingTaskNotificationsUnsafe as cancelPendingTaskNotificationsUnsafeNative, getUnreconciledTaskNotificationIds, reconcileTaskNotificationsUnsafe } from './features/tasks/taskNotifications';
+import { cancelPendingDepartureNotifications as cancelPendingDepartureNotificationsNative, cancelPendingDepartureNotificationsUnsafe as cancelPendingDepartureNotificationsUnsafeNative } from './features/departure/departureNotifications';
 import { enqueueNotificationOperation } from './features/notifications/notificationOperationQueue';
 import { pendingNotificationReconciliations, reconcileNotificationOperation } from './features/notifications/pendingReconciliation';
 import { getPendingNotificationRequests } from './features/notifications/pendingRequests';
@@ -301,6 +305,7 @@ export default function App() {
     context?: DepartureNotificationContext;
   }>>([]);
   const [plan, setPlan] = useState<DeparturePlan>(initialPlan);
+  const planRegistrationDraftRef=React.useRef<PlanRegistrationDraftSession>({cards:[],version:0});
   const [planEditorOpen, setPlanEditorOpen] = useState(false);
   const [planEditorPresented, setPlanEditorPresented] = useState(false);
   const [departurePlans, setDeparturePlans] = useState<DeparturePlan[]>([]);
@@ -418,7 +423,6 @@ export default function App() {
       ? 'minimal'
       : systemColorScheme === 'dark' ? 'dark' : 'minimal';
   const [addOpen, setAddOpen] = useState(false);
-  const [bulkAddOpen, setBulkAddOpen] = useState(false);
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [voiceAutoStart, setVoiceAutoStart] = useState(false);
   const handledRhythmNavigationUrlRef = React.useRef<string | undefined>(undefined);
@@ -453,6 +457,52 @@ export default function App() {
   const [readNoticeIds, setReadNoticeIds] = useState<string[]>([]);
   const [noticeCenterOpen, setNoticeCenterOpen] = useState(false);
   const [homeInitialTab, setHomeInitialTab] = useState<'now' | 'list' | 'routine'>('now');
+  const [taskEditorPresented,setTaskEditorPresented]=useState(false);
+  const addOpenForAdsRef=React.useRef(addOpen);addOpenForAdsRef.current=addOpen;
+  const [homeAdTab,setHomeAdTab]=useState<'now'|'list'|'routine'>('now');
+  const [displayAdsReady,setDisplayAdsReady]=useState(false),[adPrivacyRequired,setAdPrivacyRequired]=useState(false);
+  const [adConsentBusy,setAdConsentBusy]=useState(false),[fullscreenAdActive,setFullscreenAdActive]=useState(false);
+  const [adForeground,setAdForeground]=useState(AppState.currentState==='active');
+  const [batchNoticeOpen,setBatchNoticeOpen]=useState(false);
+  const displayAdsAlive=React.useRef(true);
+  useEffect(()=>{displayAdsAlive.current=true;return()=>{displayAdsAlive.current=false;};},[]);
+  const adConsentSafetyRef=React.useRef(false);
+  const adConsentAttempted=React.useRef(false),adSafetyRef=React.useRef(false),adInteractionRef=React.useRef(0),adSceneRef=React.useRef('');
+  const pendingBatchBoundary=React.useRef<{kind:'task'|'plan';id:string;count:number;epoch:number;scene:string;interaction:number;notificationWarning?:boolean;taskIds?:string[];planIds?:string[];ticket:Promise<ContentBatchTicket>}|undefined>(undefined);
+  const batchConflictRef=React.useRef<(pending:{taskIds?:string[];planIds?:string[]})=>boolean>(()=>false);
+  useEffect(()=>{if(addOpen)setTaskEditorPresented(true);},[addOpen]);
+  useEffect(()=>subscribeFullscreenAds(setFullscreenAdActive),[]);
+
+  useEffect(()=>{let alive=true;void readAdPrivacyRequirement().then(required=>{if(alive)setAdPrivacyRequired(required);});return()=>{alive=false;};},[]);
+  useEffect(()=>{const listener=AppState.addEventListener('change',state=>setAdForeground(state==='active'));return()=>listener.remove();},[]);
+  const finishBatchBoundary=(kind:'task'|'plan')=>{
+    const pending=pendingBatchBoundary.current;
+    if(!pending||pending.kind!==kind)return;
+    pendingBatchBoundary.current=undefined;
+    if(pending.epoch!==syncHydrationCompletedRef.current||pending.scene!==adSceneRef.current||pending.interaction!==adInteractionRef.current)return;
+    const consume=()=>{
+      setBatchNoticeOpen(false);
+      if(pending.epoch!==syncHydrationCompletedRef.current||pending.scene!==adSceneRef.current||pending.interaction!==adInteractionRef.current)return;
+      if(batchConflictRef.current(pending)){adSafetyRef.current=false;return;}
+      const interaction=adInteractionRef.current,scene=adSceneRef.current;
+      InteractionManager.runAfterInteractions(()=>requestAnimationFrame(()=>{
+        void finishContentBatch(pending.id,pending.count,()=>adSafetyRef.current&&AppState.currentState==='active'&&pending.epoch===syncHydrationCompletedRef.current&&interaction===adInteractionRef.current&&scene===adSceneRef.current,pending.ticket);
+      }));
+    };
+    if(pending.count>1||pending.notificationWarning){
+      setBatchNoticeOpen(true);
+      Alert.alert('登録しました',pending.count+'件の'+(kind==='task'?'ToDo':'予定')+'を保存しました。'+(pending.notificationWarning?' 一部の通知を設定できませんでした。端末の通知設定を確認してください。':''),[{text:'OK',onPress:consume}],{cancelable:false});
+    }else consume();
+  };
+  const planOpenForAdsRef=React.useRef(planEditorOpen);planOpenForAdsRef.current=planEditorOpen;
+  const planEditorPresentationChanged=React.useCallback((active:boolean)=>{
+    setPlanEditorPresented(active);if(!active&&!planOpenForAdsRef.current)finishBatchBoundary('plan');
+  },[]);
+  const taskEditorDismissed=React.useCallback(()=>{
+    if(addOpenForAdsRef.current)return;
+    setTaskEditorPresented(false);finishBatchBoundary('task');
+  },[]);
+
   const [tomorrowPrepOpen, setTomorrowPrepOpen] = useState(false);
   const [tomorrowPrepStep, setTomorrowPrepStep] = useState<0 | 1 | 2 | 3>(0);
   const [focusTaskCompletionPrompt, setFocusTaskCompletionPrompt] = useState<FocusSession | undefined>();
@@ -501,6 +551,14 @@ export default function App() {
     pending();
   }, []);
   const [hydrated, setHydrated] = useState(false);
+  useEffect(()=>{
+    if(!hydrated||!onboarding.ready)return;
+    const introStamp=onboarding.state.completed.intro;
+    const time=typeof introStamp==='string'?Date.parse(introStamp):NaN;
+    const initialDay=Number.isFinite(time)?dateKey(new Date(time)):undefined;
+    void initializeContentAdHistory(initialDay).catch(error=>console.warn('[Ads] History unavailable; display placements remain restricted.',error));
+  },[hydrated,onboarding.ready]);
+
   const createPersistedSnapshot = React.useCallback((): PersistedState => ({ tasks, plan, departurePlans, widgetSize, widgetSettings, showCompleted, completionIcon, designMode, monoAppearance, monoPattern, hapticsEnabled, premiumTrialReminderEnabled, liveActivityEnabled, liveActivityDisplayOptions, liveActivityCustomization, reviewPromptedAt, readNoticeIds: [...new Set(readNoticeIds)], tomorrowPrepPromptedDate, routineRemainingNotifiedDate, taskTemplates, savedTaskTemplates, chicPattern, chicCheckColor, recoveryHistory: pruneRecoveryHistory(recoveryHistory), focusSessions: pruneFocusSessions(focusSessions), focusState, focusCustomDurationMinutes, departureCheckIns, behaviorEvents: pruneBehaviorEvents(behaviorEvents), wishMonths: normalizeWishMonthsForSave(wishMonths), calendarMarks, calendarImportCalendarIds, calendarImportKnownCalendarIds, sharedEvents, sharedParticipantIdsByToken, sharedParticipantPrefsByToken, departurePreparationStatuses, affirmations, affirmationCustomTexts, photoTheme, travelApps, designCustomizePurchased, routineArchives: pruneRoutineArchives(routineArchives), voiceUsage: normalizeVoiceUsage(voiceUsage, dateKey()) }), [tasks, plan, departurePlans, widgetSize, widgetSettings, showCompleted, completionIcon, designMode, monoAppearance, monoPattern, hapticsEnabled, premiumTrialReminderEnabled, liveActivityEnabled, liveActivityDisplayOptions, liveActivityCustomization, reviewPromptedAt, readNoticeIds, tomorrowPrepPromptedDate, routineRemainingNotifiedDate, taskTemplates, savedTaskTemplates, chicPattern, chicCheckColor, recoveryHistory, focusSessions, focusState, focusCustomDurationMinutes, departureCheckIns, behaviorEvents, wishMonths, calendarMarks, calendarImportCalendarIds, calendarImportKnownCalendarIds, sharedEvents, sharedParticipantIdsByToken, sharedParticipantPrefsByToken, departurePreparationStatuses, affirmations, affirmationCustomTexts, photoTheme, travelApps, designCustomizePurchased, routineArchives, voiceUsage]);
   const { persistenceDisabledRef, persistenceIssue, setPersistenceIssue, hydrationRetry, setHydrationRetry, setSaveRetry, persistenceRetrying, setPersistenceRetrying, pendingWishSavesRef, latestPersistedStateRef, waitForSettingsSave } = useRhythmPersistence({ hydrated, hydratedRef, createSnapshot: createPersistedSnapshot, wishMonths, setSavedJournalMonths, onCommitted: state => departureCommitObserverRef.current(state) });
   const visibleArrivalSaves = useMemo(() => Object.fromEntries(Object.entries(arrivalSaves)
@@ -1804,6 +1862,27 @@ export default function App() {
     setBehaviorEvents(updated);
   }, []);
 
+  // Only successful native cancellations invalidate notification samples.
+  const notificationCancellationObserver = () => {
+    const epoch = syncHydrationCompletedRef.current;
+    return (instanceId: string) => {
+      if (!hydratedRef.current || epoch !== syncHydrationCompletedRef.current) return;
+      if (behaviorEventsRef.current.some(item => item.type === 'notification_scheduled' && item.notificationInstanceId === instanceId)) {
+        recordBehaviorEvent(createNotificationCancelledEvent(instanceId));
+      }
+    };
+  };
+  const cancelPendingTaskNotifications = (id: string) => cancelPendingTaskNotificationsNative(id, notificationCancellationObserver());
+  const cancelPendingTaskNotificationsUnsafe = (id: string) => cancelPendingTaskNotificationsUnsafeNative(id, notificationCancellationObserver());
+  const cancelPendingDepartureNotifications = (id: string) => cancelPendingDepartureNotificationsNative(id, notificationCancellationObserver());
+  const cancelPendingDepartureNotificationsUnsafe = (id: string) => cancelPendingDepartureNotificationsUnsafeNative(id, notificationCancellationObserver());
+  useEffect(() => {
+    if (!hydrated || !storeKitEntitlementsResolved || planTier !== 'free') return;
+    // Missing Free responses must not become Premium non-responses.
+    const at = new Date(), key = 'notification_analytics_paused:'+at.getTime();
+    recordBehaviorEvent({id:key,eventKey:key,type:'notification_analytics_paused',source:'system',version:1,occurredAt:at.toISOString()});
+  }, [hydrated,storeKitEntitlementsResolved,planTier,recordBehaviorEvent]);
+
   const recordNotificationBehaviorAction = React.useCallback((args: { notificationInstanceId: string; action: NotificationAction; taskId?: string; actualAt: Date }) => {
     // 無料版の基本通知は、通知そのものだけを届ける。反応を分析履歴へ新規保存しない。
     if (!hasPremiumAccess(planTierRef.current, 'time_analysis')) return;
@@ -2031,7 +2110,8 @@ export default function App() {
     const alreadyRecorded = behaviorEventsRef.current.find(item => item.eventKey === `notification_action:${instanceId}:snoozed`);
     const event: BehaviorEvent = retry ?? alreadyRecorded ?? {
       ...createNotificationActionEvent({ notificationInstanceId: instanceId, action: 'snoozed', departurePlanId: target.id,
-        departurePlanTitle: target.title, departurePlanDate: target.date, actualAt: occurredAt }),
+        departurePlanTitle: target.title, departurePlanDate: target.date, actualAt: occurredAt,
+        scheduledAt: behaviorEventsRef.current.find(item => item.type === 'notification_scheduled' && item.notificationInstanceId === instanceId)?.scheduledAt }),
       source: notificationInstanceId ? 'notification' : 'manual',
       type: notificationInstanceId ? 'notification_action' : 'departure_snoozed',
       departureSnoozePhase: phase,
@@ -2062,6 +2142,11 @@ export default function App() {
     if (departureCheckInsRef.current.some(item => item.planId === target.id && item.date === target.date)) return;
     if (!acceptsDepartureNotificationAction(target, context, action, facts)) return;
     if (action === 'STILL_PREPARING' || action === 'RECOVER') {
+      if (!behaviorEventsRef.current.some(item => item.eventKey === `notification_action:${notificationInstanceId}:completed`)) {
+        recordBehaviorEvent({...createNotificationActionEvent({notificationInstanceId,action:'completed',departurePlanId:target.id,
+          departurePlanTitle:target.title,departurePlanDate:target.date,actualAt:new Date(),
+          scheduledAt:behaviorEventsRef.current.find(item=>item.type==='notification_scheduled'&&item.notificationInstanceId===notificationInstanceId)?.scheduledAt}),type:'notification_response'});
+      }
       // Opening a preview is not an actual preparation/completion/departure fact.
       const key = `${syncHydrationCompletedRef.current}:${notificationInstanceId}:${action}`;
       if (departureRecoveryRequestsRef.current.has(key)) return;
@@ -2082,7 +2167,8 @@ export default function App() {
     }
     if (behaviorEventsRef.current.some(item => item.eventKey === `notification_action:${notificationInstanceId}:completed`)) return;
     recordBehaviorEvent(createNotificationActionEvent({ notificationInstanceId, action: 'completed',
-      departurePlanId: target.id, departurePlanTitle: target.title, departurePlanDate: target.date, actualAt: new Date() }));
+      departurePlanId: target.id, departurePlanTitle: target.title, departurePlanDate: target.date, actualAt: new Date(),
+      scheduledAt: behaviorEventsRef.current.find(item => item.type === 'notification_scheduled' && item.notificationInstanceId === notificationInstanceId)?.scheduledAt }));
     if (action === 'DEPARTED') markDeparturePlanAsDeparted(planId, 'notification');
     else if (action === 'PREPARING' || action === 'PREPARED') markDeparturePreparationStarted(planId, action === 'PREPARED' ? 'prepared' : 'preparing', 'notification');
   }, [handleDepartureStill, markDeparturePlanAsDeparted, markDeparturePreparationStarted, recordBehaviorEvent]);
@@ -3167,6 +3253,67 @@ export default function App() {
     }
   }, [enqueueScheduleConflict, now]);
 
+  batchConflictRef.current=pending=>{
+    const candidates=pending.taskIds?tasksRef.current.filter(task=>pending.taskIds!.includes(task.id)):tasksRef.current;
+    const targetPlans=pending.planIds?departurePlansRef.current.filter(target=>pending.planIds!.includes(target.id??'')):departurePlansRef.current;
+    for(const task of candidates){
+      const conflict=findScheduleConflict(task,targetPlans,new Date());
+      if(conflict){enqueueScheduleConflict(conflict);return true;}
+    }
+    return false;
+  };
+
+  // Session identity only; all task content uses the existing root/KVS persistence.
+  const taskBatchStateRef = React.useRef({epoch: syncHydrationCompletedRef.current, ids: new Set<string>(), saving:false});
+  const addTaskCards = async (entries: TaskRegistrationEntry[]): Promise<boolean> => {
+    if (taskBatchStateRef.current.saving) return false;
+    if (!hydratedRef.current || persistenceDisabledRef.current || !entries.length || entries.length>MAX_TASK_REGISTRATION_CARDS) return false;
+    const epoch=syncHydrationCompletedRef.current;
+    if(taskBatchStateRef.current.epoch!==epoch)taskBatchStateRef.current={epoch,ids:new Set(),saving:false};
+    const batch=taskBatchStateRef.current, ids=new Set<string>();
+    for(const entry of entries){
+      if(!entry.id || ids.has(entry.id) || !entry.values.title.trim() || entry.values.isRoutine
+        || (entry.values.scheduledTime && entry.values.endAt && entry.values.endAt<=entry.values.scheduledTime)
+        || (tasksRef.current.some(task=>task.id===entry.id)&&!batch.ids.has(entry.id)))return false;
+      ids.add(entry.id);
+    }
+    batch.saving=true;
+    try {
+      const createdAt=new Date().toISOString();
+      const records=entries.map(({id,values})=>{
+        const existing=tasksRef.current.find(task=>task.id===id);
+        const draft=createPersonalTask(values,id,existing?.createdAt??createdAt,dateKey(now));
+        // Retry may edit inputs, never reset a concurrent actual completion.
+        return existing?{...draft,done:existing.done,status:existing.status,completedAt:existing.completedAt,skippedAt:existing.skippedAt}:draft;
+      });
+      const matches=(state:Partial<PersistedState>)=>records.every(record=>state.tasks?.some(task=>task.id===record.id&&JSON.stringify(task)===JSON.stringify(record)));
+      const saved=waitForSettingsSave(matches);
+      records.forEach(record=>batch.ids.add(record.id));
+      const next=[...records,...tasksRef.current.filter(task=>!ids.has(task.id))];
+      tasksRef.current=next;setTasks(next);
+      await saved;
+      if(syncHydrationCompletedRef.current!==epoch)return false;
+      let notificationFailed=false;
+      for(const record of records){
+        if(syncHydrationCompletedRef.current!==epoch)return false;
+        if(record.remindAt||(record.deadlineDate&&record.deadlineTime&&record.deadlineNotifyBefore!==undefined)){
+          try{await scheduleAllTaskNotifications(record);}catch{notificationFailed=true;}
+        }
+        await syncScheduleSwitchNotificationsForTask(record.id);
+      }
+      if(syncHydrationCompletedRef.current!==epoch)return false;
+      const operationId='task:'+entries.map(entry=>entry.id).join('|');
+      pendingBatchBoundary.current={kind:'task',id:operationId,count:records.length,epoch,scene:adSceneRef.current,interaction:adInteractionRef.current,notificationWarning:notificationFailed,taskIds:records.map(record=>record.id),ticket:registerContentBatch(operationId,records.length)};
+      setAddOpen(false);setVoiceTaskDraft(undefined);taskVoiceReceiverRef.current=undefined;
+      void onboarding.complete('todo');
+      return true;
+    }catch(error){
+      console.warn('Task card save failed; stable IDs and inputs are retained.',error);
+      Alert.alert('保存を確認できませんでした','入力内容は残っています。保存を再試行してください。成功済みのToDoは重複登録しません。');
+      return false;
+    }finally{batch.saving=false;}
+  };
+
   const addTask = (title: string, category: Category, priority: Priority, remindDate?: string, remindAt?: string, deadlineDate?: string, deadlineTime?: string, deadlineNotifyBefore?: number, navigationEnabled?: boolean, preparationMinutes?: number, travelMinutes?: number, bufferMinutes?: number, repeatRule: RepeatRule = 'none', nudgeMode: NudgeMode = 'once', scheduledDate?: string, scheduledTime?: string, endAt?: string, isRoutine = false, subtasks: Subtask[] = [], estimatedMinutes?: number, listItems: TaskListItem[] = [], routineIdOverride?: string): Task | undefined => {
     if (scheduledTime && endAt && endAt <= scheduledTime) {
       Alert.alert('終了時間を確認してください', '終了時間は開始時間より後にしてください。');
@@ -3183,34 +3330,9 @@ export default function App() {
       return undefined;
     }
     const taskId = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-    const task: Task = taskWithUnifiedMemos({
-      id: taskId,
-      title,
-      createdAt: new Date().toISOString(),
-      done: false,
-      status: 'active',
-      remindAt,
-      remindDate,
-      category,
-      priority,
-      deadlineDate,
-      deadlineTime,
-      deadlineNotifyBefore,
-      navigationEnabled,
-      preparationMinutes,
-      travelMinutes,
-      bufferMinutes,
-      repeatRule,
-      isRoutine,
-      routineId: isRoutine ? routineIdOverride ?? taskId : undefined,
-      nudgeMode,
-      scheduledDate: scheduledDate ?? dateKey(now),
-      scheduledTime,
-      endAt: endAt && /^\d{2}:\d{2}$/.test(endAt) ? endAt : undefined,
-      estimatedMinutes: normalizeEstimatedMinutes(estimatedMinutes),
-      subtasks: subtasks.map((item, index) => ({ ...item, order: index, done: Boolean(item.done) })),
-      listItems: listItems.map((item, index) => ({ ...item, order: index, checked: Boolean(item.checked), text: item.text.trim() })).filter((item) => item.text),
-    });
+    const task = createPersonalTask({title,category,priority,remindDate,remindAt,deadlineDate,deadlineTime,deadlineNotifyBefore,
+      navigationEnabled,preparationMinutes,travelMinutes,bufferMinutes,repeatRule,nudgeMode,scheduledDate,scheduledTime,endAt,
+      isRoutine,subtasks,estimatedMinutes,listItems},taskId,new Date().toISOString(),dateKey(now),routineIdOverride);
     const nextTasks = [task, ...tasksRef.current];
     tasksRef.current = nextTasks;
     setTasks(nextTasks);
@@ -3460,22 +3582,6 @@ export default function App() {
     return () => subscription.remove();
   }, [processPendingWidgetActions, syncRhythmWidgetSnapshot]);
 
-  const addBulkTasks = React.useCallback((titles: string[], scheduledDate: string) => {
-    const uniqueTitles = titles.map((title) => title.trim()).filter(Boolean);
-    if (!uniqueTitles.length) return;
-    const createdAt = new Date().toISOString();
-    const newTasks: Task[] = uniqueTitles.map((title, index) => {
-      const id = `${Date.now()}-${index}-${Math.random().toString(16).slice(2)}`;
-      return { id, title, createdAt, done: false, status: 'active', category: 'その他', priority: '中', repeatRule: 'none', nudgeMode: 'once', scheduledDate: scheduledDate || dateKey(now) };
-    });
-    const next = [...newTasks, ...tasksRef.current];
-    tasksRef.current = next;
-    setTasks(next);
-    newTasks.forEach((task) => queueScheduleConflictCheck(task, departurePlansRef.current));
-    setBulkAddOpen(false);
-    void onboarding.complete('todo');
-  }, [dateKey, now, onboarding, queueScheduleConflictCheck]);
-
   const syncScheduleSwitchNotificationsForTask = async (taskId: string) => {
     await enqueueNotificationOperation('schedule-switch', async () => {
       const pending = await getPendingNotificationRequests();
@@ -3627,6 +3733,13 @@ export default function App() {
     }
   };
 
+  const recordDepartureNotificationSchedule = (instanceId: string, target: DeparturePlan, scheduledAt: Date) => {
+    if (typeof instanceId !== 'string' || !instanceId || !hasPremiumAccess(planTierRef.current, 'time_analysis')) return;
+    recordBehaviorEvent(createNotificationScheduledEvent({notificationInstanceId:instanceId,departurePlanId:target.id,
+      departurePlanTitle:target.title,departurePlanDate:target.date,departureRevision:departureNotificationRevision(target),
+      scheduledAt,occurredAt:new Date()}));
+  };
+
   const scheduleDeparture = async (targetPlan = plan, options?: { silent?: boolean }) => {
     if (!targetPlan.id) return;
     const planId = targetPlan.id;
@@ -3679,6 +3792,8 @@ export default function App() {
         });
         const afterSave = departurePlansRef.current.find(item => item.id === planId);
         if (!available() || !afterSave || departureNotificationRevision(afterSave) !== requestedRevision) throw new Error('Departure reminder context changed');
+        // Basic one-shot departure notices have no response actions and are
+        // not non-response opportunities in the action-response analysis.
         if (!options?.silent) Alert.alert('出発通知を設定しました', `${formatLiveTime(departureAt)}に1回お知らせします。`);
         return;
       }
@@ -3736,13 +3851,14 @@ export default function App() {
         const date = new Date(arrivalDate.getTime() - stage.before * 60_000);
         if (departureStageDeferred(stage.id, date, snoozes)) continue;
         if (date.getTime() <= Date.now()) continue;
-        await Notifications.scheduleNotificationAsync({
+        const notificationId = await Notifications.scheduleNotificationAsync({
           content: { title: stage.title, body: stage.body, sound: 'default', interruptionLevel: 'timeSensitive' as const, categoryIdentifier: departureCategoryForStage(stage.id, currentFacts().prepared), data: { departurePlanId: targetPlan.id, departureDate: targetPlan.date, departureRevision: revision, departureStage: stage.id } },
           trigger: {
             type: Notifications.SchedulableTriggerInputTypes.DATE,
             date,
           },
         });
+        if (available()) recordDepartureNotificationSchedule(notificationId, targetPlan, date);
         count += 1;
       }
       for (const intent of snoozes) {
@@ -3756,7 +3872,7 @@ export default function App() {
         if (latestDepartureSnooze(current, behaviorEventsRef.current, phase)?.eventKey !== intent.eventKey) throw new Error('Departure snooze changed while scheduling');
         const notifyAt = new Date(intent.departureSnoozeUntil!);
         if (notifyAt.getTime() <= Date.now()) continue;
-        await Notifications.scheduleNotificationAsync({
+        const notificationId = await Notifications.scheduleNotificationAsync({
           identifier: `departure:${planId}:${stage}:${intent.eventKey}`,
           content: { ...buildDepartureFollowUpContent(phase, targetPlan.title),
             categoryIdentifier: departureCategoryForStage(stage, currentFacts().prepared),
@@ -3764,6 +3880,7 @@ export default function App() {
               departureStage: stage, departureSnoozeKey: intent.eventKey }, sound: 'default', interruptionLevel: 'timeSensitive' as const },
           trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: notifyAt },
         });
+        if (available()) recordDepartureNotificationSchedule(notificationId, targetPlan, notifyAt);
         count += 1;
       }
       const finalPlan = departurePlansRef.current.find(item => item.id === planId);
@@ -3909,6 +4026,7 @@ export default function App() {
 
   const closePlanEditor = React.useCallback(() => {
     if (departureSavingRef.current) return;
+    planRegistrationDraftRef.current={cards:[],version:planRegistrationDraftRef.current.version+1};
     setPlanEditorOpen(false);
     setPlan(createEmptyPlanDraft());
   }, []);
@@ -3917,12 +4035,14 @@ export default function App() {
     const draft = createEmptyPlanDraft();
     // A calendar filter is display-only: new personal plans always start private.
     setPlan({ ...draft, date: selectedDate ? normalizePlanDate(selectedDate) : draft.date });
+    planRegistrationDraftRef.current={cards:[],version:planRegistrationDraftRef.current.version+1,epoch:syncHydrationCompletedRef.current};
     setPlanEditorOpen(true);
   }, []);
 
   const openPlanEditor = React.useCallback((target: DeparturePlan) => {
     if (calendarImportDraftRef.current?.plan.id === target.id) { Alert.alert('取り込みの保存を確認してください', '保存の再試行が終わってから編集できます。'); return; }
     setPlan({ ...target, ...normalizeDeparturePlanForSave(target) });
+    planRegistrationDraftRef.current={cards:[],version:planRegistrationDraftRef.current.version+1,epoch:syncHydrationCompletedRef.current};
     setPlanEditorOpen(true);
   }, []);
 
@@ -3972,7 +4092,8 @@ export default function App() {
       });
       setTimelineInitialTab('calendar');
       setScreen('timeline');
-      setPlanEditorOpen(true);
+      planRegistrationDraftRef.current={cards:[],version:planRegistrationDraftRef.current.version+1,epoch:syncHydrationCompletedRef.current};
+    setPlanEditorOpen(true);
       return Boolean(result.title.trim() && result.scheduledTime);
     }
     if (result.intent === 'wish' || result.intent === 'wishAction') {
@@ -4042,6 +4163,40 @@ export default function App() {
   useEffect(() => {
     if (screen !== 'wish') setVoiceWishDraft(undefined);
   }, [screen]);
+
+  const planBatchStateRef=React.useRef({epoch:syncHydrationCompletedRef.current,ids:new Set<string>()});
+  const saveDeparturePlanCards=async(cards:PlanRegistrationCard[]):Promise<boolean>=>{
+    if(departureSavingRef.current||!hydratedRef.current||persistenceDisabledRef.current)return false;
+    const result=preparePlanRegistration(cards);
+    if(result.errors.length||!result.entries.length){Alert.alert('入力内容を確認してください',result.errors[0]?.message??'予定名を入力してください');return false;}
+    if(result.entries.some(card=>getDeparturePlanMode(card.plan)==='arrival_reverse')&&planTier!=='premium'){openPremiumFeature('route');return false;}
+    const epoch=syncHydrationCompletedRef.current;
+    if(planBatchStateRef.current.epoch!==epoch)planBatchStateRef.current={epoch,ids:new Set()};
+    const batch=planBatchStateRef.current;
+    if(result.entries.some(card=>departurePlansRef.current.some(item=>item.id===card.id)&&!batch.ids.has(card.id)))return false;
+    departureSavingRef.current=true;
+    try{
+      const records=result.entries.map(card=>normalizeDeparturePlanForSave({...card.plan,id:card.id}));
+      const ids=new Set(records.map(record=>record.id));
+      const persisted=waitForSettingsSave(state=>records.every(record=>state.departurePlans?.some(item=>item.id===record.id&&JSON.stringify(item)===JSON.stringify(record))));
+      records.forEach(record=>batch.ids.add(record.id!));
+      const next=[...departurePlansRef.current.filter(item=>!ids.has(item.id)),...records];
+      departurePlansRef.current=next;setDeparturePlans(next);await persisted;
+      if(syncHydrationCompletedRef.current!==epoch)return false;
+      let notificationFailed=false;
+      for(const record of records){
+        if(syncHydrationCompletedRef.current!==epoch)return false;
+        try{await scheduleDeparture(record);}catch{notificationFailed=true;}
+        if(syncHydrationCompletedRef.current!==epoch)return false;
+        await syncScheduleSwitchNotificationsForPlan(record.id!);
+      }
+      const operationId='plan:'+cards.map(card=>card.id).join('|');
+      pendingBatchBoundary.current={kind:'plan',id:operationId,count:records.length,epoch,scene:adSceneRef.current,interaction:adInteractionRef.current,notificationWarning:notificationFailed,planIds:records.map(record=>record.id!),ticket:registerContentBatch(operationId,records.length)};
+      departureSavingRef.current=false;closePlanEditor();void onboarding.complete('planRegistration');
+      return true;
+    }catch(error){console.warn('Plan card save failed; stable IDs are retained.',error);Alert.alert('予定を保存できませんでした','入力内容は残っています。再試行しても保存済みの予定は重複登録しません。');return false;}
+    finally{departureSavingRef.current=false;}
+  };
 
   const saveDeparturePlan = async (): Promise<boolean> => {
     if (departureSavingRef.current) return false;
@@ -4270,7 +4425,8 @@ export default function App() {
               return next;
             });
             setPlan((current) => current.id === id ? createEmptyPlanDraft() : current);
-            setPlanEditorOpen(false);
+            planRegistrationDraftRef.current={cards:[],version:planRegistrationDraftRef.current.version+1};
+    setPlanEditorOpen(false);
           },
         },
       ],
@@ -4911,7 +5067,7 @@ export default function App() {
     || Boolean(focusTaskCompletionPrompt)
     || Boolean(scheduleConflictPrompt)
     || addOpen
-    || bulkAddOpen
+
     || voiceOpen
     || Boolean(editingTask)
     || planEditorOpen
@@ -5062,6 +5218,7 @@ export default function App() {
   const navigateToGuideFeature = React.useCallback((feature: Exclude<OnboardingFeatureId, 'intro'>) => {
     setAddOpen(false);
     setEditingTask(null);
+    planRegistrationDraftRef.current={cards:[],version:planRegistrationDraftRef.current.version+1};
     setPlanEditorOpen(false);
     setOpenTodayReview(false);
     if (feature === 'taskDetails') {
@@ -5399,9 +5556,9 @@ export default function App() {
   const journalReceiptSignature = (review?: MonthlyReview) => review ? JSON.stringify([review.id ?? '', review.date ?? '', review.shortNote ?? '', review.memo ?? '', review.satisfaction ?? 0, [...new Set([...(review.photos ?? []), review.photo ?? ''].filter(Boolean))]]) : '';
   const journalHasPendingChanges = journalReceiptSignature(savedTodayJournal) !== journalReceiptSignature(currentTodayJournal);
   const closeTodayJournal = () => { Keyboard.dismiss(); setOpenTodayReview(false); };
-  const focusCompletionCanPresent = focusScreenVisible && !planEditorOpen && !editingTask && !addOpen && !bulkAddOpen && !voiceOpen && !premiumOpen && !designCustomizeOpen && !designPreviewPattern && !designTrialNoticeOpen && !openTodayReview && !sharedEventOpen && !recoveryTargetPlanId && !noticeCenterOpen && !tomorrowPrepOpen && !rewardedPrompt && !onboarding.introVisible && !firstRunDemoActive;
+  const focusCompletionCanPresent = focusScreenVisible && !planEditorOpen && !editingTask && !addOpen && !voiceOpen && !premiumOpen && !designCustomizeOpen && !designPreviewPattern && !designTrialNoticeOpen && !openTodayReview && !sharedEventOpen && !recoveryTargetPlanId && !noticeCenterOpen && !tomorrowPrepOpen && !rewardedPrompt && !onboarding.introVisible && !firstRunDemoActive;
   focusCompletionCanPresentRef.current = focusCompletionCanPresent;
-  const departureRecoveryCanPresent = !planEditorOpen && !planEditorPresented && !editingTask && !addOpen && !bulkAddOpen && !voiceOpen && !premiumOpen
+  const departureRecoveryCanPresent = !planEditorOpen && !planEditorPresented && !editingTask && !addOpen && !voiceOpen && !premiumOpen
     && !designCustomizeOpen && !designPreviewPattern && !designTrialNoticeOpen && !openTodayReview && !sharedEventOpen
     && !recoveryTargetPlanId && !noticeCenterOpen && !tomorrowPrepOpen && !rewardedPrompt && !onboarding.introVisible
     && !firstRunDemoActive && !focusCompletionPromptOpen && !scheduleConflictPrompt && !ceremonyActive
@@ -5441,7 +5598,7 @@ export default function App() {
   const photoEntryHint = usePhotoEntryHint(hydrated && onboarding.ready && !onboarding.introVisible && !introDismissing && onboarding.state.firstRunStage !== 'design' && !onboardingDesignSelectionPending && !firstRunDemoActive && screen === 'home', Boolean(photoTheme.imageUri || photoTheme.focusBackgroundUri || Object.values(photoTheme.topImageUris ?? {}).some(Boolean) || Object.values(photoTheme.topImageOriginalUris ?? {}).some(Boolean)));
   const noteSyncInteraction = useICloudStateSync({
     hydrated: hydrated && !persistenceDisabledRef.current,
-    blocked: screen !== 'home' || syncHomeEditing || selectionMode || Boolean(persistenceIssue) || focusTimerActive || Boolean(focusTaskCompletionPrompt) || Boolean(scheduleConflictPrompt) || addOpen || bulkAddOpen || voiceOpen || Boolean(editingTask) || planEditorOpen || premiumOpen || designCustomizeOpen || Boolean(designPreviewPattern) || designTrialNoticeOpen || openTodayReview || sharedEventOpen || Boolean(recoveryTargetPlanId) || noticeCenterOpen || tomorrowPrepOpen || Boolean(photoEntryTarget) || Boolean(pendingTopPhoto) || topImageProcessing || firstRunDemoActive || onboardingDesignSelectionPending || captureStudioOpen,
+    blocked: screen !== 'home' || syncHomeEditing || selectionMode || Boolean(persistenceIssue) || focusTimerActive || Boolean(focusTaskCompletionPrompt) || Boolean(scheduleConflictPrompt) || addOpen || voiceOpen || Boolean(editingTask) || planEditorOpen || premiumOpen || designCustomizeOpen || Boolean(designPreviewPattern) || designTrialNoticeOpen || openTodayReview || sharedEventOpen || Boolean(recoveryTargetPlanId) || noticeCenterOpen || tomorrowPrepOpen || Boolean(photoEntryTarget) || Boolean(pendingTopPhoto) || topImageProcessing || firstRunDemoActive || onboardingDesignSelectionPending || captureStudioOpen,
     epoch: syncHydrationCompletedRef.current,
     loadedMissing: syncHydrationLoadedMissingRef.current,
     hadPendingActions: syncHydrationHadActionsRef.current,
@@ -5449,6 +5606,33 @@ export default function App() {
     onRehydrate: () => setHydrationRetry(value => value + 1),
   });
   const importSharedEvent = useSharedEventImport({ planTier, hydrated, persistenceDisabledRef, rewardedAccessRef, rewardedAccessHydrated, plansRef: departurePlansRef, setPlans: setDeparturePlans, waitForSettingsSave, openRewardedPrompt });
+  const activePreparation=departurePlans.some(target=>{
+    const facts=getDepartureSupportFacts(behaviorEvents,target.id??'',target.date);
+    return (facts.started||facts.prepared)&&!facts.departed&&!facts.arrived;
+  });
+  const focusSessionForAds=focusTimerActive||Boolean(focusState&&(!focusState.running||!focusState.endAt||Date.parse(focusState.endAt)>Date.now()));
+  const adTargetScreen=screen==='home'?homeAdTab!=='routine':screen==='timeline'||screen==='analysis'||screen==='wish'||screen==='settings';
+  const displayAdsBlocked=!hydrated||!onboarding.ready||!adForeground||!storeKitEntitlementsResolved||storePremiumAccess||planTier==='premium'
+    ||focusSessionForAds||activePreparation||ceremonyActive||Boolean(achievementPulse&&Date.now()-achievementPulse.at<2000)||selectionMode||syncHomeEditing
+    ||addOpen||taskEditorPresented||Boolean(editingTask)||planEditorOpen||planEditorPresented||voiceOpen||voiceUsageLimitOpen
+    ||premiumOpen||designCustomizeOpen||Boolean(designPreviewPattern)||designTrialNoticeOpen||openTodayReview||sharedEventOpen
+    ||Boolean(recoveryTargetPlanId)||noticeCenterOpen||tomorrowPrepOpen||Boolean(photoEntryTarget)||Boolean(pendingTopPhoto)
+    ||topImageProcessing||Boolean(rewardedPrompt)||onboarding.introVisible||introDismissing||firstRunDemoActive
+    ||onboardingDesignSelectionPending||Boolean(productionGuideFeature)||captureStudioOpen||Boolean(scheduleConflictPrompt)
+    ||Boolean(focusTaskCompletionPrompt)||batchNoticeOpen||Boolean(persistenceIssue);
+  adConsentSafetyRef.current=adTargetScreen&&!displayAdsBlocked;
+  adSafetyRef.current=adConsentSafetyRef.current&&!adConsentBusy;
+  const currentAdScene=[screen,homeAdTab,timelineInitialTab,analysisInitialTab].join(':');
+  if(adSceneRef.current&&adSceneRef.current!==currentAdScene)adInteractionRef.current++;
+  adSceneRef.current=currentAdScene;
+  useEffect(()=>{setContentAdsSafety(()=>adSafetyRef.current&&AppState.currentState==='active');return()=>setContentAdsSafety(()=>false);},[]);
+  useEffect(()=>{
+    if(!adSafetyRef.current||adConsentAttempted.current)return;
+    adConsentAttempted.current=true;setAdConsentBusy(true);
+    void prepareContentAds(()=>adConsentSafetyRef.current&&AppState.currentState==='active').then(result=>{if(displayAdsAlive.current){setDisplayAdsReady(result.allowed);setAdPrivacyRequired(result.privacyRequired);}}).finally(()=>{if(displayAdsAlive.current)setAdConsentBusy(false);});
+  },[displayAdsBlocked,adTargetScreen]);
+  useEffect(()=>{if(displayAdsReady&&!displayAdsBlocked&&!fullscreenAdActive)preloadContentInterstitial();},[displayAdsReady,displayAdsBlocked,fullscreenAdActive,screen]);
+
   const inlineCalendarPhotoEntry = screen === 'timeline' && timelineInitialTab === 'calendar' && screenHeight < 740 && !photoTopImageUri && !firstRunDemoActive;
   const openScreenPhotoEntry = (target: PhotoThemePhotoTarget) => { if (target === 'home') photoEntryHint.dismiss(); setPhotoEntryTarget(target); };
 
@@ -5473,7 +5657,7 @@ export default function App() {
         {photoTopImageUri && screen !== 'wish' ? <><PhotoReadableBand enabled={Boolean(photoBackgroundUri)} testID="photo-header-band"><Header designMode={uiDesignMode} now={now} compact chicPalette={headerChicPalette} onVoice={handleHeaderVoice} onPremium={planTier === 'premium' ? undefined : () => openPremiumFeature('voice')} onNotifications={screen === 'settings' ? () => setNoticeCenterOpen(true) : undefined} hasUnreadNotifications={screen === 'settings' && unreadNoticeCount > 0} /></PhotoReadableBand>{screen === 'settings' || firstRunDemoActive ? <View style={styles.photoThemeTopImage}><Image source={{ uri: photoTopImageUri }} resizeMode="cover" style={styles.photoThemeTopImageContent} /></View> : <PhotoTopEntry uri={photoTopImageUri} label={screen === 'home' ? 'ホームのトップ画' : screen === 'timeline' ? '予定のトップ画' : '分析のトップ画'} hint={screen === 'home' && photoEntryHint.visible} onPress={() => openScreenPhotoEntry(screen)} designMode={uiDesignMode} chicPalette={chicPalette} style={styles.photoThemeTopImage} imageStyle={styles.photoThemeTopImageContent} />}</> : <PhotoReadableBand enabled={Boolean(photoBackgroundUri)} testID="photo-header-band"><Header onPhoto={inlineCalendarPhotoEntry ? () => openScreenPhotoEntry('timeline') : undefined} designMode={uiDesignMode} now={now} chicPalette={headerChicPalette} onVoice={handleHeaderVoice} onPremium={planTier === 'premium' ? undefined : () => openPremiumFeature('voice')} onNotifications={screen === 'settings' ? () => setNoticeCenterOpen(true) : undefined} hasUnreadNotifications={screen === 'settings' && unreadNoticeCount > 0} /></PhotoReadableBand>}
 
         {!firstRunDemoActive && !photoTopImageUri && !inlineCalendarPhotoEntry && (screen === 'home' || screen === 'timeline' || screen === 'analysis') && <PhotoTopEntry label={screen === 'home' ? 'ホームのトップ画' : screen === 'timeline' ? '予定のトップ画' : '分析のトップ画'} hint={screen === 'home' && photoEntryHint.visible} onPress={() => openScreenPhotoEntry(screen)} designMode={uiDesignMode} chicPalette={chicPalette} />}
-        <ScrollView testID="app-main-scroll" contentInsetAdjustmentBehavior={screen === 'settings' ? 'never' : undefined} automaticallyAdjustContentInsets={screen === 'settings' ? false : undefined} style={screen === 'settings' ? { overflow: 'hidden' } : undefined} contentContainerStyle={[styles.content, screen === 'settings' && { paddingTop: 24 }, screen === 'timeline' && styles.contentTimeline, inlineCalendarPhotoEntry && { paddingTop: 8 }, statusNoticeHeight > 0 && { paddingBottom: Math.max(screen === 'timeline' ? styles.contentTimeline.paddingBottom : styles.content.paddingBottom, getBottomNavTopOffset(uiDesignMode) + 8 + statusNoticeHeight + 16) }]} keyboardShouldPersistTaps="handled">
+        <ScrollView testID="app-main-scroll" contentInsetAdjustmentBehavior={screen === 'settings' ? 'never' : undefined} automaticallyAdjustContentInsets={screen === 'settings' ? false : undefined} style={screen === 'settings' ? { overflow: 'hidden' } : undefined} onTouchStart={()=>{adInteractionRef.current++;}} contentContainerStyle={[styles.content, {flexGrow:1}, screen === 'settings' && { paddingTop: 24 }, screen === 'timeline' && styles.contentTimeline, inlineCalendarPhotoEntry && { paddingTop: 8 }, statusNoticeHeight > 0 && { paddingBottom: Math.max(screen === 'timeline' ? styles.contentTimeline.paddingBottom : styles.content.paddingBottom, getBottomNavTopOffset(uiDesignMode) + 8 + statusNoticeHeight + 16) }]} keyboardShouldPersistTaps="handled">
           {screen === 'home' && (
             <HomeScreen
               photoBackgroundVisible={Boolean(photoBackgroundUri)}
@@ -5499,6 +5683,7 @@ export default function App() {
                 navigateWithinApp('timeline');
               }}
               initialTab={firstRunDemoActive ? 'now' : productionGuideFeature === 'taskBuckets' ? 'list' : homeInitialTab}
+              onVisibleTabChange={setHomeAdTab}
               onOpenSchedule={() => {
                 setTimelineInitialTab('departure');
                 navigateWithinApp('timeline');
@@ -5654,7 +5839,7 @@ export default function App() {
                 if (task.bucket !== bucket) void onboarding.complete('taskBuckets');
               }}
               styles={styles}
-              renderTodayWinStrip={(todayTasks, openFocus, toggleTask, openTaskActions, isSelectionMode, selectedIds) => <TodayWinStrip ceremonyAnchor={ceremonyAnchor} ceremonyActive={ceremonyActive} completionPulse={achievementPulse} premiumVisuals={storePremiumAccess && storeKitEntitlementsResolved} visualsBlocked={firstRunDemoActive || addOpen || editingTask !== null || premiumOpen || voiceOpen || bulkAddOpen || focusCompletionPromptOpen} tasks={todayTasks} designMode={uiDesignMode} chicPattern={effectiveChicPattern} chicPalette={chicPalette} onRestore={firstRunDemoActive ? () => undefined : restoreTaskById} onOpenCompleted={() => firstRunDemoActive ? void advanceGuide('completedTasks') : void onboarding.complete('completedTasks')} onOpenFocus={openFocus} onToggleTask={toggleTask} onOpenTaskActions={openTaskActions} selectionMode={isSelectionMode} selectedTaskIds={selectedIds} />}
+              renderTodayWinStrip={(todayTasks, openFocus, toggleTask, openTaskActions, isSelectionMode, selectedIds) => <TodayWinStrip ceremonyAnchor={ceremonyAnchor} ceremonyActive={ceremonyActive} completionPulse={achievementPulse} premiumVisuals={storePremiumAccess && storeKitEntitlementsResolved} visualsBlocked={firstRunDemoActive || addOpen || editingTask !== null || premiumOpen || voiceOpen || focusCompletionPromptOpen} tasks={todayTasks} designMode={uiDesignMode} chicPattern={effectiveChicPattern} chicPalette={chicPalette} onRestore={firstRunDemoActive ? () => undefined : restoreTaskById} onOpenCompleted={() => firstRunDemoActive ? void advanceGuide('completedTasks') : void onboarding.complete('completedTasks')} onOpenFocus={openFocus} onToggleTask={toggleTask} onOpenTaskActions={openTaskActions} selectionMode={isSelectionMode} selectedTaskIds={selectedIds} />}
               todayReviewExists={Boolean(savedTodayJournal)}
               todayReviewSummary={planTier === 'premium' ? savedTodayJournal?.shortNote || savedTodayJournal?.memo : undefined}
               todayReviewPhotoUri={planTier === 'premium' ? savedTodayJournal?.photo || savedTodayJournal?.photos?.[0] : undefined}
@@ -5748,6 +5933,8 @@ export default function App() {
               recoveryTargetPlanId={recoveryTargetPlanId}
               onChange={firstRunDemoActive ? () => undefined : setPlan}
               onSchedule={firstRunDemoActive ? () => undefined : saveDeparturePlan}
+              onScheduleBatch={firstRunDemoActive ? undefined : saveDeparturePlanCards}
+              registrationDraftSession={planRegistrationDraftRef} registrationDraftVersion={planRegistrationDraftRef.current.version} registrationDraftEpoch={syncHydrationCompletedRef.current}
               planEditorOpen={planEditorOpen}
               planAuxiliaryState={{ active: premiumOpen || designCustomizeOpen, dismissed: taskAuxiliaryDismissed }}
               onTimeTabChange={setTimelineInitialTab}
@@ -5775,7 +5962,7 @@ export default function App() {
               onPremium={firstRunDemoActive ? () => undefined : openPremiumFeature}
               onRecovery={firstRunDemoActive ? () => undefined : applyRecovery}
               onRecoveryOpened={(planId: string) => setRecoveryTargetPlanId(planId)}
-              onPlanEditorPresentationChange={setPlanEditorPresented}
+              onPlanEditorPresentationChange={planEditorPresentationChanged}
               recoveryGuide={productionGuideFeature === 'recovery' ? productionGuideCard : undefined}
               onRecoveryClosed={() => setRecoveryTargetPlanId(undefined)}
               onFocusCompleted={firstRunDemoActive ? () => undefined : completeFocusSession}
@@ -6022,7 +6209,7 @@ export default function App() {
           )}
 
           {screen === 'analysis' && (
-            <AnalysisScreen
+            <AnalysisScreen now={now}
               onStartRecords={firstRunDemoActive ? undefined : () => { setTimelineInitialTab('departure'); navigateWithinAppRef.current('timeline'); }}
               onStartRoutine={firstRunDemoActive ? undefined : () => { setHomeInitialTab('routine'); navigateWithinAppRef.current('home'); }}
               events={firstRunDemoActive ? [] : behaviorEvents}
@@ -6110,6 +6297,8 @@ export default function App() {
               recordContent={<HistoryScreen openDailyReview={openTodayReview} initialDate={dateKey(now)} tasks={firstRunDemoActive ? activeGuideDemoTasks : tasks} wishMonths={firstRunDemoActive ? { [currentWishMonthKey]: guideDemoWishState } : wishMonths} calendarMarks={firstRunDemoActive ? {} : calendarMarks} onSetCalendarMark={firstRunDemoActive ? () => undefined : (date, mark) => setCalendarMarks((current) => { const next = { ...current }; if (mark) next[date] = mark; else delete next[date]; return next; })} recoveryHistory={firstRunDemoActive ? [] : recoveryHistory} focusSessions={firstRunDemoActive ? [] : focusSessions} departureCheckIns={firstRunDemoActive ? [] : departureCheckIns} departurePlans={firstRunDemoActive ? [guideDemoPlan] : departurePlans} behaviorEvents={firstRunDemoActive ? [] : behaviorEvents} completionIcon={completionIcon} designMode={uiDesignMode} chicPattern={effectiveChicPattern} chicPalette={chicPalette} planTier={planTier} onPremium={firstRunDemoActive ? () => undefined : openPremiumFeature} onSaveTemplate={firstRunDemoActive ? () => undefined : saveTaskAsTemplate} onRestore={firstRunDemoActive ? () => undefined : (id) => { void onboarding.complete('history'); restoreTaskById(id); }} onSaveDailyReview={firstRunDemoActive ? () => undefined : saveDailyReview} onSaveMonthlyReflectionCard={firstRunDemoActive ? () => undefined : saveMonthlyReflectionCard} onUpdateReview={firstRunDemoActive ? () => undefined : updateWishReview} onDeleteReview={firstRunDemoActive ? () => undefined : deleteWishReview} styles={styles} helpers={{ dateKey, formatLiveTime, getThemeTokens: getThemedThemeTokens }} components={{ AchievementVessel, CalendarMarkPicker }} />}
             />
           )}
+          {screen==='settings'&&adPrivacyRequired&&<Pressable accessibilityRole="button" accessibilityLabel="広告のプライバシー設定" onPress={()=>{setAdConsentBusy(true);void showAdPrivacyOptions().then(info=>{if(info){setDisplayAdsReady(info.canRequestAds);setAdPrivacyRequired(info.privacyOptionsRequirementStatus==='REQUIRED');}}).catch(()=>setDisplayAdsReady(false)).finally(()=>setAdConsentBusy(false));}} style={{minHeight:48,paddingVertical:12}}><Text style={{color:theme.colors.primaryAccent}}>広告のプライバシー設定</Text></Pressable>}
+          <ContentAdFooter eligible={displayAdsReady&&adTargetScreen&&!displayAdsBlocked&&!adConsentBusy&&!fullscreenAdActive}/>
         </ScrollView>
 
 
@@ -6279,8 +6468,7 @@ export default function App() {
         chicPalette={chicPalette}
       />
 
-      {addOpen && <TaskModal visible templates={taskTemplates} savedTemplates={savedTaskTemplates} designMode={uiDesignMode} chicPalette={chicPalette} planTier={planTier} onPremium={firstRunDemoActive ? () => undefined : openPremiumFeature} onClose={() => { taskVoiceReceiverRef.current = undefined; setAddOpen(false); setVoiceTaskDraft(undefined); }} onOpenVoice={receive => { taskVoiceReceiverRef.current = receive; openVoiceInput(); }} auxiliaryState={{ active: voiceOpen || voiceUsageLimitOpen || premiumOpen || designCustomizeOpen || bulkAddOpen, dismissed: taskAuxiliaryDismissed }} onOpenBulkAdd={() => setBulkAddOpen(true)} onSave={firstRunDemoActive ? () => undefined : (...args) => addTask(...args) ?? false} initialDraft={firstRunDemoActive ? undefined : voiceTaskDraft} readOnlyPreview={firstRunDemoActive} guideOverlay={productionGuideFeature === 'taskDetails' ? productionGuideCard : undefined} styles={styles} helpers={{ getThemeTokens: getThemedThemeTokens, todayInputValue, hasPremiumAccess, dateForReminder, dateKey, formatLiveTime, colors: themedColors, summarizePremiumTaskTemplate }} components={{ CompactNumberSetting }} />}
-      <BulkTaskModal visible={bulkAddOpen} designMode={uiDesignMode} chicPalette={chicPalette} styles={styles} today={todayInputValue()} onDismiss={noteTaskAuxiliaryDismissed} onClose={() => { setBulkAddOpen(false); if (Platform.OS !== 'ios') InteractionManager.runAfterInteractions(noteTaskAuxiliaryDismissed); }} onSave={firstRunDemoActive ? () => undefined : addBulkTasks} />
+      {(addOpen||taskEditorPresented) && <TaskModal visible={addOpen} onEditorDismissed={taskEditorDismissed} templates={taskTemplates} savedTemplates={savedTaskTemplates} designMode={uiDesignMode} chicPalette={chicPalette} planTier={planTier} onPremium={firstRunDemoActive ? () => undefined : openPremiumFeature} onClose={() => { taskVoiceReceiverRef.current = undefined; setAddOpen(false); setVoiceTaskDraft(undefined); }} onOpenVoice={receive => { taskVoiceReceiverRef.current = receive; openVoiceInput(); }} auxiliaryState={{ active: voiceOpen || voiceUsageLimitOpen || premiumOpen || designCustomizeOpen, dismissed: taskAuxiliaryDismissed }} onSaveBatch={firstRunDemoActive ? undefined : addTaskCards} onSave={firstRunDemoActive ? () => undefined : (...args) => addTask(...args) ?? false} initialDraft={firstRunDemoActive ? undefined : voiceTaskDraft} readOnlyPreview={firstRunDemoActive} guideOverlay={productionGuideFeature === 'taskDetails' ? productionGuideCard : undefined} styles={styles} helpers={{ getThemeTokens: getThemedThemeTokens, todayInputValue, hasPremiumAccess, dateForReminder, dateKey, formatLiveTime, colors: themedColors, summarizePremiumTaskTemplate }} components={{ CompactNumberSetting }} />}
       {editingTask !== null && <TaskModal
         visible
         task={editingTask}
@@ -6291,7 +6479,7 @@ export default function App() {
         planTier={planTier}
         onPremium={firstRunDemoActive ? () => undefined : openPremiumFeature}
         onClose={() => { taskVoiceReceiverRef.current = undefined; setEditingTask(null); }}
-        auxiliaryState={{ active: voiceOpen || voiceUsageLimitOpen || premiumOpen || designCustomizeOpen || bulkAddOpen, dismissed: taskAuxiliaryDismissed }}
+        auxiliaryState={{ active: voiceOpen || voiceUsageLimitOpen || premiumOpen || designCustomizeOpen, dismissed: taskAuxiliaryDismissed }}
         onOpenVoice={receive => { taskVoiceReceiverRef.current = receive; openVoiceInput(); }}
         onSave={firstRunDemoActive ? () => undefined : updateTask}
         readOnlyPreview={firstRunDemoActive}
@@ -6488,7 +6676,7 @@ export default function App() {
   renderStep={renderOnboardingEmbeddedStep}
 />
       </SafeAreaView>
-      <AllDoneCeremony candidate={ceremonyCandidate} tasks={tasks} premium={storePremiumAccess && storeKitEntitlementsResolved} blocked={!hydrated || firstRunDemoActive || addOpen || editingTask !== null || premiumOpen || voiceOpen || bulkAddOpen || focusCompletionPromptOpen} themeKey={`${uiDesignMode}:${chicPalette.id}:${screen}`} dark={uiDesignMode === 'dark' || (uiDesignMode === 'chic' && effectiveChicPattern === 'nightSky')} mono={uiDesignMode === 'minimal' || uiDesignMode === 'dark'} colors={uiDesignMode === 'minimal' || uiDesignMode === 'dark' ? { accent: theme.colors.primaryAccent, strong: theme.colors.primaryText, soft: theme.colors.softAccent, surface: theme.colors.surface, border: theme.colors.border } : { accent: chicPalette.accent, strong: chicPalette.accentStrong, soft: chicPalette.accentSoft, surface: chicPalette.cardSurface, border: chicPalette.border }} anchor={ceremonyAnchor} onActive={setCeremonyActive} />
+      <AllDoneCeremony candidate={ceremonyCandidate} tasks={tasks} premium={storePremiumAccess && storeKitEntitlementsResolved} blocked={!hydrated || firstRunDemoActive || addOpen || editingTask !== null || premiumOpen || voiceOpen || focusCompletionPromptOpen} themeKey={`${uiDesignMode}:${chicPalette.id}:${screen}`} dark={uiDesignMode === 'dark' || (uiDesignMode === 'chic' && effectiveChicPattern === 'nightSky')} mono={uiDesignMode === 'minimal' || uiDesignMode === 'dark'} colors={uiDesignMode === 'minimal' || uiDesignMode === 'dark' ? { accent: theme.colors.primaryAccent, strong: theme.colors.primaryText, soft: theme.colors.softAccent, surface: theme.colors.surface, border: theme.colors.border } : { accent: chicPalette.accent, strong: chicPalette.accentStrong, soft: chicPalette.accentSoft, surface: chicPalette.cardSurface, border: chicPalette.border }} anchor={ceremonyAnchor} onActive={setCeremonyActive} />
     </View>
     </FamilySharingProvider>
     </FocusRuntimeProvider>

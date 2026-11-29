@@ -1,5 +1,27 @@
 # Rhythm Full Handoff
 
+## 2026-11-30 統合復元ポイント承認・最終自動検証
+
+ユーザーは「検証済みの変更をまとめてcommit・push」と回答。一括登録/テスト広告/「時間と行動」精度修正を一緒に復元ポイントへ含めることを承認した。最終96 suites/1503 tests PASS（直前1461維持＋42、失敗/skipなし、305.768秒）。型・iOS JS export（1230 modules/35 assets、`f98e1c6a946f4d6126b0fbb305e31761`）・差分/新規空白PASS。最終出力はoutputsのinsight-accuracy-release-tests.json / insight-accuracy-release-ios。release名は実機/本番完了を意味しない。
+
+以下の未commit記述は各実装段階の履歴として読む。今回もNative変更/追加依存/Build/本番配信なし。共有Nativeコンパイル・実機通知/広告/全テーマの確認は未完了のまま維持する。旧通知の取消不明・旧集中の停止時間・未観測の利用権期間は補完しない。詳細14項目/変更ファイル/制約/実機QAは `docs/insight-accuracy-audit.md`、一括登録/広告の最終QAは `docs/batch-registration-ads-progress.md`。
+
+## 2026-11-30 「時間と行動」集計の精度修正（実機未検証）
+
+ユーザー承認の狭い分析ロジック確認を実施。分析全体のデザイン改修ではない。未来/取消/未追跡通知の除外、Native予約IDと出発操作時刻の関連付け、最初の反応の重複排除、稼働中の集中除外、少数条件の非断定、早出で平均遅れを相殺しない処理、正確な5分境界、ポイント単位、実準備開始/完了からのみの提案を修正。新しい集中終了イベントは既存残秒から一時停止を除く実行済み時間を記録する。記録/ルーティン画面、課金/90日保持、共有/広告は変更しない。
+
+既存BehaviorEventの任意追跡バージョン・取消/解析停止/リカバリー反応イベントをRoot保存経路で保持。旧通知の取消不明/未反応・旧集中の停止時間は推測補完しない。実OS配信証拠、Native処理と保存の非トランザクション性、アプリ停止中の未観測期間の限界を区別する。詳細・14項目・最終検証は `docs/insight-accuracy-audit.md`。Native/依存/Build/本番変更なし。commit/pushは最終段階の範囲確認後のみ。
+
+## 2026-11-30 ToDo/予定カード・共通広告（自動検証済み・実機未検証・未commit）
+
+最終94 suites/1461 tests PASS（基準1393から68件追加、失敗/skipなし、272.702秒）。型・iOS JS export（1230 modules/35 assets、`79b5ccca62cecafd938e9386b92577c2`）・差分/新規空白PASS。複数予定はRootの一時refで交通設定往復を保持し、開始/終了とhydration世代で分離。広告完了案内中の画面往復でも過去の表示境界を失効。Native/依存/Build/commit/push/本番配信なし。実画面/実SDK/通知/共有Native QAは未完了。最終成果物はoutputsのbatch-registration-complete-tests.json / batch-registration-complete-ios。
+
+ユーザー指示で出発の実機QA未完了を維持したまま複数登録/広告へ移行。予定専用音声も除外し、ToDo単体/共通音声/標準キーボード音声を維持。＋で個人ToDo/予定のカードを作成し、既存フォームとRoot保存receipt・通知経路を再利用。全件事前検証、安定ID、未確定時は入力を保護して同じ確定内容で再試行。共有/ルーティン一括は追加しない。旧BulkTaskModalと別の生成/状態を整理。
+
+予定は常時目的地＋同一行地図、通常横/小画面縦の日時、出発サポート→折りたたみメモ。共通11画面のバナーは通常フロー末尾、短い画面はauto余白で下部。全画面広告は3件以上成功・初回/初日免除・15分/日3回/Rewarded後10分・Native Modal終了後・読込済み在庫のみ。初回/回数は独立したローカル広告メタデータ、実OPENEDだけ加算。Rewardedとの排他は付与条件を変更しない。
+
+新広告はテストIDのみ、productionの新表示経路は抑止。Native/依存/Build/commit/push/Production deployなし。基準main `2ad598f`、89 suites/1393件。最終結果・全変更ファイル・公式広告ポリシー・一括実機QA・未確認事項は `docs/batch-registration-ads-progress.md` を参照。共有Native/実機通知/実SDK広告/UMP・ATT・全テーマの物理表示は未完了。Vision/設定/分析/Premium紹介全体へ進まない。
+
 ## 復元ポイントの承認（2026-11-29）
 
 ユーザーの「コミットpushして」により、下記の出発サポート改修・安全性補強・不要コード整理・検証資料をmainへcommit/pushすることが承認された。89 suites/1393 tests・型・iOS JS export・差分PASS。Nativeコンパイル/実機QA未完了の実装段階チェックポイントであり、完成/リリース承認ではない。Build・Production反映は実行しない。以降の「未commit」「commit/pushなし」は各段階当時の履歴として読む。

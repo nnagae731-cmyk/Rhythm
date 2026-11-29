@@ -1,5 +1,7 @@
 import { BehaviorEvent } from '../../behaviorEvents';
 import { DeparturePlan } from '../../types';
+import { HISTORY_RETENTION_DAYS } from '../storage/historyCleanup';
+import { isArrivalReversePlan } from '../departure/departurePlanMode';
 
 export type InsightRange = '7d' | '30d' | 'all';
 export type InsightMetric = 'preparation' | 'departure' | 'notification' | 'focus';
@@ -97,6 +99,73 @@ const DAY_MS = 86_400_000;
 const ON_TIME_TOLERANCE_MINUTES = 5;
 const MIN_COMPARISON_SAMPLES = 3;
 
+// Read only recorded facts. Retention itself remains owned by historyCleanup.
+function recordedEvents(events: BehaviorEvent[], now: Date): BehaviorEvent[] {
+  const seen = new Set<string>(), occurrences = new Map<string, BehaviorEvent>();
+  const valid = events.filter(event => {
+    const actual = Date.parse(eventTime(event)), recorded = Date.parse(event.occurredAt);
+    if (!Number.isFinite(actual) || !Number.isFinite(recorded) || actual > now.getTime() || recorded > now.getTime()
+      || now.getTime() - actual >= HISTORY_RETENTION_DAYS * DAY_MS || seen.has(event.eventKey)) return false;
+    seen.add(event.eventKey); return true;
+  });
+  valid.forEach(event => {
+    if (!['departure_started','departure_preparation_started','departure_preparation_completed'].includes(event.type)
+      || !event.departurePlanId || !event.departurePlanDate) return;
+    const key = [event.type,event.departurePlanId,event.departurePlanDate].join(':');
+    const previous = occurrences.get(key);
+    if (!previous || Date.parse(eventTime(event)) < Date.parse(eventTime(previous))) occurrences.set(key,event);
+  });
+  return valid.filter(event => {
+    if (!['departure_started','departure_preparation_started','departure_preparation_completed'].includes(event.type)
+      || !event.departurePlanId || !event.departurePlanDate) return true;
+    return occurrences.get([event.type,event.departurePlanId,event.departurePlanDate].join(':')) === event;
+  });
+}
+
+function delta(event: BehaviorEvent): number | undefined {
+  const scheduled = Date.parse(event.scheduledAt ?? ''), actual = Date.parse(eventTime(event));
+  if (Number.isFinite(scheduled) && Number.isFinite(actual)) return (actual - scheduled) / 60000;
+  return Number.isFinite(event.deltaMinutes) ? event.deltaMinutes : undefined;
+}
+
+/** A pending timer is not a failed session; only explicit terminal facts count. */
+function finishedFocusEvents(events: BehaviorEvent[]): BehaviorEvent[] {
+  const finished = new Map<string,BehaviorEvent>();
+  events.filter(event => (event.type === 'focus_stopped' || event.type === 'focus_completed') && event.focusSessionId
+    && Number.isFinite(event.plannedDurationMinutes) && event.plannedDurationMinutes! > 0
+    && Number.isFinite(event.actualDurationMinutes) && event.actualDurationMinutes! >= 0).forEach(event => {
+      const old = finished.get(event.focusSessionId!);
+      if (!old || Date.parse(eventTime(event)) > Date.parse(eventTime(old))) finished.set(event.focusSessionId!,event);
+    });
+  return [...finished.values()];
+}
+
+/** Latest reservation cycle wins; an OS cancellation failure is not a tombstone. */
+function dueNotificationEvents(events: BehaviorEvent[], now: Date): BehaviorEvent[] {
+  const latest = new Map<string,BehaviorEvent>();
+  for (const event of events) {
+    if (event.type !== 'notification_scheduled' || !event.notificationInstanceId || !Number.isFinite(Date.parse(event.scheduledAt ?? ''))) continue;
+    const old = latest.get(event.notificationInstanceId);
+    if (!old || Date.parse(event.occurredAt) > Date.parse(old.occurredAt)) latest.set(event.notificationInstanceId,event);
+  }
+  const pauses = events.filter(event => event.type === 'notification_analytics_paused');
+  const cancellations = events.filter(event => event.type === 'notification_cancelled');
+  const schedules = [...latest.values()].filter(event => {
+    const due = Date.parse(event.scheduledAt!), created = Date.parse(event.occurredAt);
+    if (due > now.getTime() || created > due) return false;
+    if (pauses.some(pause => Date.parse(pause.occurredAt) >= created && Date.parse(pause.occurredAt) <= due)) return false;
+    return !cancellations.some(cancel => cancel.notificationInstanceId === event.notificationInstanceId
+      && Date.parse(cancel.occurredAt) >= created
+      // Equal timestamps use the recorded newest-first order, not a guessed delay.
+      && (Date.parse(cancel.occurredAt) > created || events.indexOf(cancel) < events.indexOf(event)));
+  });
+  const responses = firstNotificationActions(events,schedules);
+  // Legacy cancellations were not recorded. Only corroborated legacy responses
+  // can be used; do not invent historical non-responses.
+  return schedules.filter(event => (event.notificationLifecycleVersion === 1 || responses.has(event.notificationInstanceId!))
+    && (responses.has(event.notificationInstanceId!) || now.getTime()-Date.parse(event.scheduledAt!) >= 5*60000));
+}
+
 export function localDateKey(value: Date | string): string {
   const date = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(date.getTime())) return '';
@@ -162,27 +231,17 @@ function getRangeWindow(events: BehaviorEvent[], range: InsightRange, now: Date)
 function valuesForMetric(events: BehaviorEvent[], metric: InsightMetric): TimedValue[] {
   if (metric === 'preparation' || metric === 'departure') {
     const type = metric === 'preparation' ? 'departure_preparation_started' : 'departure_started';
-    return events
-      .filter((event) => event.type === type && typeof event.deltaMinutes === 'number')
-      .map((event) => ({ date: eventDate(event), value: -event.deltaMinutes!, event }))
-      .filter((item) => Boolean(item.date));
+    return events.filter(event => event.type === type && delta(event) !== undefined)
+      .map(event => ({date:eventDate(event),value:-delta(event)!,event}));
   }
   if (metric === 'notification') {
-    return events
-      .filter((event) => event.type === 'notification_action' && typeof event.deltaMinutes === 'number')
-      .map((event) => ({ date: eventDate(event), value: Math.max(0, event.deltaMinutes!), event }))
-      .filter((item) => Boolean(item.date));
+    const schedules = events.filter(event => event.type === 'notification_scheduled');
+    return [...firstNotificationActions(events,schedules).values()].map(event => ({
+      date:eventDate(event),value:delta(event)!,event,
+    }));
   }
-  const finished = new Map<string, BehaviorEvent>();
-  events
-    .filter((event) => (event.type === 'focus_stopped' || event.type === 'focus_completed') && event.focusSessionId && typeof event.plannedDurationMinutes === 'number' && event.plannedDurationMinutes > 0 && typeof event.actualDurationMinutes === 'number')
-    .forEach((event) => {
-      const existing = finished.get(event.focusSessionId!);
-      if (!existing || new Date(eventTime(event)).getTime() > new Date(eventTime(existing)).getTime()) finished.set(event.focusSessionId!, event);
-    });
-  return [...finished.values()]
-    .map((event) => ({ date: eventDate(event), value: Math.min(100, Math.max(0, Math.round(event.actualDurationMinutes! / event.plannedDurationMinutes! * 100))), event }))
-    .filter((item) => Boolean(item.date));
+  return finishedFocusEvents(events).map(event => ({date:eventDate(event),
+    value:Math.min(100,Math.max(0,event.actualDurationMinutes! / event.plannedDurationMinutes! * 100)),event}));
 }
 
 function toDailyPoints(values: TimedValue[], window: Pick<RangeWindow, 'start' | 'end'>): DailyInsightPoint[] {
@@ -229,32 +288,32 @@ function notificationSchedules(events: BehaviorEvent[], window: Pick<RangeWindow
 function firstNotificationActions(events: BehaviorEvent[], schedules: BehaviorEvent[]): Map<string, BehaviorEvent> {
   const scheduledAtById = new Map(schedules.map((event) => [event.notificationInstanceId!, new Date(event.scheduledAt!).getTime()]));
   const actions = new Map<string, BehaviorEvent>();
-  events.filter((event) => event.type === 'notification_action' && event.notificationInstanceId).forEach((event) => {
+  events.filter((event) => (event.type === 'notification_action' || event.type === 'notification_response')
+    && event.source === 'notification' && (event.notificationAction === 'completed' || event.notificationAction === 'snoozed')
+    && event.notificationInstanceId).forEach((event) => {
     const scheduledAt = scheduledAtById.get(event.notificationInstanceId!);
     const actualAt = new Date(eventTime(event)).getTime();
-    if (!scheduledAt || Number.isNaN(actualAt) || actualAt < scheduledAt) return;
+    if (scheduledAt === undefined || !Number.isFinite(actualAt) || actualAt < scheduledAt) return;
     const existing = actions.get(event.notificationInstanceId!);
-    if (!existing || actualAt < new Date(eventTime(existing)).getTime()) actions.set(event.notificationInstanceId!, event);
+    if (!existing || actualAt < new Date(eventTime(existing)).getTime()) actions.set(event.notificationInstanceId!, {...event,scheduledAt:new Date(scheduledAt).toISOString(),deltaMinutes:(actualAt-scheduledAt)/60000});
   });
   return actions;
 }
 
 function departureRate(events: BehaviorEvent[], window: Pick<RangeWindow, 'start' | 'end'>): RateCounts {
-  const values = events.filter((event) => event.type === 'departure_started' && typeof event.deltaMinutes === 'number' && withinRange(eventDate(event), window));
-  return { numerator: values.filter((event) => event.deltaMinutes! <= ON_TIME_TOLERANCE_MINUTES).length, denominator: values.length };
+  const values = events.filter((event) => event.type === 'departure_started' && delta(event) !== undefined && withinRange(eventDate(event), window));
+  return { numerator: values.filter((event) => delta(event)! <= ON_TIME_TOLERANCE_MINUTES).length, denominator: values.length };
 }
 
 function notificationRate(events: BehaviorEvent[], window: Pick<RangeWindow, 'start' | 'end'>): RateCounts {
   const schedules = notificationSchedules(events, window);
   const actions = firstNotificationActions(events, schedules);
-  return { numerator: [...actions.values()].filter((event) => (event.deltaMinutes ?? Number.POSITIVE_INFINITY) <= 5).length, denominator: schedules.length };
+  return { numerator: [...actions.values()].filter((event) => (delta(event) ?? Number.POSITIVE_INFINITY) <= 5).length, denominator: schedules.length };
 }
 
 function focusRate(events: BehaviorEvent[], window: Pick<RangeWindow, 'start' | 'end'>): RateCounts {
-  const starts = new Map<string, BehaviorEvent>();
-  events.filter((event) => event.type === 'focus_started' && event.focusSessionId && withinRange(eventDate(event), window)).forEach((event) => starts.set(event.focusSessionId!, event));
-  const completed = new Set(events.filter((event) => event.type === 'focus_completed' && event.focusSessionId).map((event) => event.focusSessionId!));
-  return { numerator: [...starts.keys()].filter((id) => completed.has(id)).length, denominator: starts.size };
+  const finished = finishedFocusEvents(events).filter(event => withinRange(eventDate(event),window));
+  return {numerator:finished.filter(event => event.type === 'focus_completed').length,denominator:finished.length};
 }
 
 function asRate(id: InsightRate['id'], label: string, detail: string, current: RateCounts, previous: RateCounts): InsightRate {
@@ -290,13 +349,13 @@ function conditionStats(events: BehaviorEvent[], window: Pick<RangeWindow, 'star
     ? [['1', '月'], ['2', '火'], ['3', '水'], ['4', '木'], ['5', '金'], ['6', '土'], ['0', '日']]
     : [['morning', '朝'], ['afternoon', '昼'], ['evening', '夕方'], ['night', '夜']];
   const buckets = new Map(labels.map(([id]) => [id, [] as number[]]));
-  events.filter((event) => event.type === 'departure_started' && typeof event.deltaMinutes === 'number' && withinRange(eventDate(event), window)).forEach((event) => {
+  events.filter((event) => event.type === 'departure_started' && delta(event) !== undefined && withinRange(eventDate(event), window)).forEach((event) => {
     const date = new Date(eventTime(event));
     if (Number.isNaN(date.getTime())) return;
     const id = kind === 'weekday'
       ? String(date.getDay())
       : date.getHours() >= 5 && date.getHours() < 11 ? 'morning' : date.getHours() >= 11 && date.getHours() < 16 ? 'afternoon' : date.getHours() >= 16 && date.getHours() < 20 ? 'evening' : 'night';
-    buckets.get(id)?.push(event.deltaMinutes!);
+    buckets.get(id)?.push(delta(event)!);
   });
   return labels.map(([id, label]) => {
     const values = buckets.get(id) ?? [];
@@ -304,20 +363,20 @@ function conditionStats(events: BehaviorEvent[], window: Pick<RangeWindow, 'star
       id,
       label,
       sampleCount: values.length,
-      onTimePercent: values.length ? Math.round(values.filter((value) => value <= ON_TIME_TOLERANCE_MINUTES).length / values.length * 100) : undefined,
-      averageLateMinutes: values.length ? Math.max(0, average(values) ?? 0) : undefined,
+      onTimePercent: values.length >= MIN_COMPARISON_SAMPLES ? Math.round(values.filter((value) => value <= ON_TIME_TOLERANCE_MINUTES).length / values.length * 100) : undefined,
+      averageLateMinutes: values.length >= MIN_COMPARISON_SAMPLES ? average(values.map(value => Math.max(0,value))) : undefined,
     };
   });
 }
 
 function rangeLabel(window: RangeWindow, range: InsightRange): string {
-  if (range === 'all') return `${shortDate(window.start)}〜今日`;
+  if (range === 'all') return `${shortDate(window.start)}〜今日（保存中の記録・原則90日）`;
   return `${shortDate(window.start)}〜${shortDate(window.end)}`;
 }
 
 function makeTrend(metrics: Record<InsightMetric, InsightMetricSummary>, rates: InsightRate[], window: RangeWindow, range: InsightRange): InsightTrend {
   if (range === 'all' || !window.previousStart || !window.previousEnd) {
-    return { status: 'insufficient', message: '全期間では、変化を比べるための前期間がありません', comparison: '全期間の集計', sampleCount: 0 };
+    return { status: 'insufficient', message: '保存中の全期間では、変化を比べるための前期間がありません', comparison: '保存中の記録を集計（原則90日）', sampleCount: 0 };
   }
   type Candidate = { score: number; status: 'improved' | 'maintain' | 'attention'; message: string; sampleCount: number };
   const candidates: Candidate[] = [];
@@ -339,15 +398,16 @@ function makeTrend(metrics: Record<InsightMetric, InsightMetricSummary>, rates: 
   if (focus.average !== undefined && focus.previousAverage !== undefined && focus.sampleCount >= MIN_COMPARISON_SAMPLES && focus.previousSampleCount >= MIN_COMPARISON_SAMPLES) {
     const difference = focus.average - focus.previousAverage;
     const status = difference >= 3 ? 'improved' : difference <= -3 ? 'attention' : 'maintain';
-    candidates.push({ score: Math.abs(difference), status, message: `集中の実行率が${Math.round(Math.abs(difference))}%${difference >= 0 ? '上がりました' : '下がりました'}`, sampleCount: Math.min(focus.sampleCount, focus.previousSampleCount) });
+    candidates.push({ score: Math.abs(difference), status, message: `集中の実行率が${Math.round(Math.abs(difference))}ポイント${difference >= 0 ? '上がりました' : '下がりました'}`, sampleCount: Math.min(focus.sampleCount, focus.previousSampleCount) });
   }
   rates.forEach((rate) => {
     if (rate.percent === undefined || rate.previousPercent === undefined || rate.denominator < MIN_COMPARISON_SAMPLES || rate.previousDenominator < MIN_COMPARISON_SAMPLES) return;
     const difference = rate.percent - rate.previousPercent;
     const status = difference >= 3 ? 'improved' : difference <= -3 ? 'attention' : 'maintain';
-    candidates.push({ score: Math.abs(difference), status, message: `${rate.label}が${Math.abs(difference)}%${difference >= 0 ? '上がりました' : '下がりました'}`, sampleCount: Math.min(rate.denominator, rate.previousDenominator) });
+    candidates.push({ score: Math.abs(difference), status, message: `${rate.label}が${Math.abs(difference)}ポイント${difference >= 0 ? '上がりました' : '下がりました'}`, sampleCount: Math.min(rate.denominator, rate.previousDenominator) });
   });
-  const best = candidates.sort((left, right) => right.score - left.score)[0];
+  // Fixed metric priority; never rank minutes against percentage points.
+  const best = candidates.find(item => item.status !== 'maintain') ?? candidates[0];
   const bestSampleCount = Math.max(0, ...Object.values(metrics).map((metric) => Math.min(metric.sampleCount, metric.previousSampleCount)));
   if (!best) {
     const remaining = Math.max(1, MIN_COMPARISON_SAMPLES - bestSampleCount);
@@ -357,34 +417,35 @@ function makeTrend(metrics: Record<InsightMetric, InsightMetricSummary>, rates: 
 }
 
 function getSuggestion(events: BehaviorEvent[], plans: DeparturePlan[], window: RangeWindow): InsightSuggestion | undefined {
-  const plansById = new Map(plans.filter((plan) => plan.id).map((plan) => [plan.id!, plan]));
-  const grouped = new Map<string, BehaviorEvent[]>();
-  events.filter((event) => event.type === 'departure_preparation_started' && event.departurePlanId && typeof event.deltaMinutes === 'number' && withinRange(eventDate(event), window)).forEach((event) => {
-    const current = grouped.get(event.departurePlanId!) ?? [];
-    current.push(event);
-    grouped.set(event.departurePlanId!, current);
-  });
-  const candidate = [...grouped.entries()]
-    .map(([planId, records]) => ({ planId, records, averageDelay: average(records.map((record) => record.deltaMinutes!)) ?? 0, plan: plansById.get(planId) }))
-    .filter((item) => item.plan && item.records.length >= MIN_COMPARISON_SAMPLES && item.averageDelay >= 5)
-    .sort((left, right) => right.averageDelay - left.averageDelay)[0];
-  if (!candidate?.plan) return undefined;
-  const current = candidate.plan.preparationMinutes;
-  const next = Math.min(180, current + 10);
-  if (next === current) return undefined;
-  return {
-    id: 'preparation_time',
-    title: '準備時間を10分長くする',
-    reason: `${candidate.plan.title}は、準備開始が平均${Math.round(candidate.averageDelay)}分遅れています`,
-    currentValue: `${current}分`,
-    nextValue: `${next}分`,
-    planId: candidate.plan.id!,
-    currentPreparationMinutes: current,
-    nextPreparationMinutes: next,
-  };
+  const observations = new Map<string,number[]>();
+  for (const start of events) {
+    if (start.type !== 'departure_preparation_started' || !start.departurePlanId || !start.departurePlanDate) continue;
+    const complete = events.find(event => event.type === 'departure_preparation_completed'
+      && event.departurePlanId === start.departurePlanId && event.departurePlanDate === start.departurePlanDate);
+    if (!complete || !withinRange(eventDate(complete),window)) continue;
+    const minutes = (Date.parse(eventTime(complete))-Date.parse(eventTime(start))) / 60000;
+    if (!Number.isFinite(minutes) || minutes < 5 || minutes > 180) continue;
+    const values = observations.get(start.departurePlanId) ?? [];
+    values.push(minutes); observations.set(start.departurePlanId,values);
+  }
+  const candidate = plans.map(plan => ({plan,values:observations.get(plan.id ?? '') ?? []}))
+    .find(({plan,values}) => isArrivalReversePlan(plan) && values.length >= MIN_COMPARISON_SAMPLES
+      && Number.isFinite(plan.preparationMinutes) && (average(values) ?? 0) >= plan.preparationMinutes + 5
+      && plan.preparationMinutes < 180);
+  if (!candidate) return undefined;
+  const current = candidate.plan.preparationMinutes, next = Math.min(180,current+10);
+  return {id:'preparation_time',title:'準備時間を'+(next-current)+'分長くする',
+    reason:candidate.plan.title+'は、実際の準備に平均'+Math.round(average(candidate.values)!)+'分かかっています（'+candidate.values.length+'件）',
+    currentValue:current+'分',nextValue:next+'分',planId:candidate.plan.id!,
+    currentPreparationMinutes:current,nextPreparationMinutes:next};
 }
 
 export function buildInsightDashboard(events: BehaviorEvent[], plans: DeparturePlan[], range: InsightRange, now = new Date()): InsightDashboard {
+  events = recordedEvents(events,now);
+  const due = dueNotificationEvents(events,now);
+  const dueIds = new Set(due.map(event=>event.notificationInstanceId));
+  events = events.filter(event => event.type !== 'notification_scheduled' && event.type !== 'notification_action' && event.type !== 'notification_response'
+    || (event.type === 'notification_scheduled' ? due.includes(event) : dueIds.has(event.notificationInstanceId)));
   const window = getRangeWindow(events, range, now);
   const metrics = {
     preparation: metricSummary(events, 'preparation', window),
@@ -394,9 +455,9 @@ export function buildInsightDashboard(events: BehaviorEvent[], plans: DepartureP
   };
   const previousWindow = window.previousStart && window.previousEnd ? { start: window.previousStart, end: window.previousEnd } : { start: '', end: '' };
   const rates = [
-    asRate('departure', '予定どおり出発', '予定〜5分以内に出発', departureRate(events, window), departureRate(events, previousWindow)),
-    asRate('notification', '5分以内に反応', '通知後5分以内に最初の操作', notificationRate(events, window), notificationRate(events, previousWindow)),
-    asRate('focus', '集中を完走', '開始した集中を最後まで完了', focusRate(events, window), focusRate(events, previousWindow)),
+    asRate('departure', '予定どおり出発', '予定より早い出発〜5分以内の遅れ', departureRate(events, window), departureRate(events, previousWindow)),
+    asRate('notification', '5分以内に反応', '通知後5分以内に最初の回答操作', notificationRate(events, window), notificationRate(events, previousWindow)),
+    asRate('focus', '集中を完走', '終了した集中のうち完走した割合', focusRate(events, window), focusRate(events, previousWindow)),
   ];
   return {
     range,
@@ -431,7 +492,7 @@ export function formatComparison(metric: InsightMetric, current?: number, previo
   if (current === undefined || previous === undefined) return '前期間の記録なし';
   const difference = metric === 'notification' ? previous - current : current - previous;
   if (Math.abs(difference) < 1) return '前期間とほぼ同じ';
-  const suffix = metric === 'focus' ? '%' : '分';
+  const suffix = metric === 'focus' ? 'ポイント' : '分';
   return `前期間より${Math.abs(Math.round(difference))}${suffix}${difference > 0 ? '改善' : '変化あり'}`;
 }
 

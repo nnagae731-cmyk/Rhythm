@@ -30,6 +30,7 @@ export function HomeScreen({
   onSyncEditingChange,
   onOpenFocus,
   initialTab = 'now',
+  onVisibleTabChange,
   photoBackgroundVisible = false,
   todayReviewExists = false,
 
@@ -83,6 +84,7 @@ export function HomeScreen({
   onSyncEditingChange?: (editing: boolean) => void;
   onOpenFocus: () => void;
   initialTab?: 'now' | 'list' | 'routine';
+  onVisibleTabChange?: (tab: 'now' | 'list' | 'routine') => void;
   photoBackgroundVisible?: boolean;
   todayReviewExists?: boolean;
 
@@ -150,6 +152,7 @@ export function HomeScreen({
   const [expandedSubtasks, setExpandedSubtasks] = useState<Record<string, boolean>>({});
   const [listTask, setListTask] = useState<Task | undefined>();
   const [homeTab, setHomeTab] = useState<'now' | 'list' | 'routine'>(initialTab);
+  useEffect(()=>{onVisibleTabChange?.(homeTab);},[homeTab,onVisibleTabChange]);
   const [categoryPickerOpen, setCategoryPickerOpen] = useState(false);
   const [sortPickerOpen, setSortPickerOpen] = useState(false);
   const [sortOrder, setSortOrder] = useState<TaskSortOrder>('recommended');

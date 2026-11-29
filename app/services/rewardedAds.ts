@@ -4,6 +4,7 @@ import mobileAds, {
   RewardedAdEventType,
   TestIds,
 } from 'react-native-google-mobile-ads';
+import {beginFullscreenAd,endFullscreenAd,noteRewardViewed} from './adSessionGate';
 
 let initialized = false;
 let rewardedRequestActive = false;
@@ -70,6 +71,7 @@ export function showTestRewardedAd(onEarned?: () => void): Promise<boolean> {
   if (rewardedRequestActive) {
     return Promise.resolve(false);
   }
+  if (!beginFullscreenAd('rewarded')) return Promise.resolve(false);
   rewardedRequestActive = true;
   return (async () => {
     let initializationTimeout: ReturnType<typeof setTimeout> | undefined;
@@ -110,6 +112,7 @@ export function showTestRewardedAd(onEarned?: () => void): Promise<boolean> {
       let earned = false;
       let unsubscribeLoaded: () => void = () => undefined;
       let unsubscribeReward: () => void = () => undefined;
+      let unsubscribeOpened: () => void = () => undefined;
       let unsubscribeClosed: () => void = () => undefined;
       let unsubscribeError: () => void = () => undefined;
       let loadTimeoutId: ReturnType<typeof setTimeout> | undefined;
@@ -121,6 +124,7 @@ export function showTestRewardedAd(onEarned?: () => void): Promise<boolean> {
         if (showWatchdogId) clearTimeout(showWatchdogId);
         unsubscribeLoaded();
         unsubscribeReward();
+        unsubscribeOpened();
         unsubscribeClosed();
         unsubscribeError();
         rewardedRequestActive = false;
@@ -148,12 +152,14 @@ export function showTestRewardedAd(onEarned?: () => void): Promise<boolean> {
         unsubscribeReward = rewardedAd.addAdEventListener(RewardedAdEventType.EARNED_REWARD, () => {
           if (settled || earned) return;
           earned = true;
+          noteRewardViewed();
           // Record entitlement evidence immediately, not after CLOSED. The
           // caller handles asynchronous persistence failures without losing
           // the fact that this ad was already earned.
           try { onEarned?.(); } catch (error) { console.warn('[Ads] Earned receipt could not be recorded.', error); }
           if (__DEV__) console.log('[Ads] earned');
         });
+        if(AdEventType.OPENED)unsubscribeOpened=rewardedAd.addAdEventListener(AdEventType.OPENED,()=>noteRewardViewed());
         unsubscribeClosed = rewardedAd.addAdEventListener(AdEventType.CLOSED, () => {
           if (__DEV__) console.log('[Ads] closed');
           finish(earned);
@@ -176,5 +182,5 @@ export function showTestRewardedAd(onEarned?: () => void): Promise<boolean> {
         finish(false);
       }
     });
-  })();
+  })().finally(()=>endFullscreenAd('rewarded'));
 }

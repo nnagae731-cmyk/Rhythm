@@ -97,7 +97,7 @@ export function useFocusController({ tasks, designMode, chicPalette, backgroundI
     focusElapsedStartAtRef.current = undefined;
     onFocusStateChange?.(undefined);
     onFocusActivityChange?.(undefined);
-    behaviorCallbackRef.current(createFocusCompletedBehaviorEvent({ sessionId: activeSession.id, taskId: activeSession.taskId, taskTitle: activeSession.taskTitle, plannedDurationMinutes: activeSession.plannedDurationMinutes, focusStartedAt: activeSession.startedAt, actualAt }));
+    behaviorCallbackRef.current(createFocusCompletedBehaviorEvent({ sessionId: activeSession.id, taskId: activeSession.taskId, taskTitle: activeSession.taskTitle, plannedDurationMinutes: activeSession.plannedDurationMinutes, focusStartedAt: activeSession.startedAt, actualAt, activeDurationMinutes: activeSession.plannedDurationMinutes }));
     setRunning(false);
     onFocusRunningChange?.(false);
     setSecondsLeft(0);
@@ -114,6 +114,8 @@ export function useFocusController({ tasks, designMode, chicPalette, backgroundI
   const stopActiveSession = React.useCallback(() => {
     const activeSession = sessionRef.current;
     if (!activeSession) return;
+    const remainingSeconds = endAtRef.current === undefined ? pausedSecondsRef.current : Math.max(0, (endAtRef.current - Date.now()) / 1000);
+    const activeDurationMinutes = Math.max(0, activeSession.plannedDurationMinutes - remainingSeconds / 60);
     sessionRef.current = undefined;
     startGenerationRef.current += 1;
     endAtRef.current = undefined;
@@ -122,7 +124,7 @@ export function useFocusController({ tasks, designMode, chicPalette, backgroundI
     onFocusActivityChange?.(undefined);
     onFocusRunningChange?.(false);
     void cancelFocusNotification(activeSession.id).catch(error => console.warn('Focus notification cancellation failed.', error));
-    behaviorCallbackRef.current(createFocusStoppedEvent({ sessionId: activeSession.id, taskId: activeSession.taskId, taskTitle: activeSession.taskTitle, plannedDurationMinutes: activeSession.plannedDurationMinutes, focusStartedAt: activeSession.startedAt, actualAt: new Date() }));
+    behaviorCallbackRef.current(createFocusStoppedEvent({ sessionId: activeSession.id, taskId: activeSession.taskId, taskTitle: activeSession.taskTitle, plannedDurationMinutes: activeSession.plannedDurationMinutes, focusStartedAt: activeSession.startedAt, actualAt: new Date(), activeDurationMinutes }));
   }, [cancelFocusNotification, onFocusActivityChange, onFocusRunningChange, onFocusStateChange]);
 
   useEffect(() => {

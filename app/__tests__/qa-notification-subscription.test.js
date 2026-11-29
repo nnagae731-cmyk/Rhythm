@@ -251,7 +251,7 @@ test.each([['STILL_PREPARING','ten_minutes'],['RECOVER','late_warning']])('本�
  await act(async()=>listener(response(action,data)));
  await waitFor(()=>expect(view.UNSAFE_getByType(RecoveryModal).props.visible).toBe(true));
  expect(view.UNSAFE_getByType(RecoveryModal).props.plan.id).toBe(plan.id);
- const saved=await rhythm.loadRhythmState();expect(saved.behaviorEvents??[]).toHaveLength(0);expect(saved.departureCheckIns).toHaveLength(0);expect(saved.departurePlans.find(p=>p.id===plan.id)).toEqual(plan);
+ const saved=await rhythm.loadRhythmState();expect((saved.behaviorEvents??[]).filter(event=>!['notification_scheduled','notification_cancelled','notification_analytics_paused'].includes(event.type)&&event.type!=='notification_response')).toHaveLength(0);expect(saved.departureCheckIns).toHaveLength(0);expect(saved.departurePlans.find(p=>p.id===plan.id)).toEqual(plan);
  act(()=>view.UNSAFE_getByType(RecoveryModal).props.onClose());
  await act(async()=>listener(response(action,data)));
  expect(view.UNSAFE_queryAllByType(RecoveryModal).some(node=>node.props.visible)).toBe(false);
@@ -263,7 +263,7 @@ test('Freeでは新しい立て直し通知操作もPremiumを迂回しない',a
  const listener=Notifications.addNotificationResponseReceivedListener.mock.calls[0][0];
  await act(async()=>listener(response('RECOVER',{departurePlanId:plan.id,departureDate:date,departureRevision:departureNotificationRevision(plan),departureStage:'late_warning'})));
  expect(view.UNSAFE_queryAllByType(RecoveryModal).some(node=>node.props.visible)).toBe(false);
- expect((await rhythm.loadRhythmState()).behaviorEvents??[]).toHaveLength(0);
+ expect(((await rhythm.loadRhythmState()).behaviorEvents??[]).filter(event=>!['notification_scheduled','notification_cancelled','notification_analytics_paused'].includes(event.type))).toHaveLength(0);
 },60000);
 
 test('復元前の立て直し通知も復元後に検証して対象予定へ渡し、行動記録は作らない',async()=>{
@@ -281,7 +281,7 @@ test('復元前の立て直し通知も復元後に検証して対象予定へ�
   await waitFor(()=>expect(view.queryAllByText(task.title).length+view.UNSAFE_queryAllByType(TimelineScreen).length).toBeGreaterThan(0),{timeout:10000});
   const skip=view.queryByText('今日はしない');if(skip)require('@testing-library/react-native').fireEvent.press(skip);
   await waitFor(()=>expect(view.UNSAFE_getByType(RecoveryModal).props.visible).toBe(true));
-  expect(view.UNSAFE_getByType(RecoveryModal).props.plan.id).toBe(plan.id);expect((await read()).behaviorEvents??[]).toHaveLength(0);
+  expect(view.UNSAFE_getByType(RecoveryModal).props.plan.id).toBe(plan.id);expect(((await read()).behaviorEvents??[]).filter(event=>!['notification_scheduled','notification_cancelled','notification_analytics_paused'].includes(event.type)&&event.type!=='notification_response')).toHaveLength(0);
  } finally {release();}
 },60000);
 
@@ -424,7 +424,7 @@ test('未解決マーカーがなくても復帰時に未来の予定を再照�
   act(()=>callbacks.forEach(callback=>callback('active')));
   await waitFor(()=>expect(Notifications.scheduleNotificationAsync.mock.calls).toHaveLength(5));
   expect(Notifications.cancelScheduledNotificationAsync.mock.calls.filter(([id])=>id==='foreground-plan-only')).toHaveLength(1);
-  expect((await rhythm.loadRhythmState()).behaviorEvents??[]).toHaveLength(0);
+  expect(((await rhythm.loadRhythmState()).behaviorEvents??[]).filter(event=>!['notification_scheduled','notification_cancelled','notification_analytics_paused'].includes(event.type))).toHaveLength(0);
  }finally{if(original)spy.mockImplementation(original);else spy.mockReset();}
 },60000);
 
@@ -459,7 +459,8 @@ test('通常の30秒更新では再予約せず、同日内の大きな時計変
   expect(Notifications.cancelScheduledNotificationAsync.mock.calls.some(([id])=>id==='clock-plan-only')).toBe(false);
   jest.setSystemTime(new Date('2026-11-29T10:20:00'));await act(async()=>jest.advanceTimersByTime(30000));
   await waitFor(()=>expect(Notifications.scheduleNotificationAsync.mock.calls).toHaveLength(5));
-  expect((await rhythm.loadRhythmState()).behaviorEvents??[]).toHaveLength(0);
+  // Reservation tracking is not an actual preparation/departure fact.
+  expect(((await rhythm.loadRhythmState()).behaviorEvents??[]).filter(event=>!['notification_scheduled','notification_cancelled','notification_analytics_paused'].includes(event.type))).toHaveLength(0);
  }finally{view?.unmount();jest.useRealTimers();}
 },60000);
 
@@ -480,7 +481,7 @@ test('予約待ち中の時計変更は古い世代の後続予約を止め、�
   await waitFor(()=>expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledTimes(6));
   await waitFor(()=>expect(Notifications.cancelScheduledNotificationAsync).toHaveBeenCalledWith('before-clock-jump'));
   await waitFor(async()=>expect(await require('../features/notifications/pendingReconciliation').pendingNotificationReconciliations('departure')).toEqual([]));
-  expect((await rhythm.loadRhythmState()).behaviorEvents??[]).toHaveLength(0);
+  expect(((await rhythm.loadRhythmState()).behaviorEvents??[]).filter(event=>!['notification_scheduled','notification_cancelled','notification_analytics_paused'].includes(event.type))).toHaveLength(0);
  }finally{release();view?.unmount();jest.useRealTimers();}
 },60000);
 

@@ -161,7 +161,7 @@ function ProgressRing({ rate, designMode, chicPalette }: { rate: InsightRate; de
       <Text style={[styles.ringValue, { color: theme.colors.primaryText }]}>{rate.percent === undefined ? '—' : `${rate.percent}%`}</Text>
     </View>
     <Text style={[styles.rateLabel, { color: theme.colors.primaryText }]}>{rate.label}</Text>
-    <Text style={[styles.rateDetail, { color: theme.colors.secondaryText }]}>{rate.percent === undefined ? '記録なし' : `${rate.numerator} / ${rate.denominator}`}</Text>
+    <Text style={[styles.rateDetail, { color: theme.colors.secondaryText }]}>{rate.percent === undefined ? '記録なし' : `${rate.numerator} / ${rate.denominator} ・ ${rate.detail}`}</Text>
   </View>;
 }
 
@@ -177,8 +177,8 @@ function LineChart({ points, metric, selectedDate, onSelect, designMode, chicPal
   const rawMin = Math.min(...values);
   const rawMax = Math.max(...values);
   const range = Math.max(2, rawMax - rawMin);
-  const min = rawMin - range * 0.16;
-  const max = rawMax + range * 0.16;
+  const min = baseline === undefined ? Math.max(0,rawMin-range*0.16) : rawMin-range*0.16;
+  const max = metric === 'focus' ? Math.min(100,rawMax+range*0.16) : rawMax+range*0.16;
   const plotWidth = width - padding.left - padding.right;
   const plotHeight = height - padding.top - padding.bottom;
   const xFor = (index: number) => points.length === 1 ? padding.left + plotWidth / 2 : padding.left + index / (points.length - 1) * plotWidth;
@@ -214,18 +214,18 @@ function ConditionChart({ data, designMode, chicPalette }: { data: InsightCondit
       <View style={[styles.conditionRail, { backgroundColor: designMode === 'dark' ? '#20293A' : theme.colors.secondarySurface, borderColor: theme.colors.border }]}><View style={[styles.conditionFill, { height: `${fill}%`, backgroundColor: theme.colors.primaryAccent }]} /></View>
       <Text style={[styles.conditionLabel, { color: theme.colors.primaryText }]}>{item.label}</Text>
       <Text style={[styles.conditionMeta, { color: theme.colors.secondaryText }]}>{item.onTimePercent === undefined ? '—' : `${item.onTimePercent}%`}</Text>
-      <Text style={[styles.conditionMeta, { color: theme.colors.secondaryText }]}>{item.averageLateMinutes === undefined ? '記録なし' : item.averageLateMinutes > 0 ? `平均${Math.round(item.averageLateMinutes)}分遅れ` : '予定どおり'}</Text>
+      <Text style={[styles.conditionMeta, { color: theme.colors.secondaryText }]}>{item.averageLateMinutes === undefined ? (item.sampleCount ? `記録不足（${item.sampleCount}件）` : '記録なし') : item.averageLateMinutes > 0 ? `平均${Math.round(item.averageLateMinutes)}分遅れ` : '予定どおり'}</Text>
     </View>;
   })}</View>;
 }
 
-function InsightDashboardView({ onStartRecords, events, tasks, plans, designMode, chicPalette, onApplySuggestion, behaviorOnly = false }: { events: BehaviorEvent[]; tasks: Task[]; plans: DeparturePlan[]; designMode: DesignMode; chicPalette?: ChicThemePalette; onApplySuggestion: (suggestion: InsightSuggestion) => void; behaviorOnly?: boolean; onStartRecords?: () => void }) {
+function InsightDashboardView({ now = new Date(), onStartRecords, events, tasks, plans, designMode, chicPalette, onApplySuggestion, behaviorOnly = false }: { now?: Date; events: BehaviorEvent[]; tasks: Task[]; plans: DeparturePlan[]; designMode: DesignMode; chicPalette?: ChicThemePalette; onApplySuggestion: (suggestion: InsightSuggestion) => void; behaviorOnly?: boolean; onStartRecords?: () => void }) {
   const [range, setRange] = useState<InsightRange>('30d');
   const [metric, setMetric] = useState<InsightMetric>('preparation');
   const [conditionView, setConditionView] = useState<InsightConditionView>('weekday');
   const [selectedPointDate, setSelectedPointDate] = useState<string>();
   const [suggestionOpen, setSuggestionOpen] = useState(false);
-  const dashboard = useMemo(() => buildInsightDashboard(events, plans, range), [events, plans, range]);
+  const dashboard = useMemo(() => buildInsightDashboard(events, plans, range, now), [events, plans, range, now.getTime()]);
   const theme = getThemeTokens(designMode, chicPalette?.id ?? 'cool');
   const activeMetric = dashboard.metrics[metric];
   const hasDashboardData = Object.values(dashboard.metrics).some(item => item.sampleCount > 0) || dashboard.rates.some(item => item.denominator > 0) || dashboard.notificationResponses.total > 0 || dashboard.weekdayConditions.some(item => item.sampleCount > 0);
@@ -247,10 +247,10 @@ function InsightDashboardView({ onStartRecords, events, tasks, plans, designMode
     </DashboardCard>
 
     {!behaviorOnly && <DashboardCard designMode={designMode} chicPalette={chicPalette}>
-      <View style={styles.cardTitleRow}><View><Text style={[styles.dashboardTitle, { color: theme.colors.primaryText }]}>時間の変化</Text><Text style={[styles.dashboardCaption, { color: theme.colors.secondaryText }]}>予定どおりは基準線の0です</Text></View><Text style={[styles.metricAverage, { color: theme.colors.primaryAccent }]}>{formatMetricAverage(metric, activeMetric.average)}</Text></View>
+      <View style={styles.cardTitleRow}><View><Text style={[styles.dashboardTitle, { color: theme.colors.primaryText }]}>時間の変化</Text><Text style={[styles.dashboardCaption, { color: theme.colors.secondaryText }]} >{metric === 'focus' ? '実行率（%）・終了した集中のみ' : metric === 'notification' ? '通知予定から最初の操作まで（分）' : '予定との差（分）・0が予定どおり'}</Text></View><Text style={[styles.metricAverage, { color: theme.colors.primaryAccent }]}>{formatMetricAverage(metric, activeMetric.average)}</Text></View>
       <View style={styles.metricSwitcher}>{([['preparation', '準備'], ['departure', '出発'], ['notification', '通知'], ['focus', '集中']] as [InsightMetric, string][]).map(([id, label]) => <Pressable key={id} onPress={() => { setMetric(id); setSelectedPointDate(undefined); }} style={[styles.metricSwitch, { borderColor: theme.colors.border, backgroundColor: isDark ? '#20293A' : theme.colors.secondarySurface }, metric === id && { backgroundColor: theme.colors.primaryAccent, borderColor: theme.colors.primaryAccent }]}><Text style={[styles.metricSwitchText, { color: metric === id ? onAccent : theme.colors.secondaryText }]}>{label}</Text></Pressable>)}</View>
       <LineChart points={activeMetric.points} metric={metric} selectedDate={selectedPointDate} onSelect={setSelectedPointDate} designMode={designMode} chicPalette={chicPalette} />
-      <View style={[styles.chartFooter, { borderTopColor: theme.colors.border }]}><Text style={[styles.chartFooterText, { color: theme.colors.secondaryText }]}>平均 {formatMetricAverage(metric, activeMetric.average)}</Text><Text style={[styles.chartFooterText, { color: theme.colors.secondaryText }]}>{formatComparison(metric, activeMetric.average, activeMetric.previousAverage)}</Text></View>
+      <View style={[styles.chartFooter, { borderTopColor: theme.colors.border }]}><Text style={[styles.chartFooterText, { color: theme.colors.secondaryText }]}>{formatMetricAverage(metric, activeMetric.average)}</Text><Text style={[styles.chartFooterText, { color: theme.colors.secondaryText }]}>{formatComparison(metric, activeMetric.average, activeMetric.previousAverage)}</Text></View>
     </DashboardCard>}
 
     <DashboardCard designMode={designMode} chicPalette={chicPalette}>
@@ -261,20 +261,20 @@ function InsightDashboardView({ onStartRecords, events, tasks, plans, designMode
     <DashboardCard designMode={designMode} chicPalette={chicPalette}>
       <Text style={[styles.dashboardTitle, { color: theme.colors.primaryText }]}>通知後の行動</Text>
       {dashboard.notificationResponses.total === 0 ? <Text style={[styles.emptyDashboardCopy, { color: theme.colors.secondaryText }]}>この期間の通知記録はまだありません</Text> : <>
-        <View style={styles.stackedBar}>{([['completed', '完了', theme.colors.success], ['later', 'あとで', theme.colors.primaryAccent], ['noResponse', '反応なし', isDark ? '#536077' : '#C6CDD9']] as const).map(([id, label, color]) => {
+        <View style={styles.stackedBar}>{([['completed', '操作', theme.colors.success], ['later', '延期', theme.colors.primaryAccent], ['noResponse', '反応なし', isDark ? '#536077' : '#C6CDD9']] as const).map(([id, label, color]) => {
           const count = dashboard.notificationResponses[id];
           if (!count) return null;
           return <View key={id} style={{ flex: count, backgroundColor: color }} />;
         })}</View>
-        <View style={styles.legendRow}>{([['completed', '完了', theme.colors.success], ['later', 'あとで', theme.colors.primaryAccent], ['noResponse', '反応なし', isDark ? '#536077' : '#C6CDD9']] as const).map(([id, label, color]) => <View key={id} style={styles.legendItem}><View style={[styles.legendDot, { backgroundColor: color }]} /><Text style={[styles.legendText, { color: theme.colors.secondaryText }]}>{label} {dashboard.notificationResponses[id]}件</Text></View>)}</View>
-        <Text style={[styles.dashboardCaption, { color: theme.colors.secondaryText }]}>同じ通知への複数操作は、最初の操作だけを集計しています</Text>
+        <View style={styles.legendRow}>{([['completed', '操作', theme.colors.success], ['later', '延期', theme.colors.primaryAccent], ['noResponse', '反応なし', isDark ? '#536077' : '#C6CDD9']] as const).map(([id, label, color]) => <View key={id} style={styles.legendItem}><View style={[styles.legendDot, { backgroundColor: color }]} /><Text style={[styles.legendText, { color: theme.colors.secondaryText }]}>{label} {dashboard.notificationResponses[id]}件</Text></View>)}</View>
+        <Text style={[styles.dashboardCaption, { color: theme.colors.secondaryText }]}>最初の通知操作を集計し、実際の行動完了とは区別します。反応なしは予定時刻から5分経過した有効な予約のみ（実配信は確認できません）。旧履歴の未操作・取消不明分は除外します</Text>
       </>}
     </DashboardCard>
 
     <DashboardCard designMode={designMode} chicPalette={chicPalette}>
       <View style={styles.cardTitleRow}><View><Text style={[styles.dashboardTitle, { color: theme.colors.primaryText }]}>曜日・時間帯別の傾向</Text><Text style={[styles.dashboardCaption, { color: theme.colors.secondaryText }]}>出発記録をもとに表示します</Text></View><View style={styles.conditionSwitch}>{([['weekday', '曜日'], ['timeOfDay', '時間帯']] as [InsightConditionView, string][]).map(([id, label]) => <Pressable key={id} onPress={() => setConditionView(id)} style={[styles.conditionSwitchButton, conditionView === id && { backgroundColor: theme.colors.primaryAccent }]}><Text style={[styles.conditionSwitchText, { color: conditionView === id ? onAccent : theme.colors.secondaryText }]}>{label}</Text></Pressable>)}</View></View>
       <ConditionChart data={conditionData} designMode={designMode} chicPalette={chicPalette} />
-      <Text style={[styles.dashboardCaption, { color: theme.colors.secondaryText }]}>記録が少ない曜日・時間帯は、傾向として断定しません</Text>
+      <Text style={[styles.dashboardCaption, { color: theme.colors.secondaryText }]}>各区分3件以上で表示します。平均遅れは早めの出発で相殺せず、遅れ0分も含めた平均です</Text>
     </DashboardCard>
 
     {dashboard.suggestion && <DashboardCard designMode={designMode} chicPalette={chicPalette} style={[styles.suggestionCard, { borderColor: theme.colors.primaryAccent }]}>
@@ -318,6 +318,7 @@ export function AnalysisScreen({
   onStartRoutine,
   initialTab,
   previewKind,
+  now,
 }: {
   events: BehaviorEvent[];
   tasks: Task[];
@@ -340,6 +341,7 @@ export function AnalysisScreen({
   onStartRoutine?: () => void;
   initialTab?: AnalysisTab;
   previewKind?: 'time' | 'behavior';
+  now?: Date;
 }) {
   const [tab, setTab] = useState<AnalysisTab>(initialTab ?? 'records');
   useEffect(() => {
@@ -398,7 +400,7 @@ export function AnalysisScreen({
       ) : tab === 'insights' && !premium ? (
         <PremiumGate designMode={designMode} chicPalette={chicPalette} chicPattern={chicPattern} PatternDecor={PatternDecor} onPremium={() => onPremium('time')} />
       ) : tab === 'insights' ? (
-        <InsightDashboardView onStartRecords={onStartRecords} events={events} tasks={tasks} plans={departurePlans} designMode={designMode} chicPalette={chicPalette} onApplySuggestion={onApplySuggestion} behaviorOnly={previewKind === 'behavior'} />
+        <InsightDashboardView now={now} onStartRecords={onStartRecords} events={events} tasks={tasks} plans={departurePlans} designMode={designMode} chicPalette={chicPalette} onApplySuggestion={onApplySuggestion} behaviorOnly={previewKind === 'behavior'} />
       ) : tab === 'routine' ? (
         <RoutineProgressPanel onStartRoutine={onStartRoutine} events={events} tasks={tasks} designMode={designMode} chicPalette={chicPalette} onRemoveRoutine={onRemoveRoutine} routineArchives={routineArchives} onResumeRoutine={onResumeRoutine} onDeleteRoutineArchive={onDeleteRoutineArchive} />
       ) : null}

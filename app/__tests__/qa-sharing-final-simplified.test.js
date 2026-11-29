@@ -25,6 +25,7 @@ test.each(['minimal','dark','chic','photo'])('個人メモを閲覧・編集で�
  expect(view.queryByLabelText('個人予定のメモ')).toBeNull();
  const props=view.UNSAFE_getByType(DeparturePlanForm).props;view.unmount();const onChange=jest.fn();
  const personal=render(<DeparturePlanForm {...props} sharedOnly={false} plan={{...props.plan,title:'個人予定',note:'自分だけのメモ'}} onChange={onChange}/>);
+ expect(personal.queryByLabelText('個人予定のメモ')).toBeNull();fireEvent.press(personal.getByLabelText('予定のメモを開く'));
  expect(personal.getByLabelText('個人予定のメモ').props.value).toBe('自分だけのメモ');
  expect(personal.getByLabelText('個人予定のメモ').props.maxLength).toBe(10000);
  fireEvent.changeText(personal.getByLabelText('個人予定のメモ'),'編集後\n2行目');expect(onChange).toHaveBeenCalledWith(expect.objectContaining({note:'編集後\n2行目'}));

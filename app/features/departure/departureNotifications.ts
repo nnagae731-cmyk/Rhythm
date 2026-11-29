@@ -2,14 +2,17 @@ import * as Notifications from 'expo-notifications';
 import { enqueueNotificationOperation } from '../notifications/notificationOperationQueue';
 import { reconcileNotificationOperation } from '../notifications/pendingReconciliation';
 
-async function cancelPendingDepartureNotificationsUnsafe(planId: string) {
+async function cancelPendingDepartureNotificationsUnsafe(planId: string, onCancelled?: (instanceId: string) => void) {
   const pending = await Notifications.getAllScheduledNotificationsAsync();
   const matches = pending.filter((request) => request.content.data?.departurePlanId === planId);
-  await Promise.all(matches.map((request) => Notifications.cancelScheduledNotificationAsync(request.identifier)));
+  await Promise.all(matches.map(async (request) => {
+    await Notifications.cancelScheduledNotificationAsync(request.identifier);
+    onCancelled?.(String(request.content.data?.notificationInstanceId ?? request.identifier));
+  }));
 }
 
-export async function cancelPendingDepartureNotifications(planId: string) {
-  return enqueueNotificationOperation(`departure:${planId}`, () => reconcileNotificationOperation('departure', planId, () => cancelPendingDepartureNotificationsUnsafe(planId)));
+export async function cancelPendingDepartureNotifications(planId: string, onCancelled?: (instanceId: string) => void) {
+  return enqueueNotificationOperation(`departure:${planId}`, () => reconcileNotificationOperation('departure', planId, () => cancelPendingDepartureNotificationsUnsafe(planId, onCancelled)));
 }
 
 export { cancelPendingDepartureNotificationsUnsafe };

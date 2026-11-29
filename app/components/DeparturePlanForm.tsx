@@ -1,7 +1,7 @@
 import Svg, { Path, Rect } from 'react-native-svg';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, InteractionManager, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, InteractionManager, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { BehaviorEvent } from '../behaviorEvents';
 import { getDeparturePlanMode, getPlanScheduledTime, isArrivalReversePlan, isDepartureReminderPlan } from '../features/departure/departurePlanMode';
 import { recommendPreparationMinutes } from '../features/departure/preparationLearning';
@@ -42,6 +42,9 @@ type Props = {
   pageLayout?: boolean;
   registrationTarget?: React.ReactNode;
   onRequestPremium?: (featureId?: PremiumGuideFeatureId) => void;
+  onAddCard?: () => void;
+  inlineCard?: boolean;
+  inlineDetailsExpanded?: boolean;
 };
 
 const DEFAULT_PREPARATION_MINUTES = 30;
@@ -82,8 +85,13 @@ export function DeparturePlanForm({
   pageLayout = false,
   registrationTarget,
   onRequestPremium,
+  onAddCard,
+  inlineCard=false,
+  inlineDetailsExpanded=false,
 }: Props) {
   const theme = getThemeTokens(designMode, chicPalette?.id ?? 'cool');
+  const {width,fontScale}=useWindowDimensions();
+  const stackedDateTime=width<390||fontScale>1.3;
   const isDark = designMode === 'dark';
   const isDesign = designMode === 'chic' || designMode === 'photo';
   const usesDarkInputSurface = isDark || (designMode === 'chic' && chicPalette?.id === 'nightSky');
@@ -94,6 +102,8 @@ export function DeparturePlanForm({
   const resolvedDestination = getMapSearchTarget(plan);
   const onAccent = isDesign && chicPalette ? chicPalette.onAccent : isDark ? theme.colors.screenBackground : '#FFFFFF';
   const [showDatePicker, setShowDatePicker] = useState(false);
+  const [memoExpanded, setMemoExpanded] = useState(false);
+  useEffect(()=>setMemoExpanded(false),[plan.id]);
   const [showTimePicker, setShowTimePicker] = useState(false);
   const [showEndTimePicker, setShowEndTimePicker] = useState(false);
   const [durationEditor, setDurationEditor] = useState<DurationEditor>();
@@ -101,10 +111,8 @@ export function DeparturePlanForm({
   const [learningMessage, setLearningMessage] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [destinationExpanded, setDestinationExpanded] = useState(Boolean(plan.destination) || mode !== 'calendar_only');
   // Switch records/modes without collapsing the section while the user types.
   useEffect(() => {
-    setDestinationExpanded(Boolean(plan.destination) || mode !== 'calendar_only');
     setSubmitError(null);
   }, [plan.id, mode]);
   const submittingRef = useRef(false);
@@ -149,7 +157,7 @@ export function DeparturePlanForm({
     if (canUseReverse && !manuallyAdjustedPreparationRef.current) setLearningMessage(recommendation.message);
   }, [canUseReverse, recommendation.message]);
 
-  const updatePlan = (patch: Partial<DeparturePlan>) => onChange({ ...plan, ...patch });
+  const updatePlan = (patch: Partial<DeparturePlan>) => {if(submittingRef.current||submitDisabled)return;onChange({ ...plan, ...patch });};
   const closeThenPremium = (featureId?: PremiumGuideFeatureId) => {
     if (onRequestPremium) { onRequestPremium(featureId); return; }
     onClose();
@@ -261,11 +269,11 @@ export function DeparturePlanForm({
 
 
     <View style={[styles.sectionCard, panel]}>
-      <View style={styles.labelRow}><Text style={[styles.fieldLabel, fieldText]}>予定名</Text><Text style={[styles.required, { color: theme.colors.primaryAccent }]}>必須</Text></View>
+      <View style={styles.labelRow}><Text style={[styles.fieldLabel, fieldText]}>予定名</Text>{onAddCard&&!plan.id&&!sharedOnly?<Pressable accessibilityRole="button" accessibilityLabel="予定を追加" onPress={onAddCard} disabled={submitting||submitDisabled} style={{minHeight:44,justifyContent:'center'}}><Text style={{color:theme.colors.primaryAccent,fontWeight:'700'}}>＋ 予定を追加</Text></Pressable>:<Text style={[styles.required,{color:theme.colors.primaryAccent}]}>必須</Text>}</View>
       <TextInput
         style={[styles.titleInput, input, { minHeight: 56, maxHeight: 132, paddingVertical: 12, textAlignVertical: 'top' }]}
         multiline
-        editable={!submitting}
+        editable={!submitting&&!submitDisabled}
         value={plan.title}
         onChangeText={(title) => updatePlan({ title })}
         placeholder="例：友人と待ち合わせ"
@@ -273,15 +281,34 @@ export function DeparturePlanForm({
         returnKeyType="done"
         submitBehavior="blurAndSubmit"
       />
-      <View style={styles.dateTimeRow}>
-        <View style={styles.dateTimeField}>
+      <View testID="plan-destination-section">
+        <View style={[styles.labelRow,{flexWrap:'wrap',gap:8}]}>
+          <Text style={[styles.fieldLabel,fieldText]}>目的地 <Text style={[styles.optional,secondaryText]}>任意</Text></Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="地図で確認する" accessibilityState={{disabled:!plan.destination?.trim()}} disabled={!plan.destination?.trim()||submitting} onPress={()=>void openMapSearch(getMapSearchTarget(plan))} style={{minHeight:44,flexDirection:'row',alignItems:'center',gap:6,opacity:plan.destination?.trim()?1:0.45}}>
+            <Svg width={18} height={18} viewBox="0 0 24 24" accessible={false}><Path d="M12 21s7-6 7-12A7 7 0 0 0 5 9c0 6 7 12 7 12z" stroke={theme.colors.primaryAccent} strokeWidth={1.8} fill="none"/></Svg>
+            <Text style={{color:theme.colors.primaryAccent,fontWeight:'700'}}>地図で確認する</Text>
+          </Pressable>
+        </View>
+      <TextInput
+        style={[styles.titleInput, input]}
+        editable={!submitting&&!submitDisabled}
+        value={plan.destination ?? ''}
+        onChangeText={(destination) => updatePlan({ destination })}
+        placeholder="例：東京"
+        placeholderTextColor={theme.colors.secondaryText}
+      />
+
+      {!sharedOnly && plan.destination?.trim() ? <TravelAppLaunchActions settings={travelApps} category="transit" destination={resolvedDestination} planTier={planTier} designMode={designMode} chicPalette={chicPalette} onPremium={closeThenPremium} onOpenSettings={onOpenTravelAppSettings} /> : null}
+      </View>
+      <View testID="plan-date-time-row" style={[styles.dateTimeRow,{flexDirection:stackedDateTime?'column':'row',flexWrap:'wrap'}]}>
+        <View style={[styles.dateTimeField,stackedDateTime&&{flex:0,width:'100%'}]}>
           <View style={styles.labelRow}><Text style={[styles.fieldLabel, fieldText]}>日付</Text><Text style={[styles.required, { color: theme.colors.primaryAccent }]}>必須</Text></View>
           <Pressable style={[styles.dateTimeButton, input]} onPress={() => setShowDatePicker((current) => !current)}>
             <Svg testID="plan-date-calendar-icon" width={20} height={20} viewBox="0 0 24 24" accessible={false}><Rect x="3" y="5" width="18" height="16" rx="3" fill="none" stroke={theme.colors.primaryAccent} strokeWidth={1.8} /><Path d="M7 3v4M17 3v4M3 11h18M7 15h2M12 15h2M7 18h2" fill="none" stroke={theme.colors.primaryAccent} strokeWidth={1.8} strokeLinecap="round" /></Svg>
             <Text style={[styles.dateTimeValue, fieldText]}>{formatLiveDate(dateForReminder(plan.date, pickerTime))}</Text>
           </Pressable>
         </View>
-        <View style={styles.dateTimeField}>
+        <View style={[styles.dateTimeField,stackedDateTime&&{flex:0,width:'100%'}]}>
           <View style={styles.labelRow}><Text style={[styles.fieldLabel, fieldText]}>{isReverse ? '到着時刻' : isDirectDeparture ? '出発時刻' : '予定時刻'}</Text><Text style={[styles.required, { color: theme.colors.primaryAccent }]}>必須</Text></View>
           <Pressable disabled={isAllDay} style={[styles.dateTimeButton, input, isAllDay && { opacity: 0.7 }]} onPress={() => setShowTimePicker((current) => !current)}>
             <Text style={[styles.dateTimeIcon, { color: theme.colors.primaryAccent }]}>◷</Text>
@@ -345,38 +372,12 @@ export function DeparturePlanForm({
       />}</>}
     </View>
 
-    <View style={[styles.sectionCard, panel]}>
-      <Pressable accessibilityRole="button" accessibilityLabel="目的地の設定" accessibilityState={{ expanded: destinationExpanded }} onPress={() => setDestinationExpanded((value) => !value)} style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}><Text style={[styles.cardTitle, fieldText, { marginBottom: 0 }]}>目的地（任意）</Text><Text style={{ color: theme.colors.primaryAccent, fontSize: 18 }}>{destinationExpanded ? '⌃' : '⌄'}</Text></Pressable>
-      {destinationExpanded ? <View>
-      <View style={styles.labelRow}><Text style={[styles.fieldLabel, fieldText]}>目的地</Text><Text style={[styles.optional, secondaryText]}>任意</Text></View>
-      <TextInput
-        style={[styles.titleInput, input]}
-        editable={!submitting}
-        value={plan.destination ?? ''}
-        onChangeText={(destination) => updatePlan({ destination })}
-        placeholder="例：東京"
-        placeholderTextColor={theme.colors.secondaryText}
-      />
-      <Pressable
-        style={[styles.mapButton, { borderColor: theme.colors.primaryAccent, backgroundColor: usesDarkInputSurface ? theme.colors.secondarySurface : 'transparent' }]}
-        onPress={() => void openMapSearch(getMapSearchTarget(plan))}
-      >
-        <Text style={[styles.mapButtonText, { color: theme.colors.primaryAccent }]}>地図で確認</Text>
-        <Text style={[styles.mapChevron, { color: theme.colors.primaryAccent }]}>〉</Text>
-      </Pressable>
-      {!sharedOnly && plan.destination?.trim() ? <TravelAppLaunchActions settings={travelApps} category="transit" destination={resolvedDestination} planTier={planTier} designMode={designMode} chicPalette={chicPalette} onPremium={closeThenPremium} onOpenSettings={onOpenTravelAppSettings} /> : null}
-      <Text style={[styles.destinationNote, secondaryText]}>地図アプリで目的地を確認できます</Text>
-      </View> : null}
-    </View>
 
-    {!sharedOnly && <View style={[styles.sectionCard, panel]}>
-      <Text style={[styles.cardTitle, fieldText]}>メモ（任意）</Text>
-      <TextInput accessibilityLabel="個人予定のメモ" multiline maxLength={10000} editable={!submitting}
-        value={plan.note ?? ''} onChangeText={(note) => updatePlan({ note })}
-        placeholder="自分用のメモ" placeholderTextColor={theme.colors.secondaryText}
-        style={[styles.titleInput, input, { minHeight: 88, textAlignVertical: 'top' }]} />
-    </View>}
 
+
+
+    {inlineCard&&!inlineDetailsExpanded&&<Text style={secondaryText}>出発サポート：{mode==='calendar_only'?'予定表だけ':mode==='departure_reminder'?'出発時刻':'到着から逆算'}</Text>}
+    {(!inlineCard||inlineDetailsExpanded)&&<>
     {!sharedOnly && <Text accessibilityRole="header" style={[styles.cardTitle, fieldText, { marginBottom: 0 }]}>出発サポート</Text>}
     {!sharedOnly && <View accessibilityRole="radiogroup" accessibilityLabel="出発サポート" style={[styles.segmented, styles.segmentedThree, { borderColor: theme.colors.border, backgroundColor: theme.colors.secondarySurface }, isDesign && styles.segmentedDesign]}>
       <Pressable
@@ -446,6 +447,16 @@ export function DeparturePlanForm({
     </View>}
 
 
+    {!sharedOnly && <View style={[styles.sectionCard, panel]}>
+      <Pressable accessibilityRole="button" accessibilityLabel="予定のメモを開く" accessibilityState={{expanded:memoExpanded}} onPress={()=>setMemoExpanded(value=>!value)} style={{minHeight:44,flexDirection:'row',justifyContent:'space-between',alignItems:'center',gap:8}}>
+        <Text style={[styles.cardTitle,fieldText,{marginBottom:0}]}>メモ（任意）</Text><Text style={secondaryText}>{plan.note?.trim()?plan.note.length+'文字入力済み':'未入力'} {memoExpanded?'⌃':'›'}</Text>
+      </Pressable>
+      {memoExpanded && <TextInput accessibilityLabel="個人予定のメモ" multiline maxLength={10000} editable={!submitting&&!submitDisabled}
+        value={plan.note ?? ''} onChangeText={(note) => updatePlan({ note })}
+        placeholder="自分用のメモ" placeholderTextColor={theme.colors.secondaryText}
+        style={[styles.titleInput, input, { minHeight: 88, textAlignVertical: 'top' }]} />}
+    </View>}
+    </>}
   </>;
   const footer = (
     <View testID="plan-fixed-footer" style={[styles.submitArea, { borderColor: theme.colors.border, backgroundColor: theme.colors.surface, flexShrink: 0 }, pageLayout && { padding: 16, paddingBottom: 12 }]}>
@@ -459,6 +470,7 @@ export function DeparturePlanForm({
       </Pressable>}
     </View>
   );
+  if (inlineCard) return <View pointerEvents={submitDisabled?'none':'auto'} style={styles.root}>{fields}</View>;
   if (pageLayout) return <KeyboardAvoidingView testID="plan-keyboard-avoidance" behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1, minHeight: 0 }}>
     <View pointerEvents={submitting ? 'none' : 'auto'} accessibilityState={{ busy: submitting }} style={{ flex: 1, minHeight: 0 }}>
       <View style={{ paddingHorizontal: 18, paddingTop: 12, flexShrink: 0 }}>{header}</View>
@@ -489,7 +501,7 @@ const styles = StyleSheet.create({
   optional: { fontSize: 12, fontWeight: '700' },
   titleInput: { minHeight: 52, borderWidth: 1, borderRadius: 14, paddingHorizontal: 14, fontSize: 16, fontWeight: '700' },
   dateTimeRow: { gap: 10, marginTop: 14 },
-  dateTimeField: { minWidth: 0 },
+  dateTimeField: { minWidth: 0, flex: 1 },
   dateTimeButton: { minHeight: 54, borderWidth: 1, borderRadius: 14, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 11 },
   dateTimeIcon: { fontSize: 20, fontWeight: '900' },
   dateTimeValue: { flex: 1, fontSize: 14, fontWeight: '800' },

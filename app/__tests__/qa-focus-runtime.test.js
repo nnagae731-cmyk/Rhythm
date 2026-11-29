@@ -46,3 +46,17 @@ test('JS停止相当の時刻ジャンプ後、App activeで期限を再計算�
  expect(result.current.running).toBe(false);expect(result.current.session).toBeUndefined();expect(result.current.secondsLeft).toBe(0);
  expect(config.onFocusCompleted).toHaveBeenCalledTimes(1);expect(config.onBehaviorEvent.mock.calls.filter(([e])=>e.type==='focus_completed')).toHaveLength(1);
 });
+
+test.each([false,true])('中断の分析実行時間に一時停止の30分を混入させない（再開=%s）',async resume=>{
+ jest.useFakeTimers();jest.setSystemTime(new Date('2026-11-30T03:00:00Z'));
+ const config=options(),{result}=renderHook(()=>useFocusController(config));
+ await act(async()=>{await result.current.toggleTimer();});
+ await act(async()=>{jest.advanceTimersByTime(2*60000);await result.current.toggleTimer();});
+ await act(async()=>{jest.advanceTimersByTime(30*60000);});
+ expect(config.onBehaviorEvent.mock.calls.some(([event])=>event.type==='focus_stopped')).toBe(false);
+ if(resume){await act(async()=>{await result.current.toggleTimer();jest.advanceTimersByTime(3*60000);});}
+ act(()=>result.current.reset());
+ const stopped=config.onBehaviorEvent.mock.calls.filter(([event])=>event.type==='focus_stopped');
+ expect(stopped).toHaveLength(1);expect(stopped[0][0].actualDurationMinutes).toBe(resume?5:2);
+ expect(stopped[0][0].plannedDurationMinutes).toBe(25);
+});

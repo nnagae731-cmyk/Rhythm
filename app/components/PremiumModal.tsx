@@ -154,6 +154,7 @@ const PREMIUM_FEATURE_DIFFS: Partial<Record<PremiumGuideFeatureId, { free: strin
 
 const PREMIUM_COMPARISON_ROWS: Array<{ label: string; free: '○' | '△' | '×'; premium: '○' | '△' | '×'; note?: string }> = [
   { label: '基本のToDo・予定管理', free: '○', premium: '○' },
+  { label: 'バナー・全画面広告の非表示', free: '×', premium: '○', note: 'Premiumは広告なし。Freeでも1・2件の登録や完了操作に全画面広告は表示しません' },
   { label: '月間カレンダー', free: '○', premium: '○' },
   { label: '共有グループへの参加・統合表示', free: '○', premium: '○', note: '招待からの参加は無料。所有・参加を合わせて最大5グループ' },
   { label: '共有グループの作成・運営', free: '△', premium: '○', note: 'Free・デザイン買い切りは所有1個、Premiumは所有5個まで。利用権終了後も既存グループは利用できます' },
@@ -164,7 +165,7 @@ const PREMIUM_COMPARISON_ROWS: Array<{ label: string; free: '○' | '△' | '×'
   { label: '今日の記録', free: '×', premium: '○' },
   { label: '今月を振り返る', free: '×', premium: '○' },
   { label: 'カレンダー取り込み', free: '△', premium: '○', note: 'Freeは広告1回で1予定' },
-  { label: '出発カウントダウン・地図', free: '×', premium: '○', note: 'プレミアムで利用できます。共有グループへの参加は無料です' },
+  { label: '出発時刻指定・基本カウントダウン', free: '○', premium: '○', note: '到着からの逆算・高度な通知・立て直しはPremium。共有グループへの参加は無料です' },
   { label: '詳細な履歴・検索', free: '×', premium: '○' },
   { label: '叶えたいこと', free: '△', premium: '○', note: '目標・行動の追加は広告でも利用可能。Premiumなら広告不要' },
   { label: '選べるデザイン・写真', free: '△', premium: '○', note: 'Trial・広告・買い切りで利用可' },

@@ -12,13 +12,20 @@ function mount(extra={}){
  const view=render(<Host/>);return {view,changed,submit,close,premium,draft:()=>draft};
 }
 afterEach(()=>{cleanup();jest.restoreAllMocks();});
-test.each(['minimal','dark','chic','photo'])('%s: 固定保存ボタンはスクロール外、項目順は基本情報→メモ→出発サポート',designMode=>{
+test('小画面/大きい文字は日付と時刻を縦にし、通常幅は横並びを維持する',()=>{
+ const rn=require('react-native'),spy=jest.spyOn(rn,'useWindowDimensions').mockReturnValue({width:320,height:568,scale:2,fontScale:1.6});
+ let result=mount();expect(StyleSheet.flatten(result.view.getByTestId('plan-date-time-row').props.style).flexDirection).toBe('column');result.view.unmount();
+ spy.mockReturnValue({width:430,height:932,scale:3,fontScale:1});
+ result=mount();expect(StyleSheet.flatten(result.view.getByTestId('plan-date-time-row').props.style).flexDirection).toBe('row');
+});
+test.each(['minimal','dark','chic','photo'])('%s: 固定保存ボタンはスクロール外、基本情報→出発サポート→折りたたみメモ',designMode=>{
  const {view}=mount({designMode,chicPalette:designMode==='chic'||designMode==='photo'?getChicThemePalette('green'):undefined});
  const scroll=view.getByTestId('plan-fields-scroll'),footer=view.getByTestId('plan-fixed-footer');
  expect(scroll.findAll(n=>n.props.testID==='plan-fixed-footer')).toHaveLength(0);
  expect(StyleSheet.flatten(footer.props.style).flexShrink).toBe(0);
  expect(view.getByTestId('plan-keyboard-avoidance')).toBeTruthy();
- const json=JSON.stringify(view.toJSON());expect(json.indexOf('例：友人と待ち合わせ')).toBeLessThan(json.indexOf('個人予定のメモ'));expect(json.indexOf('個人予定のメモ')).toBeLessThan(json.indexOf('出発サポート'));
+ const json=JSON.stringify(view.toJSON());expect(json.indexOf('例：友人と待ち合わせ')).toBeLessThan(json.indexOf('出発サポート'));expect(json.indexOf('出発サポート')).toBeLessThan(json.indexOf('予定のメモを開く'));
+ expect(view.queryByLabelText('個人予定のメモ')).toBeNull();fireEvent.press(view.getByLabelText('予定のメモを開く'));expect(view.getByLabelText('個人予定のメモ').props.value).toBe(base.note);
  expect(view.getAllByLabelText('予定の追加を閉じる')).toHaveLength(1);
 });
 test('時刻の意味が変わる切替は確認前・取消では変更せず、明示的な引継ぎだけで出発時刻へ反映',()=>{
@@ -71,7 +78,7 @@ test('終日予定へ出発サポートを追加する場合は明示確認し�
 });
 test('地図アプリへの引き渡しだけで入力内容や個人予定の識別子を変更しない',()=>{
  const open=jest.fn(),{view,draft,changed}=mount({openMapSearch:open});
- expect(view.getByLabelText('目的地の設定').props.accessibilityState.expanded).toBe(true);fireEvent.press(view.getByText('地図で確認'));
+ expect(view.getByPlaceholderText('例：東京').props.value).toBe('東京');fireEvent.press(view.getByLabelText('地図で確認する'));
  expect(open).toHaveBeenCalledWith('東京');expect(changed).not.toHaveBeenCalled();expect(draft()).toEqual(base);
 });
 test('Premium終了後の逆算予定の保存も案内を安全に開き、元データは破棄しない',()=>{

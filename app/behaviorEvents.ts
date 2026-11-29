@@ -1,6 +1,9 @@
 export type BehaviorEventType =
   | 'notification_scheduled'
+  | 'notification_cancelled'
+  | 'notification_analytics_paused'
   | 'notification_action'
+  | 'notification_response'
   | 'task_completed'
   | 'task_completion_reverted'
   | 'routine_state_changed'
@@ -33,6 +36,8 @@ export type BehaviorEvent = {
   departureSupportVersion?: 1;
   notificationInstanceId?: string;
   notificationAction?: NotificationAction;
+  /** Schedule/cancellation tracking available; absent in legacy history. */
+  notificationLifecycleVersion?: 1;
   /** Exact local snooze intent, saved with the action before notification work. */
   departureSnoozePhase?: 'preparation' | 'departure';
   departureSnoozeUntil?: string;
@@ -115,8 +120,12 @@ export function createRoutineStateChangedBehaviorEvent(args: { taskId: string; r
   });
 }
 
-export function createNotificationScheduledEvent(args: { notificationInstanceId: string; taskId: string; taskTitle: string; scheduledAt: Date; occurredAt: Date }): BehaviorEvent {
-  return event(`notification_scheduled:${args.notificationInstanceId}`, 'notification_scheduled', 'system', args.occurredAt, { notificationInstanceId: args.notificationInstanceId, taskId: args.taskId, taskTitleSnapshot: args.taskTitle, scheduledAt: args.scheduledAt.toISOString() });
+export function createNotificationScheduledEvent(args: { notificationInstanceId: string; taskId?: string; taskTitle?: string; departurePlanId?: string; departurePlanTitle?: string; departurePlanDate?: string; departureRevision?: string; scheduledAt: Date; occurredAt: Date }): BehaviorEvent {
+  return event(`notification_scheduled:${args.notificationInstanceId}:${args.occurredAt.getTime()}`, 'notification_scheduled', 'system', args.occurredAt, { notificationLifecycleVersion: 1, notificationInstanceId: args.notificationInstanceId, taskId: args.taskId, taskTitleSnapshot: args.taskTitle, departurePlanId: args.departurePlanId, departurePlanTitleSnapshot: args.departurePlanTitle, departurePlanDate: args.departurePlanDate, departureRevision: args.departureRevision, scheduledAt: args.scheduledAt.toISOString() });
+}
+
+export function createNotificationCancelledEvent(notificationInstanceId: string, occurredAt = new Date()): BehaviorEvent {
+  return event(`notification_cancelled:${notificationInstanceId}:${occurredAt.getTime()}`, 'notification_cancelled', 'system', occurredAt, { notificationInstanceId });
 }
 
 export function createNotificationActionEvent(args: { notificationInstanceId: string; action: NotificationAction; taskId?: string; taskTitle?: string; departurePlanId?: string; departurePlanTitle?: string; departurePlanDate?: string; actualAt: Date; scheduledAt?: string }): BehaviorEvent {
@@ -154,12 +163,16 @@ export function createFocusStartedEvent(args: { sessionId: string; taskId?: stri
   return event(`focus_started:${args.sessionId}`, 'focus_started', 'manual', args.occurredAt, { focusSessionId: args.sessionId, taskId: args.taskId, taskTitleSnapshot: args.taskTitle, plannedDurationMinutes: args.plannedDurationMinutes, focusStartedAt: args.occurredAt.toISOString() });
 }
 
-export function createFocusStoppedEvent(args: { sessionId: string; taskId?: string; taskTitle?: string; plannedDurationMinutes: number; focusStartedAt: Date; actualAt: Date }): BehaviorEvent {
-  const actualDurationMinutes = Math.max(0, Math.round((args.actualAt.getTime() - args.focusStartedAt.getTime()) / 60_000));
+export function createFocusStoppedEvent(args: { sessionId: string; taskId?: string; taskTitle?: string; plannedDurationMinutes: number; focusStartedAt: Date; actualAt: Date; activeDurationMinutes?: number }): BehaviorEvent {
+  const actualDurationMinutes = Number.isFinite(args.activeDurationMinutes) && args.activeDurationMinutes! >= 0
+    ? Math.min(args.plannedDurationMinutes, Math.round(args.activeDurationMinutes! * 10) / 10)
+    : Math.max(0, Math.round((args.actualAt.getTime() - args.focusStartedAt.getTime()) / 60_000));
   return event(`focus_finished:${args.sessionId}`, 'focus_stopped', 'manual', args.actualAt, { focusSessionId: args.sessionId, taskId: args.taskId, taskTitleSnapshot: args.taskTitle, plannedDurationMinutes: args.plannedDurationMinutes, focusStartedAt: args.focusStartedAt.toISOString(), actualAt: args.actualAt.toISOString(), actualDurationMinutes });
 }
 
-export function createFocusCompletedBehaviorEvent(args: { sessionId: string; taskId?: string; taskTitle?: string; plannedDurationMinutes: number; focusStartedAt: Date; actualAt: Date }): BehaviorEvent {
-  const actualDurationMinutes = Math.max(0, Math.round((args.actualAt.getTime() - args.focusStartedAt.getTime()) / 60_000));
+export function createFocusCompletedBehaviorEvent(args: { sessionId: string; taskId?: string; taskTitle?: string; plannedDurationMinutes: number; focusStartedAt: Date; actualAt: Date; activeDurationMinutes?: number }): BehaviorEvent {
+  const actualDurationMinutes = Number.isFinite(args.activeDurationMinutes) && args.activeDurationMinutes! >= 0
+    ? Math.min(args.plannedDurationMinutes, Math.round(args.activeDurationMinutes! * 10) / 10)
+    : Math.max(0, Math.round((args.actualAt.getTime() - args.focusStartedAt.getTime()) / 60_000));
   return event(`focus_finished:${args.sessionId}`, 'focus_completed', 'system', args.actualAt, { focusSessionId: args.sessionId, taskId: args.taskId, taskTitleSnapshot: args.taskTitle, plannedDurationMinutes: args.plannedDurationMinutes, focusStartedAt: args.focusStartedAt.toISOString(), actualAt: args.actualAt.toISOString(), actualDurationMinutes });
 }

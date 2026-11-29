@@ -164,7 +164,7 @@ export const ONBOARDING_STEPS: Record<
     id: 'taskDetails',
     title: '必要な時だけ、細かく設定',
     description:
-      'タイトルの下でチェックリスト・メモを追加できます。「いつやる？」「忘れずに・間に合わせる」「分類する」から必要な設定を選べます。',
+      'タイトルの下でチェックリスト・メモを追加できます。複数のToDoは「＋ ToDoを追加」で、1件ずつ日時や詳細を設定できます。',
     actionLabel: '登録画面を見る',
   },
 
@@ -185,7 +185,7 @@ export const ONBOARDING_STEPS: Record<
     id: 'planRegistration',
     title: '予定に合わせて登録方法を選ぶ',
     description:
-      'スケジュールの「予定を追加」から登録できます。予定表では、選んだ日付に追加できます。',
+      'スケジュールの「予定を追加」から登録できます。複数の予定は登録画面の「＋ 予定を追加」から。目的地と日時、出発サポートは予定ごとに設定できます。',
     actionLabel: '予定を登録',
   },
 

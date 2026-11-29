@@ -1,5 +1,15 @@
 # Rhythm Rewarded Ads
 
+## 個人一括登録と共通表示広告（2026-11-29・実SDK未確認）
+
+contentAdPolicy.ts/services/contentAds.ts/ContentAdFooter.tsxで共通管理。横長バナー11画面は通常フロー末尾＋短いコンテンツのauto余白で下部へ、固定しない。Premium/確認中・集中/準備/演出/Modal/GUIDE/背景/ロード失敗は広告専用余白なし。旧Settings単独Bannerを統合。新しい表示広告はテストIDのみ、productionでの新経路は抑止する。
+
+全画面は3件以上の個人一括成功、初回3件/初日免除、15分/日3回/Rewarded10分。Root保存成功時に操作記録/在庫ticketを作り、Native Modal終了→完了案内後の安全な区切りだけで判定。準備できなければ見送り、後の操作へ持ち越さない。OPENEDだけ加算、不確定表示は当日抑止。ローカル広告メタデータの保存失敗で個人データを取り消さない。
+
+adSessionGate.tsの排他はRewarded付与条件を変えない。OPENEDは疲労対策の免除記録のみ、EARNEDは既存付与＋免除時刻更新。キャンセルで利用権を付与しない。UMP/API/ストレージ障害は新表示広告を減らす側に制限する。ATT/IDFA設定・ストア申告・実SDKは未確認で、必要なNative変更は承認前に行わない。
+
+公式ポリシー、購入条件との照合、検証結果と一括実機QAはdocs/batch-registration-ads-progress.md。既存のリワード回数・解放期間・商品価格・StoreKit権利・共有取り込みの当日解放は変更しない。
+
 ## 端末カレンダー取り込みの消費整合性（2026-11-29）
 
 予定本体のローカル保存完了後にだけ1回を消費する。`calendarImportReceipt.ts`の既存AsyncStorage上のID記録と、報酬stateのoptional `calendarImportConsumption`で途中終了・再試行を復旧。1処理ずつ、同じIDは二重消費せず、古い報酬/設定スナップショットからの残高復活を保存キュー内で防ぐ。個人データの文章は広告の記録へ保存しない。Premiumは消費/処理記録なし、共有取り込み2回/当日解放は変更なし。詳細：`docs/device-calendar-import-durability.md`。新しい広告枠/SDK/料金を追加する段階ではない。

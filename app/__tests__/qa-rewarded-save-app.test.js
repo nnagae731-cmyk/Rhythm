@@ -60,7 +60,7 @@ test('個人メモの新規保存/再編集/再起動で旧共有送信を行わ
  await act(async()=>{expect(await saving).toBe(true);});
  let saved=(await loadRhythmState()).departurePlans.find(p=>p.title==='非公開のメモ付き予定');expect(saved.note).toBe('個人だけ\n保存するメモ');
  act(()=>view.UNSAFE_getByType(TimelineScreen).props.onEdit(saved));
- fireEvent.changeText(view.getByLabelText('個人予定のメモ'),'個人編集したメモ');
+ fireEvent.press(view.getByLabelText('予定のメモを開く'));fireEvent.changeText(view.getByLabelText('個人予定のメモ'),'個人編集したメモ');
  await act(async()=>{saving=view.UNSAFE_getByType(TimelineScreen).props.onSchedule();});
  await waitFor(async()=>expect((await loadRhythmState()).departurePlans.find(p=>p.id===saved.id).note).toBe('個人編集したメモ'),{timeout:10000});
  await act(async()=>{expect(await saving).toBe(true);});

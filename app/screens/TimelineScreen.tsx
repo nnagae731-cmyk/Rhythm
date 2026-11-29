@@ -10,7 +10,7 @@ import { formatJapaneseDateKey } from '../features/schedule/dateDisplay';
 import * as Calendar from 'expo-calendar';
 import { GuidanceCard } from '../components/GuidanceCard';
 import { PhotoEntryButton } from '../components/PhotoEntry';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Alert, InteractionManager, Modal, Platform, Pressable, SafeAreaView, ScrollView, Text, View } from 'react-native';
 import Svg, { Circle, Line, Path } from 'react-native-svg';
 import { ICON_METRICS } from '../components/iconMetrics';
@@ -22,6 +22,8 @@ import { formatEstimateTime } from '../recovery';
 import { PlanTier } from '../premiumAccess';
 import { PremiumGuideFeatureId } from '../premiumGuide';
 import { DeparturePlanForm } from '../components/DeparturePlanForm';
+import { PlanBatchEditor } from '../components/PlanBatchEditor';
+import { emptyPlanRegistration, MAX_PLAN_REGISTRATION_CARDS, type PlanRegistrationCard, type PlanRegistrationDraftSession } from '../features/schedule/planRegistration';
 import { getDeparturePlanMode, isArrivalReversePlan, isDepartureReminderPlan } from '../features/departure/departurePlanMode';
 import { TravelAppLaunchActions } from '../components/TravelAppLaunchActions';
 import { TravelAppSettings } from '../features/travel/travelApps';
@@ -246,7 +248,7 @@ export const DepartureCountdownCard = React.memo(function DepartureCountdownCard
 });
 
 export function TimelineScreen({
-  onPickFocusPhoto, plan, plans, planEditorOpen, onPlanEditorPresentationChange, planAuxiliaryState, departureCheckIns, departurePreparationStatuses, behaviorEvents, recoveryHistory = [], tasks, now, designMode, focusBackgroundUri, initialTab, chicPattern, chicPalette, planTier, completionIcon, focusCustomDurationMinutes, onFocusCustomDurationChange, focusVoiceRequest, focusPersistedState, focusRuntimeShared, onFocusStateChange, recoveryTargetPlanId, onChange, onSchedule, onScheduleUsed, onTimeTabChange, onOpenNewPlan, onClosePlanEditor, onImportCalendarEvent, onEdit, onDelete, onEditTask, onDeleteTask, onTaskBucketChange, onPremium, onRecovery, onRecoveryOpened, onRecoveryClosed, onFocusCompleted, onFocusTaskFinished, onFocusStarted, onFocusNotificationPermission, onFocusRunningChange, onFocusActivityChange, focusTimerActive, onFocusNavigationBlocked, onBehaviorEvent, onDeparted, onArrived, arrivalSaves = EMPTY_ARRIVAL_SAVES, onPreparationStarted, onStill, calendarMarks, onSetCalendarMark, travelApps, onOpenTravelAppSettings, hapticsEnabled, previewCustomDurationOpen, previewMode, previewCalendarEvents, previewCalendarOptions, calendarImportCalendarIds, calendarImportKnownCalendarIds, onCalendarImportCalendarIdsChange, onCalendarImportKnownCalendarIdsChange, planEditorGuide, recoveryGuide, styles, helpers, components,
+  onPickFocusPhoto, plan, plans, planEditorOpen, onPlanEditorPresentationChange, planAuxiliaryState, departureCheckIns, departurePreparationStatuses, behaviorEvents, recoveryHistory = [], tasks, now, designMode, focusBackgroundUri, initialTab, chicPattern, chicPalette, planTier, completionIcon, focusCustomDurationMinutes, onFocusCustomDurationChange, focusVoiceRequest, focusPersistedState, focusRuntimeShared, onFocusStateChange, recoveryTargetPlanId, onChange, onSchedule, onScheduleBatch, registrationDraftSession, registrationDraftVersion=0, registrationDraftEpoch=0, onScheduleUsed, onTimeTabChange, onOpenNewPlan, onClosePlanEditor, onImportCalendarEvent, onEdit, onDelete, onEditTask, onDeleteTask, onTaskBucketChange, onPremium, onRecovery, onRecoveryOpened, onRecoveryClosed, onFocusCompleted, onFocusTaskFinished, onFocusStarted, onFocusNotificationPermission, onFocusRunningChange, onFocusActivityChange, focusTimerActive, onFocusNavigationBlocked, onBehaviorEvent, onDeparted, onArrived, arrivalSaves = EMPTY_ARRIVAL_SAVES, onPreparationStarted, onStill, calendarMarks, onSetCalendarMark, travelApps, onOpenTravelAppSettings, hapticsEnabled, previewCustomDurationOpen, previewMode, previewCalendarEvents, previewCalendarOptions, calendarImportCalendarIds, calendarImportKnownCalendarIds, onCalendarImportCalendarIdsChange, onCalendarImportKnownCalendarIdsChange, planEditorGuide, recoveryGuide, styles, helpers, components,
 }: any) {
   const { getThemeTokens, dateKey, planDateKey, hasPremiumAccess, formatLiveDate, formatLiveTime, getDepartureMoments, countdownToDate, dateForReminder, getMapSearchTarget, openMapSearch, getPlanCountdownAt } = helpers;
   const { TimeTabButton, FocusMode, TaskScheduleCalendar, DailyScheduleTimeline, RecoveryModal } = components;
@@ -256,6 +258,38 @@ export function TimelineScreen({
   const sharing = useSharedUI();
   const timelineAlive = useRef(true);
   useEffect(() => { timelineAlive.current = true; return () => { timelineAlive.current = false; }; }, []);
+  const draftSession=registrationDraftSession as React.MutableRefObject<PlanRegistrationDraftSession>|undefined;
+  const matchingDraft=()=>{const session=draftSession?.current;return session&&session.version===registrationDraftVersion&&session.epoch===registrationDraftEpoch?session:undefined;};
+  const restoreCards=()=>matchingDraft()?.cards??[];
+  const [cardDraft,setCardDraft]=useState(()=>({version:registrationDraftVersion,epoch:registrationDraftEpoch,cards:restoreCards()}));
+  const planCards=cardDraft.version===registrationDraftVersion&&cardDraft.epoch===registrationDraftEpoch?cardDraft.cards:[];
+  const setPlanCards:React.Dispatch<React.SetStateAction<PlanRegistrationCard[]>>=action=>setCardDraft(previous=>{
+    const current=previous.version===registrationDraftVersion&&previous.epoch===registrationDraftEpoch?previous.cards:restoreCards();
+    return {version:registrationDraftVersion,epoch:registrationDraftEpoch,cards:typeof action==='function'?action(current):action};
+  });
+  const initialRegistrationDate=useRef(matchingDraft()?.initialDate??plan.date);
+  const registrationSequence=useRef(0),registrationPrefix=useRef('plan-card-'+Date.now()+'-'+Math.random().toString(16).slice(2));
+  const nextRegistrationId=()=>registrationPrefix.current+'-'+(++registrationSequence.current);
+  useLayoutEffect(()=>{
+    if(!planEditorOpen){setCardDraft({version:registrationDraftVersion,epoch:registrationDraftEpoch,cards:[]});return;}
+    const restored=restoreCards();
+    initialRegistrationDate.current=matchingDraft()?.initialDate??plan.date;
+    if(draftSession)draftSession.current={cards:restored,initialDate:initialRegistrationDate.current,epoch:registrationDraftEpoch,version:registrationDraftVersion};
+    setCardDraft(previous=>previous.version===registrationDraftVersion&&previous.epoch===registrationDraftEpoch?previous:{version:registrationDraftVersion,epoch:registrationDraftEpoch,cards:restored});
+  },[planEditorOpen,registrationDraftVersion,registrationDraftEpoch]);
+  useLayoutEffect(()=>{
+    if(planEditorOpen&&draftSession&&cardDraft.version===registrationDraftVersion&&cardDraft.epoch===registrationDraftEpoch){
+      draftSession.current={cards:planCards,initialDate:initialRegistrationDate.current,epoch:registrationDraftEpoch,version:registrationDraftVersion};
+    }
+  },[planCards,planEditorOpen,draftSession,cardDraft.version,cardDraft.epoch,registrationDraftVersion,registrationDraftEpoch]);
+  const addPlanCard=()=>{
+    if(!onScheduleBatch||plan.id||previewMode)return;
+    setPlanCards(current=>{
+      const base:PlanRegistrationCard[]=current.length?current:[{id:nextRegistrationId(),plan:{...plan}}];
+      if(base.length>=MAX_PLAN_REGISTRATION_CARDS)return base;
+      return [...base,{id:nextRegistrationId(),plan:emptyPlanRegistration(initialRegistrationDate.current)}];
+    });
+  };
   const [planAuxiliarySuspended, setPlanAuxiliarySuspended] = useState(false);
   const [planPresentationActive, setPlanPresentationActive] = useState(Boolean(planEditorOpen));
   const planPresented = Boolean(planEditorOpen) && !planAuxiliarySuspended;
@@ -546,7 +580,12 @@ export function TimelineScreen({
     <Modal testID="calendar-import-modal" visible={calendarImportOpen} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setCalendarImportOpen(false)} onDismiss={finishCalendarDismiss}><SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.screenBackground }}><View style={{ paddingHorizontal: 18, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}><Text accessibilityRole="header" style={{ color: theme.colors.primaryText, fontSize: 19, fontWeight: '800' }}>カレンダー取り込み</Text><Pressable accessibilityRole="button" accessibilityLabel="カレンダー取り込みを閉じる" onPress={() => setCalendarImportOpen(false)} style={{ minHeight: 48, minWidth: 48, justifyContent: 'center' }}><Text style={{ color: theme.colors.primaryAccent }}>閉じる</Text></Pressable></View><ScrollView contentContainerStyle={{ padding: 18, paddingBottom: 40 }}>{calendarImportPanel}</ScrollView></SafeAreaView></Modal>
 
     {(planEditorOpen || planPresentationActive || Boolean(afterPlanDismiss.current)) && <Modal testID="personal-plan-editor" visible={Boolean(planEditorOpen) && !planAuxiliarySuspended} animationType="slide" presentationStyle="fullScreen" onRequestClose={onClosePlanEditor} onDismiss={finishPlanDismiss}>
-      <SafeAreaView style={[styles.planEditorModal, { backgroundColor: theme.colors.screenBackground, position: 'relative' }]}><DeparturePlanForm pageLayout registrationTarget={!previewMode && !plan.id ? <SharingRegistrationTarget designMode={designMode} chicPalette={chicPalette} onRequestShared={requestSharedPlan} /> : undefined} onRequestPremium={planAuxiliaryState ? requestPlanPremium : undefined} plan={plan} plans={plans} behaviorEvents={behaviorEvents} designMode={designMode} chicPattern={chicPattern} chicPalette={chicPalette} planTier={planTier} onChange={onChange} onSubmit={onSchedule} onClose={onClosePlanEditor} onPremium={onPremium} dateKey={dateKey} formatLiveDate={formatLiveDate} formatLiveTime={formatLiveTime} dateForReminder={dateForReminder} getDepartureMoments={getDepartureMoments} getMapSearchTarget={getMapSearchTarget} openMapSearch={openMapSearch} travelApps={travelApps} onOpenTravelAppSettings={onOpenTravelAppSettings} />{planEditorGuide ? <View pointerEvents="box-none" style={{ paddingHorizontal: 12, paddingBottom: 12, flexShrink: 1 }}>{planEditorGuide}</View> : null}</SafeAreaView>
+      <SafeAreaView style={[styles.planEditorModal, { backgroundColor: theme.colors.screenBackground, position: 'relative' }]}>
+        {planCards.length>0?<PlanBatchEditor plans={plans} behaviorEvents={behaviorEvents} designMode={designMode} chicPattern={chicPattern} chicPalette={chicPalette} planTier={planTier} onClose={onClosePlanEditor} onPremium={onPremium} dateKey={dateKey} formatLiveDate={formatLiveDate} formatLiveTime={formatLiveTime} dateForReminder={dateForReminder} getDepartureMoments={getDepartureMoments} getMapSearchTarget={getMapSearchTarget} openMapSearch={openMapSearch} travelApps={travelApps} onOpenTravelAppSettings={onOpenTravelAppSettings} onRequestPremium={planAuxiliaryState ? requestPlanPremium : undefined} cards={planCards} onChangeCards={setPlanCards} onAddCard={addPlanCard} onSubmitCards={onScheduleBatch}/>
+          :<DeparturePlanForm plans={plans} behaviorEvents={behaviorEvents} designMode={designMode} chicPattern={chicPattern} chicPalette={chicPalette} planTier={planTier} onClose={onClosePlanEditor} onPremium={onPremium} dateKey={dateKey} formatLiveDate={formatLiveDate} formatLiveTime={formatLiveTime} dateForReminder={dateForReminder} getDepartureMoments={getDepartureMoments} getMapSearchTarget={getMapSearchTarget} openMapSearch={openMapSearch} travelApps={travelApps} onOpenTravelAppSettings={onOpenTravelAppSettings} onRequestPremium={planAuxiliaryState ? requestPlanPremium : undefined} pageLayout registrationTarget={!previewMode && !plan.id ? <SharingRegistrationTarget designMode={designMode} chicPalette={chicPalette} onRequestShared={requestSharedPlan}/>:undefined}
+            onAddCard={!previewMode&&!plan.id&&onScheduleBatch?addPlanCard:undefined} plan={plan} onChange={onChange} onSubmit={onSchedule}/>}
+        {planEditorGuide?<View pointerEvents="box-none" style={{paddingHorizontal:12,paddingBottom:12,flexShrink:1}}>{planEditorGuide}</View>:null}
+      </SafeAreaView>
     </Modal>}
     <RecoveryModal visible={Boolean(recoveryPlan) && !recoveryClosing} plan={recoveryPlan ? plans.find((item: DeparturePlan) => item.id === recoveryPlan?.id && planDateKey(item) === planDateKey(recoveryPlan)) ?? recoveryPlan : undefined} sourceCurrent={!recoveryPlan || plans.some((item: DeparturePlan) => item.id === recoveryPlan.id && planDateKey(item) === planDateKey(recoveryPlan))} now={now} behaviorEvents={behaviorEvents} departureCheckIns={departureCheckIns} recoveryHistory={recoveryHistory} designMode={designMode} styles={styles} travelApps={travelApps} planTier={planTier} chicPalette={chicPalette} onOpenTravelAppSettings={onOpenTravelAppSettings} onPremium={(featureId?: PremiumGuideFeatureId) => onPremium(featureId ?? 'recovery')} onClose={() => { setRecoveryClosing(true); onRecoveryClosed(); }} onDismiss={() => { setRecoveryPlan(undefined); setRecoveryClosing(false); }} onEditPlan={(target: DeparturePlan) => { const current = plans.find((item: DeparturePlan) => item.id === target.id); if (current) openPlanEditor(current); }} onApply={onRecovery} guideOverlay={recoveryGuide} inlinePreview={Boolean(previewMode && recoveryTargetPlanId)} />
   </>;
