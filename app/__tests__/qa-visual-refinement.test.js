@@ -124,20 +124,20 @@ test('本番Appの予定表でシールを直接選択・保存・再読込・�
   await waitFor(()=>expect(view.getAllByText('目印の再読込目印').length).toBeGreaterThan(0),{timeout:10000});
   const prompt=view.queryByText('今日はしない');if(prompt)fireEvent.press(prompt);
   fireEvent.press(view.getByRole('tab',{name:'予定'}));fireEvent.press(view.getByText('予定表'));
-  expect(view.getByText('この日の目印')).toBeTruthy();
+  fireEvent(view.getAllByRole('button').find(n=>String(n.props.accessibilityLabel).includes('、今日')),'accessibilityAction',{nativeEvent:{actionName:'setMark'}});expect(view.getByText('この日の目印')).toBeTruthy();
   expect(view.queryByLabelText('目印をつける')).toBeNull();
   for(const sticker of ['🌸','💗','☕','⭐','🎯','📌'])expect(view.getByLabelText(sticker+'を目印にする')).toBeTruthy();
   const choice=view.getByLabelText('🌸を目印にする');expect(StyleSheet.flatten(choice.props.style).width).toBeGreaterThanOrEqual(44);
   fireEvent.press(choice);
-  expect(view.getByLabelText('🌸を目印にする').props.accessibilityState.selected).toBe(true);
+  fireEvent(view.getAllByRole('button').find(n=>String(n.props.accessibilityLabel).includes('、今日')),'accessibilityAction',{nativeEvent:{actionName:'setMark'}});expect(view.getByLabelText('🌸を目印にする').props.accessibilityState.selected).toBe(true);
   await waitFor(async()=>expect(Object.values((await loadRhythmState()).calendarMarks)).toEqual(['🌸']));
   view.unmount();view=render(<App/>);
   await waitFor(()=>expect(view.getAllByText('目印の再読込目印').length).toBeGreaterThan(0),{timeout:10000});
   fireEvent.press(view.getByRole('tab',{name:'予定'}));fireEvent.press(view.getByText('予定表'));
-  expect(view.getByLabelText('🌸を目印にする').props.accessibilityState.selected).toBe(true);
+  fireEvent(view.getAllByRole('button').find(n=>String(n.props.accessibilityLabel).includes('、今日')),'accessibilityAction',{nativeEvent:{actionName:'setMark'}});expect(view.getByLabelText('🌸を目印にする').props.accessibilityState.selected).toBe(true);
   fireEvent.press(view.getByLabelText('目印を外す'));
   await waitFor(async()=>expect((await loadRhythmState()).calendarMarks).toEqual({}));
-  expect(view.getByLabelText('🌸を目印にする').props.accessibilityState.selected).toBe(false);
+  fireEvent(view.getAllByRole('button').find(n=>String(n.props.accessibilityLabel).includes('、今日')),'accessibilityAction',{nativeEvent:{actionName:'setMark'}});expect(view.getByLabelText('🌸を目印にする').props.accessibilityState.selected).toBe(false);
   expect(view.queryByLabelText('目印を外す')).toBeNull();
   expect((await loadRhythmState()).tasks[0].title).toBe('目印の再読込目印');
  } finally {if(previous===undefined)delete process.env.EXPO_PUBLIC_RHYTHM_PLAN;else process.env.EXPO_PUBLIC_RHYTHM_PLAN=previous;}
@@ -202,7 +202,7 @@ test('Darkの本番Appで空予定・非選択フィルタ・目印・ルーテ�
   const empty=view.getByText('この日はまだ空いています。');expect(StyleSheet.flatten(empty.props.style).fontSize).toBe(14);expect(StyleSheet.flatten(empty.props.style).color).toBe(colors.secondaryText);
   let card=empty.parent;while(card&&!StyleSheet.flatten(card.props.style)?.backgroundColor)card=card.parent;
   expect(StyleSheet.flatten(card.props.style).backgroundColor).toBe(colors.surface);
-  expect(StyleSheet.flatten(view.getByText('この日の目印').props.style).fontSize).toBe(14);
+  fireEvent(view.getAllByRole('button').find(n=>String(n.props.accessibilityLabel).includes('、今日')),'accessibilityAction',{nativeEvent:{actionName:'setMark'}});expect(StyleSheet.flatten(view.getByText('この日の目印').props.style).fontSize).toBe(14);
   fireEvent.press(view.getByText('スケジュール'));
   expect(StyleSheet.flatten(view.getByText('予定がなくても時間の流れを確認できます').props.style).fontSize).toBe(12);
   fireEvent.press(view.getByRole('tab',{name:'分析'}));fireEvent.press(view.getByText('ルーティン'));
@@ -296,7 +296,8 @@ test('Wishは写真未設定の表紙をコンパクトにし、画像の調整�
  expect(StyleSheet.flatten(view.getByTestId('wish-cover').props.style).minHeight).toBe(96);
  expect(StyleSheet.flatten(view.getByTestId('wish-actions-w').props.style).borderTopWidth).toBe(1);
  expect(StyleSheet.flatten(view.getByTestId('wish-actions-w').props.style).borderRadius).toBeUndefined();
- const pins=view.getAllByTestId('wish-pin');expect(pins).toHaveLength(2);
+ // Mono keeps the existing cover pin, but not a decorative pin in every Wish card.
+ const pins=view.getAllByTestId('wish-pin');expect(pins).toHaveLength(1);
  for(const pin of pins){
   expect(pin.props.pointerEvents).toBe('none');expect(pin.props.accessible).toBe(false);
   expect(StyleSheet.flatten(pin.props.style).width).toBe(30);

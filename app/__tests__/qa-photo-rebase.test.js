@@ -26,6 +26,13 @@ const current = name => `file:///current/Documents/rhythm-photos/${name}`;
 beforeEach(async () => { fs.__files.clear(); jest.clearAllMocks(); await storage.clear(); });
 afterEach(() => jest.restoreAllMocks());
 
+test('Visionの共有写真参照を全走査し、作品を外しても理想写真・元写真を保護する',()=>{
+ const shared=current('vision-shared.jpg'),original=current('vision-original.jpg'),thumb=current('vision-thumb.jpg');[shared,original,thumb].forEach(uri=>fs.__files.add(uri));
+ const root={visionBoard:{idealPhotos:{wish:{uri:shared,originalUri:original}},works:[{pieces:[{photo:{uri:shared,originalUri:original,thumbnailUri:thumb}}]}]}};
+ expect(collect(root)).toEqual(new Set([shared,original,thumb]));cleanup(collect(root));expect(fs.__files.size).toBe(3);
+ root.visionBoard.works=[];cleanup(collect(root));expect(fs.__files).toEqual(new Set([shared,original]));
+});
+
 test('旧コンテナURIを現在の同名ファイルへ付け替え、入力は不変', () => {
   fs.__files.add(current('home.jpg'));
   const source = { photoTheme: { topImageUris: { home: old('home.jpg') } }, tasks: [{ id: 'kept' }] };

@@ -7,6 +7,7 @@ import { Affirmation, AffirmationCustomText, LiveActivityCustomizationSettings, 
 import { PlanTier } from '../premiumAccess';
 import { PremiumGuideFeatureId } from '../premiumGuide';
 import { PremiumTaskTemplate } from '../taskTemplates';
+import { SettingsDetailSheet } from '../components/SettingsDetailSheet';
 import { PhotoThemeSettingsCard } from '../components/PhotoThemeSettingsCard';
 import { TravelAppsSettingsCard } from '../components/TravelAppsSettingsCard';
 import { TravelAppSettings } from '../features/travel/travelApps';
@@ -14,7 +15,6 @@ import { STORAGE_KEY } from '../storage/rhythmState';
 import { ONBOARDING_STORAGE_KEY } from '../features/onboarding/onboardingStorage';
 import { EARNED_REWARD_STORAGE_KEY, REWARDED_ACCESS_STORAGE_KEY, REWARD_STORAGE_PROBE_KEY } from '../features/ads/rewardedAccessStorage';
 import { WidgetSettingsCard } from '../components/WidgetSettingsCard';
-import { WIDGET_TYPE_OPTIONS } from '../features/widget/widgetSettings';
 import type { WidgetEntitlementOverride } from '../features/widget/widgetSettings';
 import { LiveActivitySettingsSheet } from '../components/LiveActivitySettingsSheet';
 import { FamilySettingsCard } from '../features/sharing/FamilySettingsCard';
@@ -64,7 +64,7 @@ function AboutAppSheet({ visible, onClose, colors }: { visible: boolean; onClose
     <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.28)' }}>
       <View style={{ height: '88%', borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingTop: 10, backgroundColor: colors.background }}>
         <View style={{ alignSelf: 'center', width: 42, height: 4, borderRadius: 3, backgroundColor: colors.border }} />
-        <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 18, paddingTop: 14, paddingBottom: 10 }}><View style={{ flex: 1 }}><Text style={{ color: colors.text, fontSize: 20, fontWeight: '900' }}>アプリについて</Text><Text style={{ color: colors.muted, fontSize: 13, lineHeight: 19, marginTop: 3 }}>アプリ情報とサポート</Text></View><Pressable accessibilityRole="button" accessibilityLabel="アプリについてを閉じる" onPress={onClose} style={{ width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: colors.muted, fontSize: 26, fontWeight: '300' }}>×</Text></Pressable></View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 18, paddingTop: 14, paddingBottom: 10 }}><View style={{ flex: 1 }}><Text style={{ color: colors.text, fontSize: 20, fontWeight: '900' }}>アプリについて</Text><Text style={{ color: colors.muted, fontSize: 13, lineHeight: 19, marginTop: 3 }}>アプリ情報とサポート</Text></View><Pressable accessibilityRole="button" accessibilityLabel="アプリについてを閉じる" onPress={onClose} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: colors.muted, fontSize: 26, fontWeight: '300' }}>×</Text></Pressable></View>
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 36 }}>
           {rows.map((row) => { const expanded = detail === row.id; return <View key={row.id} style={{ marginTop: 8, borderWidth: 1, borderColor: colors.border, borderRadius: 14, backgroundColor: colors.surface, overflow: 'hidden' }}><Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => row.external ? openExternal(row.external) : setDetail(expanded ? undefined : row.id)} style={{ minHeight: 60, paddingHorizontal: 14, paddingVertical: 11, flexDirection: 'row', alignItems: 'center' }}><View style={{ flex: 1 }}><Text style={{ color: colors.text, fontSize: 14, fontWeight: '800' }}>{row.title}</Text>{row.subtitle ? <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 19, marginTop: 3 }}>{row.subtitle}</Text> : null}</View><Text style={{ color: colors.accent, fontSize: 20 }}>{row.external ? '↗' : row.id === 'version' ? '' : '›'}</Text></Pressable>{expanded ? <View style={{ borderTopWidth: 1, borderTopColor: colors.border, paddingHorizontal: 14, paddingVertical: 13 }}>{detailBody(row.id)}</View> : null}</View>; })}
         </ScrollView>
@@ -125,7 +125,6 @@ function WidgetSettingsSheet({ visible, onClose, onDismiss, widgetSettings, onWi
   onLockedWidget: (access: 'design' | 'premium') => void;
   onWidgetGuide?: () => void;
 }) {
-  const currentWidget = WIDGET_TYPE_OPTIONS.find((item) => item.id === widgetSettings.widgetType);
   const stableWidgetColors = React.useMemo(() => widgetColors, [widgetColors.surface, widgetColors.border, widgetColors.primaryText, widgetColors.secondaryText, widgetColors.primaryAccent, widgetColors.softAccent, widgetColors.screenBackground]);
   const [modalMounted, setModalMounted] = useState(visible);
   const [contentReady, setContentReady] = useState(false);
@@ -501,6 +500,8 @@ export function SettingsScreen({
   initialAppearanceOpen = false,
   onDeferInitialAppearance,
   captureDesignOnly = false,
+  previewOnly = false,
+  onBusyChange,
   onboardingDesignSelectionPending = false,
   currentScreen = 'settings',
   planTier,
@@ -599,6 +600,9 @@ export function SettingsScreen({
   onDeferInitialAppearance?: () => void;
   /** Development capture only: stop after the production design selector. */
   captureDesignOnly?: boolean;
+  /** Inert preview: hides development reset controls and prevents notification operations. */
+  previewOnly?: boolean;
+  onBusyChange?: (busy:boolean)=>void;
   onboardingDesignSelectionPending?: boolean;
   currentScreen?: string;
   planTier: PlanTier;
@@ -609,6 +613,13 @@ export function SettingsScreen({
   const { getChicPatternVisual, hasPremiumAccess, getChicCheckColor, countdownToClock, getUrgencyStatus, getNextBestAction, designModes, completionIcons, summarizePremiumTaskTemplate } = helpers;
   const { BThemeRibbonDecoration, CThemeRibbonDecoration, ChicPatternDecor, ChicPatternSelector, ThemeColorSelector, SettingsDisclosure, NotificationManagerCard, PremiumFeatureIcon } = components;
   const [newTemplate, setNewTemplate] = useState('');
+  const [detail,setDetail]=useState<'notifications'|'travelApps'|'templates'>();
+  const detailDismissAction=React.useRef<(()=>void)|undefined>(undefined);
+  useEffect(()=>()=>{detailDismissAction.current=undefined;},[]);
+  const flushDetailDismissAction=React.useCallback(()=>{const action=detailDismissAction.current;detailDismissAction.current=undefined;action?.();},[]);
+  const closeDetailsThen=React.useCallback((action:()=>void)=>{detailDismissAction.current=action;setDetail(undefined);if(Platform.OS!=='ios')InteractionManager.runAfterInteractions(flushDetailDismissAction);},[flushDetailDismissAction]);
+  useEffect(()=>{if(detail||!detailDismissAction.current)return;const task=InteractionManager.runAfterInteractions(flushDetailDismissAction);return()=>task.cancel();},[detail,flushDetailDismissAction]);
+
   const [liveActivitySettingsOpen, setLiveActivitySettingsOpen] = useState(false);
   const [widgetRefreshing, setWidgetRefreshing] = useState(false);
   const [widgetSheetOpen, setWidgetSheetOpen] = useState(false);
@@ -637,6 +648,9 @@ export function SettingsScreen({
   // captured in the useState initializer. This prevents a one-frame
   // initialAppearanceOpen=true from becoming a sticky local state.
   const [designSheetOpen, setDesignSheetOpen] = useState(false);
+  const settingsModalVisible=Boolean(detail)||designSheetOpen||widgetSheetOpen||liveActivitySettingsOpen||aboutSheetOpen;
+  useEffect(()=>{onBusyChange?.(settingsModalVisible);},[onBusyChange,settingsModalVisible]);
+  useEffect(()=>()=>onBusyChange?.(false),[onBusyChange]);
   const designSheetDismissActionRef = React.useRef<(() => void) | undefined>(undefined);
   const flushDesignSheetDismissAction = React.useCallback(() => {
     const pending = designSheetDismissActionRef.current;
@@ -740,7 +754,6 @@ export function SettingsScreen({
     setDesignSheetOpenWithDiagnostic(true, 'top-image-crop-resume');
   }, [setDesignSheetOpenWithDiagnostic, topImageCropResumeToken]);
   const [expandedSetting, setExpandedSetting] = useState<'appearance' | 'travelApps' | 'notifications' | 'quick' | 'premium' | 'about' | null>(captureDesignOnly || initialAppearanceOpen ? 'appearance' : null);
-  const previewTasks = tasks.filter((task) => showCompleted || !task.done).slice(0, size === 'small' ? 2 : 3);
   const isCheckPattern = chicPattern === 'checkLavenderSatin' || chicPattern === 'checkBeigeNoir' || chicPattern === 'checkMauveFrame';
   const patternVisual = isCheckPattern ? getChicCheckColor(chicCheckColor) : getChicPatternVisual(chicPattern, chicPalette);
   const checkColorLabel = getDesignCheckColorLabel(chicCheckColor);
@@ -799,21 +812,25 @@ export function SettingsScreen({
   };
   return (
     <>
-      {__DEV__ && !captureDesignOnly && <View style={[styles.settingsCard, isDark && styles.darkSurface]}>
-        <Text style={[styles.settingsTitle, isDark && styles.darkBodyText, isDesign && chicPalette && { color: guideColors.textPrimary }]}>開発用確認環境</Text>
-        <Text style={[styles.switchCopy, isDark && styles.darkAccentText, isDesign && chicPalette && { color: guideColors.accent }]}>開発用の固定プランで動作を確認できます。</Text>
-        <Text style={[styles.devPlanCurrent, isDark && styles.darkAccentText, isDesign && chicPalette && { color: guideColors.accent }]}>現在：{planTier === 'premium' ? 'Premium版' : '無料版'}</Text>
-        <Pressable onPress={onResetWidgetPhotoUnlock} style={{ minHeight: 42, marginTop: 10, borderRadius: 11, borderWidth: 1, borderColor: isDark ? '#8F9BB0' : '#C9D0DD', alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: isDark ? '#F4F7FC' : '#33415D', fontSize: 12, fontWeight: '800' }}>ウィジェット広告状態をリセット</Text></Pressable>
-        {onOpenCaptureStudio ? <Pressable onPress={onOpenCaptureStudio} style={{ minHeight: 42, marginTop: 10, borderRadius: 11, backgroundColor: isDark ? '#40506A' : '#EEF1F7', alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: isDark ? '#F4F7FC' : '#33415D', fontSize: 12, fontWeight: '800' }}>Onboarding Capture Studio</Text></Pressable> : null}
-        <Pressable onPress={resetDevelopmentData} style={{ minHeight: 42, marginTop: 10, borderRadius: 11, borderWidth: 1, borderColor: isDark ? '#8F9BB0' : '#C9D0DD', alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: isDark ? '#F4F7FC' : '#33415D', fontSize: 12, fontWeight: '800' }}>初回起動状態に戻す</Text></Pressable>
-      </View>}
-      {!captureDesignOnly && <View style={styles.settingsDisclosure}>
+      {!captureDesignOnly&&<>
+        <Text accessibilityRole="header" testID="settings-group-現在のプラン" style={{color:guideColors.textSecondary,fontSize:14,fontWeight:'700',marginTop:18,marginBottom:8}}>現在のプラン</Text>
+               <View style={styles.settingsDisclosure}>
+         <Pressable style={[styles.settingsDisclosureHeader, isDark && styles.darkSurface, isDesign && chicPalette && { backgroundColor: guideColors.surface, borderColor: guideColors.border }]} onPress={() => onPremium()} accessibilityRole="button" accessibilityLabel="現在のプランを確認">
+           <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, minWidth: 0 }}><View style={{ width: 32, alignItems: 'flex-start' }}><PremiumFeatureIcon name="sparkle" color={isDesign && chicPalette ? guideColors.accent : baseTheme.primaryAccent} /></View><View style={{ flex: 1, minWidth: 0 }}><Text style={[styles.settingsDisclosureTitle, { color: isDesign && chicPalette ? guideColors.textPrimary : baseTheme.primaryText }]}>{entitlementsResolved===false?'プランを確認中':planTier==='premium'?'Premiumプラン':'無料プラン'}</Text><Text style={[styles.settingsDisclosureSubtitle, { color: isDesign && chicPalette ? guideColors.textSecondary : baseTheme.secondaryText }]}>{designCustomizePurchased?(planTier==='premium'?'Premium・デザイン買い切りを利用中':'デザイン買い切りを利用中（Premiumとは別の利用権）'):planTier==='premium'?'Premiumの機能を利用中':'プランを確認・Premiumの機能を見る'}</Text></View></View>
+           <Text style={[styles.settingsDisclosureChevron, { color: isDesign && chicPalette ? guideColors.accent : baseTheme.primaryAccent }]}>›</Text>
+         </Pressable>
+       </View>
+
+        <Text accessibilityRole="header" testID="settings-group-自分らしくカスタマイズ" style={{color:guideColors.textSecondary,fontSize:14,fontWeight:'700',marginTop:18,marginBottom:8}}>自分らしくカスタマイズ</Text>
+              <View style={styles.settingsDisclosure}>
         <Pressable accessibilityRole="button" accessibilityLabel="デザイン設定を開く" onPress={() => setDesignSheetOpenWithDiagnostic(true, 'settings-appearance-press')} style={[styles.settingsDisclosureHeader, isDark && styles.darkSurface, isDesign && chicPalette && { backgroundColor: guideColors.surface, borderColor: guideColors.border }]}>
           <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, minWidth: 0 }}><View style={{ width: 32, alignItems: 'flex-start' }}><PremiumFeatureIcon name="palette" color={guideColors.accent} /></View><View style={{ flex: 1, minWidth: 0 }}><Text style={[styles.settingsDisclosureTitle, { color: guideColors.textPrimary }]}>デザイン</Text><Text style={[styles.settingsDisclosureSubtitle, { color: guideColors.textSecondary }]} numberOfLines={1}>{`現在：${designSummary}`}</Text></View></View>
           <Text style={[styles.settingsDisclosureChevron, { color: guideColors.accent }]}>›</Text>
         </Pressable>
-      </View>}
-      <DesignSettingsSheet
+      </View>
+
+      </>}
+            <DesignSettingsSheet
         visible={designSheetOpen}
         initialSelection={onboardingDesignSelectionPending && Boolean(onDeferInitialAppearance)}
         onClose={() => { if (onboardingDesignSelectionPending && onDeferInitialAppearance) closeDesignSheetThen(onDeferInitialAppearance); else setDesignSheetOpenWithDiagnostic(false, 'design-sheet-close'); }}
@@ -863,7 +880,8 @@ export function SettingsScreen({
         helpers={helpers}
         components={components}
       />
-      {false && <SettingsDisclosure icon="palette" designMode={designMode} chicPalette={chicPalette} title="見た目" subtitle="Mono / Design / 写真を選ぶ" expanded={expandedSetting === 'appearance'} onPress={() => setExpandedSetting((current) => current === 'appearance' ? null : 'appearance')}>
+
+            {false && <SettingsDisclosure icon="palette" designMode={designMode} chicPalette={chicPalette} title="見た目" subtitle="Mono / Design / 写真を選ぶ" expanded={expandedSetting === 'appearance'} onPress={() => setExpandedSetting((current) => current === 'appearance' ? null : 'appearance')}>
       {!captureDesignOnly && <DesignCustomizeCard designMode={designMode} chicPalette={chicPalette} planTier={planTier} purchased={designCustomizePurchased} localizedPrice={designCustomizePrice} priceStatus={designCustomizePriceStatus} onOpen={onOpenDesignCustomize} onTry={() => onDesignPreview('floral')} />}
       <View accessibilityLabel={isDesign ? `Design ${checkColorLabel}` : 'Mono'} style={[styles.modeCard, isDark && styles.darkSurface, isDesign && chicPalette && { backgroundColor: chicPalette?.cardSurface, borderColor: chicPalette?.border }]}>
         {selectedMode === 'chic' && chicPattern === 'checkLavenderSatin' && <BThemeRibbonDecoration compact />}
@@ -912,8 +930,9 @@ export function SettingsScreen({
           <View style={styles.iconChoices}>{completionIcons.map((icon: string) => <Pressable key={icon} accessibilityRole="button" accessibilityLabel={`完了アイコン ${icon}`} style={[styles.iconChoice, { backgroundColor: isDesign && chicPalette ? chicPalette.surfaceSubtle : baseTheme.secondarySurface, borderColor: isDesign && chicPalette ? chicPalette.border : baseTheme.border }, completionIcon === icon && { backgroundColor: isDesign && chicPalette ? chicPalette.accentSoft : baseTheme.softAccent, borderColor: isDesign && chicPalette ? chicPalette.accent : baseTheme.primaryAccent }]} onPress={() => onCompletionIcon(icon)}><Text style={[styles.iconChoiceText, { color: isDesign && chicPalette ? chicPalette.textSecondary : baseTheme.secondaryText }, completionIcon === icon && { color: isDesign && chicPalette ? chicPalette.accent : baseTheme.primaryAccent }]}>{icon}</Text></Pressable>)}</View>
         </View>
       </SettingsDisclosure>}
-       {!captureDesignOnly && <>
-        <SettingsDisclosure icon="widget" headerAction={<Pressable accessibilityRole="button" accessibilityLabel="ウィジェットを更新" accessibilityState={{ busy: widgetRefreshing, disabled: widgetRefreshing || !onRefreshWidget }} disabled={widgetRefreshing || !onRefreshWidget} onPress={() => {
+
+      {!captureDesignOnly&&<>
+                <SettingsDisclosure icon="widget" headerAction={<Pressable accessibilityRole="button" accessibilityLabel="ウィジェットを更新" accessibilityState={{ busy: widgetRefreshing, disabled: widgetRefreshing || !onRefreshWidget }} disabled={widgetRefreshing || !onRefreshWidget} onPress={() => {
          if (widgetRefreshing || !onRefreshWidget) return;
          setWidgetRefreshing(true);
          void Promise.resolve().then(() => onRefreshWidget()).finally(() => setWidgetRefreshing(false));
@@ -968,7 +987,7 @@ export function SettingsScreen({
           }}
           onWidgetGuide={onWidgetGuide}
         />
-        <SettingsDisclosure icon="bellSparkle" headerAction={<View style={{ minWidth: 62, minHeight: 40, alignItems: 'flex-end', justifyContent: 'center' }}><Switch accessibilityRole="switch" accessibilityLabel="ライブアクティビティ" accessibilityState={{ checked: liveActivityEnabled }} value={liveActivityEnabled} onValueChange={(value) => onLiveActivityEnabled?.(value)} trackColor={{ false: isDark ? '#40506A' : baseTheme.border, true: isDesign && chicPalette ? chicPalette.accent : baseTheme.primaryAccent }} thumbColor={liveActivityEnabled ? (isDesign && chicPalette ? chicPalette.onAccent : '#FFFFFF') : (isDark ? '#8F9BB0' : '#FFFFFF')} /></View>} designMode={designMode} chicPalette={chicPalette} title="ライブアクティビティ" subtitle={liveActivityRuntimeStatus === 'active' ? 'ロック画面・Dynamic Islandに表示中' : liveActivityRuntimeStatus === 'native-missing' ? 'このビルドには連携機能が含まれていません（無料版の制限ではありません）' : liveActivityRuntimeStatus === 'unavailable' ? '端末・OS・システム設定を確認（無料版の制限ではありません）' : liveActivityRuntimeStatus === 'failed' ? '表示を開始できませんでした' : liveActivityEnabled ? '表示を開始しています' : 'ロック画面・Dynamic Islandの表示'} expanded={false} onPress={() => setLiveActivitySettingsOpen(true)} />
+        <SettingsDisclosure icon="bellSparkle" headerAction={<View style={{ minWidth: 62, minHeight: 44, alignItems: 'flex-end', justifyContent: 'center' }}><Switch accessibilityRole="switch" accessibilityLabel="ライブアクティビティ" accessibilityState={{ checked: liveActivityEnabled }} value={liveActivityEnabled} onValueChange={(value) => onLiveActivityEnabled?.(value)} trackColor={{ false: isDark ? '#40506A' : baseTheme.border, true: isDesign && chicPalette ? chicPalette.accent : baseTheme.primaryAccent }} thumbColor={liveActivityEnabled ? (isDesign && chicPalette ? chicPalette.onAccent : '#FFFFFF') : (isDark ? '#8F9BB0' : '#FFFFFF')} /></View>} designMode={designMode} chicPalette={chicPalette} title="ライブアクティビティ" subtitle={liveActivityRuntimeStatus === 'active' ? 'ロック画面・Dynamic Islandに表示中' : liveActivityRuntimeStatus === 'native-missing' ? 'このビルドには連携機能が含まれていません（無料版の制限ではありません）' : liveActivityRuntimeStatus === 'unavailable' ? '端末・OS・システム設定を確認（無料版の制限ではありません）' : liveActivityRuntimeStatus === 'failed' ? '表示を開始できませんでした' : liveActivityEnabled ? '表示を開始しています' : 'ロック画面・Dynamic Islandの表示'} expanded={false} onPress={() => setLiveActivitySettingsOpen(true)} />
         {liveActivityDisplayOptions && onLiveActivityDisplayOptionsChange && liveActivityCustomization && onLiveActivityCustomizationChange ? <LiveActivitySettingsSheet
           visible={liveActivitySettingsOpen}
           options={liveActivityDisplayOptions}
@@ -984,35 +1003,43 @@ export function SettingsScreen({
           taskTitle={tasks.find((task) => task.done !== true && task.isRoutine !== true)?.title}
           nextTitle={timeline.arrival ? `次の予定 ${timeline.arrival}` : undefined}
         /> : null}
-        <FamilySettingsCard designMode={designMode} chicPalette={chicPalette} />
-        <SettingsDisclosure icon="bell" designMode={designMode} chicPalette={chicPalette} title="通知・フィードバック" subtitle="通知管理・触覚フィードバック" expanded={expandedSetting === 'notifications'} onPress={() => setExpandedSetting((current) => current === 'notifications' ? null : 'notifications')}>
-        <NotificationManagerCard designMode={designMode} chicPalette={chicPalette} />
-        {onPremiumTrialReminderEnabled ? <View style={[styles.settingsCard, isDark && styles.darkSurface, isDesign && chicPalette && { backgroundColor: guideColors.surface, borderColor: guideColors.border }]}><View style={styles.switchRow}><View style={{ flex: 1 }}><Text style={[styles.switchTitle, isDark && styles.darkBodyText, isDesign && chicPalette && { color: guideColors.textPrimary }]}>無料期間終了前のお知らせ</Text><Text style={[styles.switchCopy, isDark && styles.darkMutedText, isDesign && chicPalette && { color: guideColors.textSecondary }]}>StoreKitで終了日時を確認できた場合、前日に通知します</Text></View><Switch value={premiumTrialReminderEnabled !== false} onValueChange={onPremiumTrialReminderEnabled} trackColor={{ false: isDark ? '#40506A' : baseTheme.border, true: isDesign && chicPalette ? chicPalette.accent : baseTheme.primaryAccent }} thumbColor={premiumTrialReminderEnabled !== false ? (isDesign && chicPalette ? chicPalette.onAccent : '#FFFFFF') : (isDark ? '#8F9BB0' : '#FFFFFF')} /></View></View> : null}
-       <View style={[styles.settingsCard, isDark && styles.darkSurface, isDesign && chicPalette && { backgroundColor: guideColors.surface, borderColor: guideColors.border }]}><View style={styles.switchRow}><View style={{ flex: 1 }}><Text style={[styles.switchTitle, isDark && styles.darkBodyText, isDesign && chicPalette && { color: guideColors.textPrimary }]}>触覚フィードバック</Text><Text style={[styles.switchCopy, isDark && styles.darkMutedText, isDesign && chicPalette && { color: guideColors.textSecondary }]}>完了や集中開始を振動で知らせます</Text></View><Switch value={hapticsEnabled} onValueChange={(value) => onHapticsEnabled(value)} trackColor={{ false: isDark ? '#40506A' : baseTheme.border, true: isDesign && chicPalette ? chicPalette.accent : baseTheme.primaryAccent }} thumbColor={hapticsEnabled ? (isDesign && chicPalette ? chicPalette.onAccent : '#FFFFFF') : (isDark ? '#8F9BB0' : '#FFFFFF')} /></View></View>
-       </SettingsDisclosure>
-       <SettingsDisclosure icon="pin" designMode={designMode} chicPalette={chicPalette} title="移動アプリ連携" subtitle="乗換・タクシーアプリを登録" expanded={expandedSetting === 'travelApps'} onPress={() => setExpandedSetting((current) => current === 'travelApps' ? null : 'travelApps')}>
-         <TravelAppsSettingsCard settings={travelApps} onChange={onTravelAppsChange} planTier={planTier} designMode={designMode} chicPalette={chicPalette} onPremium={onPremium} />
-       </SettingsDisclosure>
-        <SettingsDisclosure icon="copy" designMode={designMode} chicPalette={chicPalette} title="ひな型" subtitle="よく使うタスクや設定を保存" expanded={expandedSetting === 'quick'} onPress={() => setExpandedSetting((current) => current === 'quick' ? null : 'quick')}>
-      <View style={[styles.settingsCard, isDark && styles.darkSurface, isDesign && chicPalette && { backgroundColor: guideColors.surface, borderColor: guideColors.border }]}>
+
+        <Text accessibilityRole="header" testID="settings-group-毎日の使い方" style={{color:guideColors.textSecondary,fontSize:14,fontWeight:'700',marginTop:18,marginBottom:8}}>毎日の使い方</Text>
+        <SettingsDisclosure icon="bell" designMode={designMode} chicPalette={chicPalette} title="通知" subtitle="通知管理・フィードバック" expanded={false} onPress={()=>setDetail('notifications')} />
+        <SettingsDisclosure icon="pin" designMode={designMode} chicPalette={chicPalette} title="移動アプリ" subtitle="乗換・タクシーアプリを選ぶ" expanded={false} onPress={()=>setDetail('travelApps')} />
+        <SettingsDisclosure icon="copy" designMode={designMode} chicPalette={chicPalette} title="テンプレート" subtitle="ひな型・マイひな型を管理" expanded={false} onPress={()=>setDetail('templates')} />
+        <Text accessibilityRole="header" testID="settings-group-共有" style={{color:guideColors.textSecondary,fontSize:14,fontWeight:'700',marginTop:18,marginBottom:8}}>共有</Text>
+        <FamilySettingsCard designMode={designMode} chicPalette={chicPalette} entryTitle="家族共有" entryLabel="家族共有を開く" entrySubtitle="招待・参加と共有の確認" />
+        <FamilySettingsCard designMode={designMode} chicPalette={chicPalette} entryTitle="グループ管理" entryLabel="グループ管理を開く" />
+        <Text accessibilityRole="header" testID="settings-group-サポート" style={{color:guideColors.textSecondary,fontSize:14,fontWeight:'700',marginTop:18,marginBottom:8}}>サポート</Text>
+               {onOpenIntro && <SettingsDisclosure icon="info" designMode={designMode} chicPalette={chicPalette} title="使い方" subtitle="5枚の紹介をもう一度見る" expanded={false} onPress={onOpenIntro} />}
+       <SettingsDisclosure icon="info" designMode={designMode} chicPalette={chicPalette} title="アプリについて" subtitle="情報・プライバシー・お問い合わせ" expanded={false} onPress={() => setAboutSheetOpen(true)} />
+       <AboutAppSheet visible={aboutSheetOpen} onClose={() => setAboutSheetOpen(false)} colors={{ background: isDesign && chicPalette ? chicPalette.background : baseTheme.screenBackground, surface: isDesign && chicPalette ? chicPalette.cardSurface : baseTheme.surface, border: isDesign && chicPalette ? chicPalette.border : baseTheme.border, text: isDesign && chicPalette ? chicPalette.textPrimary : baseTheme.primaryText, muted: isDesign && chicPalette ? chicPalette.textSecondary : baseTheme.secondaryText, accent: isDesign && chicPalette ? chicPalette.accent : baseTheme.primaryAccent, onAccent: isDesign && chicPalette ? chicPalette.onAccent : (isDark ? baseTheme.screenBackground : '#FFFFFF') }} />
+
+              {__DEV__ && !captureDesignOnly && !previewOnly && <View style={[styles.settingsCard, isDark && styles.darkSurface]}>
+        <Text style={[styles.settingsTitle, isDark && styles.darkBodyText, isDesign && chicPalette && { color: guideColors.textPrimary }]}>開発用確認環境</Text>
+        <Text style={[styles.switchCopy, isDark && styles.darkAccentText, isDesign && chicPalette && { color: guideColors.accent }]}>開発用の固定プランで動作を確認できます。</Text>
+        <Text style={[styles.devPlanCurrent, isDark && styles.darkAccentText, isDesign && chicPalette && { color: guideColors.accent }]}>現在：{planTier === 'premium' ? 'Premium版' : '無料版'}</Text>
+        <Pressable onPress={onResetWidgetPhotoUnlock} style={{ minHeight: 42, marginTop: 10, borderRadius: 11, borderWidth: 1, borderColor: isDark ? '#8F9BB0' : '#C9D0DD', alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: isDark ? '#F4F7FC' : '#33415D', fontSize: 12, fontWeight: '800' }}>ウィジェット広告状態をリセット</Text></Pressable>
+        {onOpenCaptureStudio ? <Pressable onPress={onOpenCaptureStudio} style={{ minHeight: 42, marginTop: 10, borderRadius: 11, backgroundColor: isDark ? '#40506A' : '#EEF1F7', alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: isDark ? '#F4F7FC' : '#33415D', fontSize: 12, fontWeight: '800' }}>Onboarding Capture Studio</Text></Pressable> : null}
+        <Pressable onPress={resetDevelopmentData} style={{ minHeight: 42, marginTop: 10, borderRadius: 11, borderWidth: 1, borderColor: isDark ? '#8F9BB0' : '#C9D0DD', alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: isDark ? '#F4F7FC' : '#33415D', fontSize: 12, fontWeight: '800' }}>初回起動状態に戻す</Text></Pressable>
+      </View>}
+
+        <SettingsDetailSheet title={detail==='notifications'?'通知':detail==='travelApps'?'移動アプリ':'テンプレート'} visible={Boolean(detail)} onClose={()=>setDetail(undefined)} onDismiss={flushDetailDismissAction} designMode={designMode} chicPalette={chicPalette}>
+          {detail==='notifications'&&<><NotificationManagerCard designMode={designMode} chicPalette={chicPalette} readOnly={previewOnly} />
+        {onPremiumTrialReminderEnabled ? <View style={[styles.settingsCard, isDark && styles.darkSurface, isDesign && chicPalette && { backgroundColor: guideColors.surface, borderColor: guideColors.border }]}><View style={styles.switchRow}><View style={{ flex: 1 }}><Text style={[styles.switchTitle, isDark && styles.darkBodyText, isDesign && chicPalette && { color: guideColors.textPrimary }]}>無料期間終了前のお知らせ</Text><Text style={[styles.switchCopy, isDark && styles.darkMutedText, isDesign && chicPalette && { color: guideColors.textSecondary }]}>StoreKitで終了日時を確認できた場合、前日に通知します</Text></View><Switch accessibilityLabel="無料期間終了前のお知らせ" value={premiumTrialReminderEnabled !== false} onValueChange={onPremiumTrialReminderEnabled} trackColor={{ false: isDark ? '#40506A' : baseTheme.border, true: isDesign && chicPalette ? chicPalette.accent : baseTheme.primaryAccent }} thumbColor={premiumTrialReminderEnabled !== false ? (isDesign && chicPalette ? chicPalette.onAccent : '#FFFFFF') : (isDark ? '#8F9BB0' : '#FFFFFF')} /></View></View> : null}
+       <View style={[styles.settingsCard, isDark && styles.darkSurface, isDesign && chicPalette && { backgroundColor: guideColors.surface, borderColor: guideColors.border }]}><View style={styles.switchRow}><View style={{ flex: 1 }}><Text style={[styles.switchTitle, isDark && styles.darkBodyText, isDesign && chicPalette && { color: guideColors.textPrimary }]}>触覚フィードバック</Text><Text style={[styles.switchCopy, isDark && styles.darkMutedText, isDesign && chicPalette && { color: guideColors.textSecondary }]}>完了や集中開始を振動で知らせます</Text></View><Switch accessibilityLabel="触覚フィードバック" value={hapticsEnabled} onValueChange={(value) => onHapticsEnabled(value)} trackColor={{ false: isDark ? '#40506A' : baseTheme.border, true: isDesign && chicPalette ? chicPalette.accent : baseTheme.primaryAccent }} thumbColor={hapticsEnabled ? (isDesign && chicPalette ? chicPalette.onAccent : '#FFFFFF') : (isDark ? '#8F9BB0' : '#FFFFFF')} /></View></View></>}
+          {detail==='travelApps'&&<><TravelAppsSettingsCard settings={travelApps} onChange={onTravelAppsChange} planTier={planTier} designMode={designMode} chicPalette={chicPalette} onPremium={feature=>closeDetailsThen(()=>onPremium(feature))} /></>}
+          {detail==='templates'&&<><View style={[styles.settingsCard, isDark && styles.darkSurface, isDesign && chicPalette && { backgroundColor: guideColors.surface, borderColor: guideColors.border }]}>
         <Text style={[styles.switchCopy, isDark && styles.darkMutedText, isDesign && chicPalette && { color: guideColors.textSecondary }]}>よく登録するタスクを自分用に保存できます</Text>
         <View style={styles.templateAddRow}><TextInput value={newTemplate} onChangeText={setNewTemplate} placeholder="例：水筒をバッグに入れる" placeholderTextColor={baseTheme.secondaryText} style={[styles.templateInput, { color: baseTheme.primaryText }]} /><Pressable style={[styles.templateAddButton, { backgroundColor: baseTheme.primaryAccent }]} onPress={() => { const clean = newTemplate.trim(); if (!clean) return; onAddTemplate(clean); setNewTemplate(''); }}><Text style={[styles.templateAddButtonText, { color: isDesign && chicPalette ? chicPalette.onAccent : isDark ? baseTheme.screenBackground : '#FFFFFF' }]}>追加</Text></Pressable></View>
         <View style={styles.templateList}>{templates.map((item) => <View key={item} style={[styles.templateRow, isDark && styles.darkSurface, isDesign && chicPalette && { backgroundColor: guideColors.surface, borderColor: guideColors.border }]}><Text style={[styles.templateRowText, isDark && styles.darkBodyText, isDesign && chicPalette && { color: guideColors.textPrimary }]}>{item}</Text><Pressable onPress={() => onDeleteTemplate(item)}><Text style={[styles.templateDelete, isDark && styles.darkAccentText, isDesign && chicPalette && { color: guideColors.accent }]}>×</Text></Pressable></View>)}</View>
       </View>
       <View style={[styles.settingsCard, isDark && styles.darkSurface, isDesign && chicPalette && { backgroundColor: guideColors.surface, borderColor: guideColors.border }]}>
         <View style={styles.historyHeader}><View><Text style={[styles.settingsTitle, isDark && styles.darkBodyText, isDesign && chicPalette && { color: guideColors.textPrimary }]}>マイひな型</Text><Text style={[styles.switchCopy, isDark && styles.darkAccentText, isDesign && chicPalette && { color: guideColors.textSecondary }]}>設定ごと保存して、次回そのまま呼び出す</Text></View><Text style={[styles.taskTemplateSavePremium, isDesign && chicPalette && { color: guideColors.accent }]}>Premium</Text></View>
-       {hasPremiumAccess(planTier, 'saved_task_templates') ? savedTemplates.length === 0 ? <Text style={[styles.savedTemplateEmpty, isDark && styles.darkMutedText, isDesign && chicPalette && { color: guideColors.textSecondary }]}>タスクの「•••」から「設定ごとひな型に保存」を選べます。</Text> : savedTemplates.map((template) => <View key={template.id} style={[styles.savedTemplateSettingRow, isDark && styles.darkSurface, isDesign && chicPalette && { backgroundColor: guideColors.surface, borderColor: guideColors.border }]}><View style={{ flex: 1 }}><Text style={[styles.savedTemplateSettingTitle, isDark && styles.darkBodyText, isDesign && chicPalette && { color: guideColors.textPrimary }]}>{template.title}</Text><Text style={[styles.savedTemplateSettingCopy, isDark && styles.darkMutedText, isDesign && chicPalette && { color: guideColors.textSecondary }]}>{summarizePremiumTaskTemplate(template)}</Text></View><Pressable onPress={() => onDeleteSavedTemplate(template)}><Text style={[styles.templateDelete, isDark && styles.darkAccentText, isDesign && chicPalette && { color: guideColors.accent }]}>削除</Text></Pressable></View>) : <Pressable style={[styles.savedTemplateLocked, isDark && styles.darkSurface, isDesign && chicPalette && { backgroundColor: guideColors.surface, borderColor: guideColors.border }]} onPress={() => onPremium('templates')}><View style={{ flex: 1 }}><Text style={[styles.savedTemplateLockedTitle, isDark && styles.darkBodyText, isDesign && chicPalette && { color: guideColors.textPrimary }]}>この機能を見る</Text><Text style={[styles.savedTemplateLockedCopy, isDark && styles.darkMutedText, isDesign && chicPalette && { color: guideColors.textSecondary }]}>保存済みデータは無料へ戻っても消えません</Text></View><Text style={[styles.guideCardArrow, isDark && styles.darkAccentText, isDesign && chicPalette && { color: guideColors.accent }]}>›</Text></Pressable>}
-       </View>
-       </SettingsDisclosure>
-       <View style={styles.settingsDisclosure}>
-         <Pressable style={[styles.settingsDisclosureHeader, isDark && styles.darkSurface, isDesign && chicPalette && { backgroundColor: guideColors.surface, borderColor: guideColors.border }]} onPress={() => onPremium()} accessibilityRole="button">
-           <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, minWidth: 0 }}><View style={{ width: 32, alignItems: 'flex-start' }}><PremiumFeatureIcon name="sparkle" color={isDesign && chicPalette ? guideColors.accent : baseTheme.primaryAccent} /></View><View style={{ flex: 1, minWidth: 0 }}><Text style={[styles.settingsDisclosureTitle, { color: isDesign && chicPalette ? guideColors.textPrimary : baseTheme.primaryText }]}>{planTier === 'premium' ? 'プレミアム利用中' : 'Rhythmプレミアム'}</Text><Text style={[styles.settingsDisclosureSubtitle, { color: isDesign && chicPalette ? guideColors.textSecondary : baseTheme.secondaryText }]}>{planTier === 'premium' ? 'プレミアムの機能を利用中です' : 'もっとRhythmを便利に使う'}</Text></View></View>
-           <Text style={[styles.settingsDisclosureChevron, { color: isDesign && chicPalette ? guideColors.accent : baseTheme.primaryAccent }]}>›</Text>
-         </Pressable>
-       </View>
-       {onOpenIntro && <SettingsDisclosure icon="info" designMode={designMode} chicPalette={chicPalette} title="RhythmPaceの使い方" subtitle="5枚の紹介をもう一度見る" expanded={false} onPress={onOpenIntro} />}
-       <SettingsDisclosure icon="info" designMode={designMode} chicPalette={chicPalette} title="アプリについて" subtitle="情報・プライバシー・お問い合わせ" expanded={false} onPress={() => setAboutSheetOpen(true)} />
-       <AboutAppSheet visible={aboutSheetOpen} onClose={() => setAboutSheetOpen(false)} colors={{ background: isDesign && chicPalette ? chicPalette.background : baseTheme.screenBackground, surface: isDesign && chicPalette ? chicPalette.cardSurface : baseTheme.surface, border: isDesign && chicPalette ? chicPalette.border : baseTheme.border, text: isDesign && chicPalette ? chicPalette.textPrimary : baseTheme.primaryText, muted: isDesign && chicPalette ? chicPalette.textSecondary : baseTheme.secondaryText, accent: isDesign && chicPalette ? chicPalette.accent : baseTheme.primaryAccent, onAccent: isDesign && chicPalette ? chicPalette.onAccent : (isDark ? baseTheme.screenBackground : '#FFFFFF') }} />
+       {hasPremiumAccess(planTier, 'saved_task_templates') ? savedTemplates.length === 0 ? <Text style={[styles.savedTemplateEmpty, isDark && styles.darkMutedText, isDesign && chicPalette && { color: guideColors.textSecondary }]}>タスクの「•••」から「設定ごとひな型に保存」を選べます。</Text> : savedTemplates.map((template) => <View key={template.id} style={[styles.savedTemplateSettingRow, isDark && styles.darkSurface, isDesign && chicPalette && { backgroundColor: guideColors.surface, borderColor: guideColors.border }]}><View style={{ flex: 1 }}><Text style={[styles.savedTemplateSettingTitle, isDark && styles.darkBodyText, isDesign && chicPalette && { color: guideColors.textPrimary }]}>{template.title}</Text><Text style={[styles.savedTemplateSettingCopy, isDark && styles.darkMutedText, isDesign && chicPalette && { color: guideColors.textSecondary }]}>{summarizePremiumTaskTemplate(template)}</Text></View><Pressable onPress={() => onDeleteSavedTemplate(template)}><Text style={[styles.templateDelete, isDark && styles.darkAccentText, isDesign && chicPalette && { color: guideColors.accent }]}>削除</Text></Pressable></View>) : <Pressable style={[styles.savedTemplateLocked, isDark && styles.darkSurface, isDesign && chicPalette && { backgroundColor: guideColors.surface, borderColor: guideColors.border }]} onPress={() => closeDetailsThen(()=>onPremium('templates'))}><View style={{ flex: 1 }}><Text style={[styles.savedTemplateLockedTitle, isDark && styles.darkBodyText, isDesign && chicPalette && { color: guideColors.textPrimary }]}>この機能を見る</Text><Text style={[styles.savedTemplateLockedCopy, isDark && styles.darkMutedText, isDesign && chicPalette && { color: guideColors.textSecondary }]}>保存済みデータは無料へ戻っても消えません</Text></View><Text style={[styles.guideCardArrow, isDark && styles.darkAccentText, isDesign && chicPalette && { color: guideColors.accent }]}>›</Text></Pressable>}
+       </View></>}
+        </SettingsDetailSheet>
       </>}
     </>
   );

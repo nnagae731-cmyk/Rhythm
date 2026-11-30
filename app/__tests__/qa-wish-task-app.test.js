@@ -37,7 +37,7 @@ function chooseActionDeletion(label){
  expect(call).toBeDefined();const button=call[2].find(b=>b.text===label);expect(button).toBeDefined();act(()=>button.onPress());
 }
 async function finishTodoSave(view,w){
- const editorModal=()=>view.UNSAFE_getByType(WishScreen).findAllByType(Modal).find(m=>m.props.animationType==='fade'&&m.props.onDismiss);
+ const editorModal=()=>view.UNSAFE_getByType(WishScreen).findAllByType(Modal).find(m=>m.props.testID==='wish-editor-modal');
  await waitFor(()=>expect(editorModal().props.visible).toBe(false),{timeout:10000});
  if(Platform.OS==='ios'){
   act(()=>editorModal().props.onDismiss());

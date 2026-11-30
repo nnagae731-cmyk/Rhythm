@@ -1,4 +1,5 @@
 import type { DeparturePlan } from '../../types';
+import { planDateError } from './planCalendarDates';
 import { initialPlan } from '../../storage/rhythmState';
 import { getDeparturePlanMode, getPlanScheduledTime, normalizeDeparturePlanForSave } from '../departure/departurePlanMode';
 export type PlanRegistrationCard = { id: string; plan: DeparturePlan };
@@ -26,7 +27,7 @@ export function preparePlanRegistration(cards: PlanRegistrationCard[]) {
   let message='';
   if(!plan.title.trim())message='予定名を入力してください。';
   else if(!day(plan.date)||((!plan.allDay||mode!=='calendar_only')&&!clock(time)))message='日付と時刻を確認してください。';
-  else if(!plan.allDay&&plan.endAt&&(!clock(plan.endAt)||(plan.endDate&&(!day(plan.endDate)||plan.endDate<plan.date))||((!plan.endDate||plan.endDate===plan.date)&&plan.endAt<=time)))message='終了時間を確認してください。';
+  else if(planDateError(plan))message=planDateError(plan)!;
   else if(plan.note!==undefined&&(typeof plan.note!=='string'||plan.note.length>10000))message='メモは10,000文字以内で入力してください。';
   else if([plan.preparationMinutes,plan.travelMinutes,plan.bufferMinutes].some(value=>!Number.isSafeInteger(value)||value<0))message='準備・移動・余裕時間を確認してください。';
   if(message)errors.push({id,message});

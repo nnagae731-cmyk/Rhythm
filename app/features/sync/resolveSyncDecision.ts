@@ -11,6 +11,7 @@ const object = (v: unknown): v is Record<string, unknown> => Boolean(v && typeof
 export function validRemoteBody(body: string): boolean {
   try {
     const state = parseRhythmStateBody(body) as Record<string, unknown>;
+    if(Object.prototype.hasOwnProperty.call(state,'visionBoard'))return false;
     for (const field of ['tasks', 'departurePlans', 'focusSessions', 'behaviorEvents', 'recoveryHistory', 'departureCheckIns', 'routineArchives', 'sharedEvents', 'affirmations', 'affirmationCustomTexts', 'savedTaskTemplates']) {
       const value = state[field];
       if (value !== undefined && (!Array.isArray(value) || value.some(item => !object(item)))) return false;

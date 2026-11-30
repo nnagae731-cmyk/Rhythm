@@ -88,6 +88,8 @@ Personal Premium requests suspend the editor Modal without invoking the destruct
 
 ## Import durability and verification boundary
 
+Latest schedule-editor work: common personal/shared page layout, optional end civil date and all-day editing, departure-support switch retaining draft details. Personal all-day `endDate` remains exclusive, shared editor drafts remain inclusive; never migrate one convention into the other. All-day mode always disables departure support. OFF edits require the committed root/revision check before cancelling old reminders. See `docs/schedule-compact-multiday.md` for preview, regression coverage and outstanding physical QA. Earlier layout paragraphs above are implementation history, not the latest UI specification.
+
 Device-calendar import durability now uses the existing personal root save receipt before spending a credit, with an ID-only local journal and monotonic debit marker in rewarded storage. End clock and multi-day date metadata are preserved; same-day reversed intervals still reject. No new departure notifications are enabled for imported plans. See `docs/device-calendar-import-durability.md`; real iOS restart, SDK, cloud/account behavior remains unverified.
 
 Explicit start/prepared/departed/arrived occurrence state, stable main-card selection, remaining-preparation + travel ETA (not an extra buffer), common in-app/notification actions, cancellation/reconciliation, actual preparation-completion learning. Do not treat simulated clocks as real actions, or JS tests as actual notification delivery/Native verification. Details: `docs/schedule-departure-rework-progress.md`.

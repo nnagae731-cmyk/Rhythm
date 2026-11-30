@@ -1,7 +1,8 @@
 import Svg, { Path, Rect } from 'react-native-svg';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, InteractionManager, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { Alert, InteractionManager, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { displayedPlanEndDate, storedPlanEndDate, planDateError, shiftCivilDate, isCivilDate } from '../features/schedule/planCalendarDates';
 import { BehaviorEvent } from '../behaviorEvents';
 import { getDeparturePlanMode, getPlanScheduledTime, isArrivalReversePlan, isDepartureReminderPlan } from '../features/departure/departurePlanMode';
 import { recommendPreparationMinutes } from '../features/departure/preparationLearning';
@@ -91,7 +92,7 @@ export function DeparturePlanForm({
 }: Props) {
   const theme = getThemeTokens(designMode, chicPalette?.id ?? 'cool');
   const {width,fontScale}=useWindowDimensions();
-  const stackedDateTime=width<390||fontScale>1.3;
+  const stackedDateTime=width<350||fontScale>1.3;
   const isDark = designMode === 'dark';
   const isDesign = designMode === 'chic' || designMode === 'photo';
   const usesDarkInputSurface = isDark || (designMode === 'chic' && chicPalette?.id === 'nightSky');
@@ -106,6 +107,10 @@ export function DeparturePlanForm({
   useEffect(()=>setMemoExpanded(false),[plan.id]);
   const [showTimePicker, setShowTimePicker] = useState(false);
   const [showEndTimePicker, setShowEndTimePicker] = useState(false);
+  const [showEndDetails,setShowEndDetails]=useState(false),[showEndDatePicker,setShowEndDatePicker]=useState(false);
+  const supportDraft=useRef<Partial<DeparturePlan>>({}), timedDraft=useRef<Partial<DeparturePlan>>({});
+  const previousEditorId=useRef(plan.id),allDayEndDraft=useRef<string|undefined>(undefined);
+  useEffect(()=>{if(previousEditorId.current!==plan.id&&previousEditorId.current!==undefined){supportDraft.current={};timedDraft.current={};setShowEndDetails(false);setShowEndDatePicker(false);}previousEditorId.current=plan.id;},[plan.id]);
   const [durationEditor, setDurationEditor] = useState<DurationEditor>();
   const [showOtherDuration, setShowOtherDuration] = useState(false);
   const [learningMessage, setLearningMessage] = useState<string>();
@@ -158,6 +163,16 @@ export function DeparturePlanForm({
   }, [canUseReverse, recommendation.message]);
 
   const updatePlan = (patch: Partial<DeparturePlan>) => {if(submittingRef.current||submitDisabled)return;onChange({ ...plan, ...patch });};
+  const toggleSupport=(enabled:boolean)=>{
+    if(!enabled){supportDraft.current={planMode:mode,arrival:plan.arrival};updatePlan({planMode:'calendar_only',countdownEnabled:false,arrival:getPlanScheduledTime(plan)});}
+    else {if(supportDraft.current.planMode==='arrival_reverse'&&planTier!=='premium'){closeThenPremium('route');return;}updatePlan({planMode:supportDraft.current.planMode==='arrival_reverse'?'arrival_reverse':'departure_reminder',countdownEnabled:true,arrival:supportDraft.current.arrival??plan.arrival,...(!supportDraft.current.planMode&&!plan.departureTime?{departureTime:''}:{})});}
+  };
+  const toggleAllDay=(allDay:boolean)=>{
+    if(!isCivilDate(plan.date)||(plan.endDate&&!isCivilDate(plan.endDate))){Alert.alert('日付を確認してください');return;}
+    if(allDay){timedDraft.current={arrival:plan.arrival,departureTime:plan.departureTime,planMode:plan.planMode,countdownEnabled:plan.countdownEnabled,endDate:plan.endDate,endAt:plan.endAt};const endDate=sharedOnly?plan.endDate:(plan.endDate||plan.endAt?shiftCivilDate(plan.endDate||plan.date,1):undefined);allDayEndDraft.current=endDate;updatePlan({allDay:true,planMode:'calendar_only',countdownEnabled:false,endDate});}
+    else {const hasDraft=timedDraft.current.arrival!==undefined,restore:Partial<DeparturePlan>=hasDraft?{...timedDraft.current}:{arrival:plan.arrival||'',endDate:plan.endDate?(sharedOnly?plan.endDate:shiftCivilDate(plan.endDate,-1)):undefined};if(hasDraft&&plan.endDate!==allDayEndDraft.current){restore.endDate=plan.endDate?(sharedOnly?plan.endDate:shiftCivilDate(plan.endDate,-1)):undefined;if(!plan.endDate)restore.endAt=undefined;}updatePlan({allDay:false,...restore});}
+    setShowDatePicker(false);setShowTimePicker(false);setShowEndTimePicker(false);setShowEndDatePicker(false);
+  };
   const closeThenPremium = (featureId?: PremiumGuideFeatureId) => {
     if (onRequestPremium) { onRequestPremium(featureId); return; }
     onClose();
@@ -179,7 +194,7 @@ export function DeparturePlanForm({
     const currentTime = getPlanScheduledTime(plan);
     const apply = (inherit: boolean) => {
       updatePlan({ planMode: nextMode, countdownEnabled: nextMode !== 'calendar_only',
-        ...(nextMode === 'departure_reminder' ? { departureTime: inherit ? currentTime : '' } : { arrival: inherit ? currentTime : '' }),
+        ...(nextMode === 'departure_reminder' ? { departureTime: inherit ? currentTime : '' } : { arrival: inherit ? (currentTime||plan.arrival) : '' }),
       });
       setShowDatePicker(false); setShowTimePicker(false); setShowEndTimePicker(false);
       setDurationEditor(undefined); setShowOtherDuration(false);
@@ -239,8 +254,8 @@ export function DeparturePlanForm({
       Alert.alert('日付と時刻を確認してください');
       return;
     }
-    if (!isAllDay && plan.endAt && (!isClock(plan.endAt) || (plan.endDate && plan.endDate < plan.date) || ((!plan.endDate || plan.endDate === plan.date) && (sharedOnly ? plan.endAt < selectedTime : plan.endAt <= selectedTime)))) {
-      Alert.alert('終了時間を確認してください', '終了時間は開始時間より後にしてください。');
+    if (planDateError(plan,sharedOnly)) {
+      Alert.alert('日時を確認してください', planDateError(plan,sharedOnly));
       return;
     }
     submittingRef.current = true;
@@ -260,7 +275,7 @@ export function DeparturePlanForm({
 
   const header = <>
     <View style={[styles.editorHeader, { borderColor: theme.colors.border }]}>
-      <View style={styles.editorTitleRow}><View style={{ flex: 1 }}><Text style={[styles.editorTitle, fieldText]}>{plan.id ? '予定を編集' : '予定を追加'}</Text><Text style={[styles.editorCopy, secondaryText]}>予定の形に合わせて、必要な項目だけ登録できます</Text></View>{pageLayout && <><Pressable accessibilityRole="button" accessibilityLabel="キーボードを閉じる" onPress={Keyboard.dismiss} style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: theme.colors.primaryAccent, fontSize: 20 }}>⌄</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="予定の追加を閉じる" disabled={submitting} onPress={onClose} style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: theme.colors.primaryAccent }}>閉じる</Text></Pressable></>}</View>
+      <View style={styles.editorTitleRow}><View style={{ flex: 1 }}><Text style={[styles.editorTitle, fieldText]}>{plan.id ? '予定を編集' : '予定を追加'}</Text></View>{pageLayout && <><Pressable accessibilityRole="button" accessibilityLabel="キーボードを閉じる" onPress={Keyboard.dismiss} style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: theme.colors.primaryAccent, fontSize: 20 }}>⌄</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="予定の追加を閉じる" disabled={submitting} onPress={onClose} style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: theme.colors.primaryAccent }}>閉じる</Text></Pressable></>}</View>
     </View>
   </>;
   const fields = <>
@@ -268,140 +283,53 @@ export function DeparturePlanForm({
 
 
 
-    <View style={[styles.sectionCard, panel]}>
-      <View style={styles.labelRow}><Text style={[styles.fieldLabel, fieldText]}>予定名</Text>{onAddCard&&!plan.id&&!sharedOnly?<Pressable accessibilityRole="button" accessibilityLabel="予定を追加" onPress={onAddCard} disabled={submitting||submitDisabled} style={{minHeight:44,justifyContent:'center'}}><Text style={{color:theme.colors.primaryAccent,fontWeight:'700'}}>＋ 予定を追加</Text></Pressable>:<Text style={[styles.required,{color:theme.colors.primaryAccent}]}>必須</Text>}</View>
-      <TextInput
-        style={[styles.titleInput, input, { minHeight: 56, maxHeight: 132, paddingVertical: 12, textAlignVertical: 'top' }]}
-        multiline
-        editable={!submitting&&!submitDisabled}
-        value={plan.title}
-        onChangeText={(title) => updatePlan({ title })}
-        placeholder="例：友人と待ち合わせ"
-        placeholderTextColor={theme.colors.secondaryText}
-        returnKeyType="done"
-        submitBehavior="blurAndSubmit"
-      />
+    <View style={[styles.sectionCard, panel,{padding:12}]}>
+      <View testID="plan-date-time-row" style={{flexDirection:stackedDateTime?'column':'row',gap:10}}>
+        <View style={{flex:stackedDateTime?0:3,minWidth:0}}>
+          <View style={styles.labelRow}><Text style={[styles.fieldLabel,fieldText]}>予定名</Text>{onAddCard&&!plan.id&&!sharedOnly&&<Pressable accessibilityRole="button" accessibilityLabel="予定を追加" onPress={onAddCard} disabled={submitting||submitDisabled} style={{minHeight:44,justifyContent:'center'}}><Text style={{color:theme.colors.primaryAccent,fontWeight:'700'}}>＋ 予定を追加</Text></Pressable>}</View>
+          <TextInput accessibilityLabel="予定名" multiline editable={!submitting&&!submitDisabled} value={plan.title} onChangeText={title=>updatePlan({title})} placeholder="例：友人と待ち合わせ" placeholderTextColor={theme.colors.secondaryText} returnKeyType="done" submitBehavior="blurAndSubmit" style={[styles.titleInput,input,{minHeight:48,maxHeight:120,paddingVertical:10,textAlignVertical:'top'}]}/>
+        </View>
+        <View style={{flex:stackedDateTime?0:2,minWidth:0}}>
+          <Text style={[styles.fieldLabel,fieldText,{marginBottom:7}]}>{isAllDay?'開始日':'開始日時'}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="開始日時を設定" disabled={submitting||submitDisabled} style={[styles.dateTimeButton,input,{minHeight:48}]} onPress={()=>{const open=!showDatePicker;setShowDatePicker(open);setShowTimePicker(open&&!isAllDay&&Platform.OS==='ios');setShowEndTimePicker(false);setShowEndDatePicker(false);}}>
+            <Svg testID="plan-date-calendar-icon" width={18} height={18} viewBox="0 0 24 24" accessible={false}><Rect x="3" y="5" width="18" height="16" rx="3" fill="none" stroke={theme.colors.primaryAccent} strokeWidth={1.8}/><Path d="M7 3v4M17 3v4M3 11h18" stroke={theme.colors.primaryAccent} strokeWidth={1.8}/></Svg>
+            <Text style={[styles.dateTimeValue,fieldText]}>{plan.date.slice(5).replace('-','/')}{!isAllDay?' '+(selectedTime||'時刻未設定'):''}</Text>
+          </Pressable>
+        </View>
+      </View>
+      {showDatePicker&&<DateTimePicker value={dateForReminder(plan.date,pickerTime)} mode="date" locale="ja-JP" display={Platform.OS==='ios'?'inline':'default'} themeVariant={usesDarkInputSurface?'dark':'light'} textColor={theme.colors.primaryText} accentColor={theme.colors.primaryAccent} onChange={(event,selected)=>{if(Platform.OS!=='ios'){setShowDatePicker(false);if(event.type==='set'&&!isAllDay)setShowTimePicker(true);}if(event.type==='set'&&selected)updatePlan({date:dateKey(selected)});}}/>}
+      {showTimePicker&&!isAllDay&&<DateTimePicker value={dateForReminder(plan.date,pickerTime)} mode="time" locale="ja-JP" display={Platform.OS==='ios'?'spinner':'default'} themeVariant={usesDarkInputSurface?'dark':'light'} textColor={theme.colors.primaryText} accentColor={theme.colors.primaryAccent} onChange={(event,selected)=>{if(Platform.OS!=='ios')setShowTimePicker(false);if(event.type==='set'&&selected){const time=formatLiveTime(selected);updatePlan(isDirectDeparture?{departureTime:time}:{arrival:time});}}}/>}
+      <View style={{minHeight:44,flexDirection:'row',alignItems:'center',justifyContent:'space-between'}}><Text style={fieldText}>終日</Text><Switch accessibilityLabel={sharedOnly?'共有予定を終日にする':'予定を終日にする'} value={isAllDay} disabled={submitting||submitDisabled} onValueChange={toggleAllDay}/></View>
+      <View style={{flexDirection:'row',alignItems:'center',gap:8}}>
+        <Text style={[styles.fieldLabel,secondaryText,{flex:1}]}>終了日時（任意）</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="終了日時を設定" onPress={()=>setShowEndDetails(value=>!value)} style={{minHeight:44,justifyContent:'center'}}><Text style={{color:theme.colors.primaryAccent}}>{plan.endDate||plan.endAt?displayedPlanEndDate(plan,sharedOnly).slice(5).replace('-','/')+(isAllDay?'':' '+(plan.endAt||'')):'設定なし ＋'}</Text></Pressable>
+      </View>
+      {showEndDetails&&<View testID="plan-end-details">
+        <View style={{flexDirection:stackedDateTime?'column':'row',gap:8}}>
+          <Pressable accessibilityRole="button" accessibilityLabel="終了日を選ぶ" style={[styles.dateTimeButton,input,{flex:1}]} onPress={()=>setShowEndDatePicker(value=>!value)}><Text style={fieldText}>{displayedPlanEndDate(plan,sharedOnly)}</Text></Pressable>
+          {!isAllDay&&<Pressable accessibilityRole="button" accessibilityLabel="終了時刻を選ぶ" style={[styles.dateTimeButton,input,{flex:1}]} onPress={()=>setShowEndTimePicker(value=>!value)}><Text style={fieldText}>{plan.endAt||'時刻を設定'}</Text></Pressable>}
+        </View>
+        {showEndDatePicker&&<DateTimePicker value={dateForReminder(displayedPlanEndDate(plan,sharedOnly),'12:00')} mode="date" locale="ja-JP" display={Platform.OS==='ios'?'inline':'default'} themeVariant={usesDarkInputSurface?'dark':'light'} onChange={(event,selected)=>{if(Platform.OS!=='ios')setShowEndDatePicker(false);if(event.type==='set'&&selected)updatePlan({endDate:storedPlanEndDate(plan,dateKey(selected),sharedOnly),...(!isAllDay&&!plan.endAt?{endAt:pickerTime}:{})});}}/>}
+        {showEndTimePicker&&!isAllDay&&<DateTimePicker value={dateForReminder(plan.endDate||plan.date,plan.endAt||pickerTime)} mode="time" locale="ja-JP" display={Platform.OS==='ios'?'spinner':'default'} themeVariant={usesDarkInputSurface?'dark':'light'} onChange={(event,selected)=>{if(event.type==='set'&&selected)updatePlan({endDate:plan.endDate||plan.date,endAt:formatLiveTime(selected)});if(Platform.OS!=='ios')setShowEndTimePicker(false);}}/>}
+        {(plan.endDate||plan.endAt)&&<Pressable accessibilityRole="button" accessibilityLabel="終了日時を解除" onPress={()=>{updatePlan({endDate:undefined,endAt:undefined});setShowEndDatePicker(false);setShowEndTimePicker(false);}} style={{minHeight:44,justifyContent:'center'}}><Text style={{color:theme.colors.primaryAccent}}>終了日時を解除</Text></Pressable>}
+      </View>}
       <View testID="plan-destination-section">
-        <View style={[styles.labelRow,{flexWrap:'wrap',gap:8}]}>
-          <Text style={[styles.fieldLabel,fieldText]}>目的地 <Text style={[styles.optional,secondaryText]}>任意</Text></Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="地図で確認する" accessibilityState={{disabled:!plan.destination?.trim()}} disabled={!plan.destination?.trim()||submitting} onPress={()=>void openMapSearch(getMapSearchTarget(plan))} style={{minHeight:44,flexDirection:'row',alignItems:'center',gap:6,opacity:plan.destination?.trim()?1:0.45}}>
-            <Svg width={18} height={18} viewBox="0 0 24 24" accessible={false}><Path d="M12 21s7-6 7-12A7 7 0 0 0 5 9c0 6 7 12 7 12z" stroke={theme.colors.primaryAccent} strokeWidth={1.8} fill="none"/></Svg>
-            <Text style={{color:theme.colors.primaryAccent,fontWeight:'700'}}>地図で確認する</Text>
+        <View style={[styles.labelRow,{flexWrap:'wrap',marginBottom:0}]}><Text style={[styles.fieldLabel,fieldText,{flex:1}]}>目的地 <Text style={[styles.optional,secondaryText]}>任意</Text></Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="地図で確認する" accessibilityState={{disabled:!plan.destination?.trim()}} disabled={!plan.destination?.trim()||submitting||submitDisabled} onPress={()=>void openMapSearch(getMapSearchTarget(plan))} style={{minHeight:44,flexDirection:'row',alignItems:'center',gap:6,opacity:plan.destination?.trim()?1:.45}}>
+            <Svg width={18} height={18} viewBox="0 0 24 24" accessible={false}><Path d="M12 21s7-6 7-12A7 7 0 0 0 5 9c0 6 7 12 7 12z" stroke={theme.colors.primaryAccent} strokeWidth={1.8} fill="none"/></Svg><Text style={{color:theme.colors.primaryAccent}}>地図で確認する</Text>
           </Pressable>
         </View>
-      <TextInput
-        style={[styles.titleInput, input]}
-        editable={!submitting&&!submitDisabled}
-        value={plan.destination ?? ''}
-        onChangeText={(destination) => updatePlan({ destination })}
-        placeholder="例：東京"
-        placeholderTextColor={theme.colors.secondaryText}
-      />
-
-      {!sharedOnly && plan.destination?.trim() ? <TravelAppLaunchActions settings={travelApps} category="transit" destination={resolvedDestination} planTier={planTier} designMode={designMode} chicPalette={chicPalette} onPremium={closeThenPremium} onOpenSettings={onOpenTravelAppSettings} /> : null}
+        <TextInput accessibilityLabel="目的地" editable={!submitting&&!submitDisabled} value={plan.destination??''} onChangeText={destination=>updatePlan({destination})} placeholder="例：東京" placeholderTextColor={theme.colors.secondaryText} style={[styles.titleInput,input,{minHeight:44}]}/>
+        {!sharedOnly&&plan.destination?.trim()?<TravelAppLaunchActions settings={travelApps} category="transit" destination={resolvedDestination} planTier={planTier} designMode={designMode} chicPalette={chicPalette} onPremium={closeThenPremium} onOpenSettings={onOpenTravelAppSettings}/>:null}
       </View>
-      <View testID="plan-date-time-row" style={[styles.dateTimeRow,{flexDirection:stackedDateTime?'column':'row',flexWrap:'wrap'}]}>
-        <View style={[styles.dateTimeField,stackedDateTime&&{flex:0,width:'100%'}]}>
-          <View style={styles.labelRow}><Text style={[styles.fieldLabel, fieldText]}>日付</Text><Text style={[styles.required, { color: theme.colors.primaryAccent }]}>必須</Text></View>
-          <Pressable style={[styles.dateTimeButton, input]} onPress={() => setShowDatePicker((current) => !current)}>
-            <Svg testID="plan-date-calendar-icon" width={20} height={20} viewBox="0 0 24 24" accessible={false}><Rect x="3" y="5" width="18" height="16" rx="3" fill="none" stroke={theme.colors.primaryAccent} strokeWidth={1.8} /><Path d="M7 3v4M17 3v4M3 11h18M7 15h2M12 15h2M7 18h2" fill="none" stroke={theme.colors.primaryAccent} strokeWidth={1.8} strokeLinecap="round" /></Svg>
-            <Text style={[styles.dateTimeValue, fieldText]}>{formatLiveDate(dateForReminder(plan.date, pickerTime))}</Text>
-          </Pressable>
-        </View>
-        <View style={[styles.dateTimeField,stackedDateTime&&{flex:0,width:'100%'}]}>
-          <View style={styles.labelRow}><Text style={[styles.fieldLabel, fieldText]}>{isReverse ? '到着時刻' : isDirectDeparture ? '出発時刻' : '予定時刻'}</Text><Text style={[styles.required, { color: theme.colors.primaryAccent }]}>必須</Text></View>
-          <Pressable disabled={isAllDay} style={[styles.dateTimeButton, input, isAllDay && { opacity: 0.7 }]} onPress={() => setShowTimePicker((current) => !current)}>
-            <Text style={[styles.dateTimeIcon, { color: theme.colors.primaryAccent }]}>◷</Text>
-            <Text style={[styles.dateTimeValue, fieldText]}>{isAllDay ? '終日' : selectedTime ? `${formatLiveTime(dateForReminder(plan.date, pickerTime))}${isReverse ? ' 到着' : ''}` : '指定してください'}</Text>
-          </Pressable>
-        </View>
-      </View>
-      {showDatePicker && <DateTimePicker
-        value={dateForReminder(plan.date, pickerTime)}
-        mode="date"
-        locale="ja-JP"
-        minimumDate={sharedOnly ? undefined : new Date()}
-        display={Platform.OS === 'ios' ? 'inline' : 'default'}
-        themeVariant={usesDarkInputSurface ? 'dark' : 'light'}
-        textColor={theme.colors.primaryText}
-        accentColor={theme.colors.primaryAccent}
-        onChange={(event, selected) => {
-          if (Platform.OS !== 'ios') setShowDatePicker(false);
-          if (event.type === 'set' && selected) updatePlan({ date: dateKey(selected) });
-        }}
-      />}
-      {showTimePicker && <DateTimePicker
-        value={dateForReminder(plan.date, pickerTime)}
-        mode="time"
-        locale="ja-JP"
-        display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-        themeVariant={usesDarkInputSurface ? 'dark' : 'light'}
-        textColor={theme.colors.primaryText}
-        accentColor={theme.colors.primaryAccent}
-        onChange={(event, selected) => {
-          if (Platform.OS !== 'ios') setShowTimePicker(false);
-          if (event.type === 'set' && selected) {
-            const time = `${String(selected.getHours()).padStart(2, '0')}:${String(selected.getMinutes()).padStart(2, '0')}`;
-            updatePlan(isDirectDeparture ? { departureTime: time } : { arrival: time });
-          }
-        }}
-      />}
-      {(!sharedOnly || !isAllDay) && <><View style={styles.endTimeRow}>
-        <View style={{ flex: 1 }}><Text style={[styles.fieldLabel, secondaryText]}>終了時間（任意）</Text><Text style={[styles.destinationNote, secondaryText]}>設定するとスケジュールの表示時間が伸びます</Text></View>
-        <Pressable style={[styles.dateTimeButton, input, styles.endTimeButton]} onPress={() => { setShowDatePicker(false); setShowTimePicker(false); setShowEndTimePicker((current) => !current); }}>
-          <Text style={[styles.dateTimeValue, fieldText]}>{plan.endAt ?? '設定なし'}</Text>
-        </Pressable>
-      </View>
-      {plan.endAt && <Pressable accessibilityRole="button" accessibilityLabel="終了時間を解除" onPress={() => { updatePlan({ endAt: undefined }); setShowEndTimePicker(false); }} style={{ minHeight: 44, justifyContent: 'center' }}><Text style={{ color: theme.colors.primaryAccent }}>終了時間を解除</Text></Pressable>}
-      {showEndTimePicker && <DateTimePicker
-        value={dateForReminder(plan.date, plan.endAt ?? pickerTime)}
-        mode="time"
-        locale="ja-JP"
-        display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-        themeVariant={usesDarkInputSurface ? 'dark' : 'light'}
-        textColor={theme.colors.primaryText}
-        accentColor={theme.colors.primaryAccent}
-        onChange={(event, selected) => {
-          if (Platform.OS !== 'ios') setShowEndTimePicker(false);
-          if (event.type === 'set' && selected) {
-            const time = `${String(selected.getHours()).padStart(2, '0')}:${String(selected.getMinutes()).padStart(2, '0')}`;
-            updatePlan({ endAt: time });
-            if (Platform.OS === 'ios') setShowEndTimePicker(false);
-          }
-        }}
-      />}</>}
     </View>
-
-
-
-
-
-    {inlineCard&&!inlineDetailsExpanded&&<Text style={secondaryText}>出発サポート：{mode==='calendar_only'?'予定表だけ':mode==='departure_reminder'?'出発時刻':'到着から逆算'}</Text>}
-    {(!inlineCard||inlineDetailsExpanded)&&<>
-    {!sharedOnly && <Text accessibilityRole="header" style={[styles.cardTitle, fieldText, { marginBottom: 0 }]}>出発サポート</Text>}
-    {!sharedOnly && <View accessibilityRole="radiogroup" accessibilityLabel="出発サポート" style={[styles.segmented, styles.segmentedThree, { borderColor: theme.colors.border, backgroundColor: theme.colors.secondarySurface }, isDesign && styles.segmentedDesign]}>
-      <Pressable
-        accessibilityRole="radio" accessibilityState={{ checked: mode === 'calendar_only' }}
-        onPress={() => selectMode('calendar_only')}
-        style={[styles.segmentButton, mode === 'calendar_only' && { backgroundColor: theme.colors.primaryAccent }, mode === 'calendar_only' && styles.segmentActive]}
-      >
-        <Text style={[styles.segmentText, { color: mode === 'calendar_only' ? onAccent : theme.colors.primaryText }]}>予定表だけ</Text>
-      </Pressable>
-      <Pressable
-        accessibilityRole="radio" accessibilityState={{ checked: mode === 'departure_reminder' }}
-        onPress={() => selectMode('departure_reminder')}
-        style={[styles.segmentButton, mode === 'departure_reminder' && { backgroundColor: theme.colors.primaryAccent }, mode === 'departure_reminder' && styles.segmentActive]}
-      >
-        <Text style={[styles.segmentText, { color: mode === 'departure_reminder' ? onAccent : theme.colors.primaryText }]}>出発時刻</Text>
-      </Pressable>
-      <Pressable
-        accessibilityRole="radio" accessibilityState={{ checked: isReverse }}
-        onPress={() => selectMode('arrival_reverse')}
-        style={[styles.segmentButton, isReverse && { backgroundColor: theme.colors.primaryAccent }, isReverse && styles.segmentActive]}
-      >
-        <Text style={[styles.segmentText, { color: isReverse ? onAccent : theme.colors.primaryText }]}>到着から逆算{planTier === 'free' ? '\nPremium' : ''}</Text>
-      </Pressable>
+    {!sharedOnly&&!isAllDay&&<View style={[panel,{paddingHorizontal:12,paddingVertical:4,borderRadius:14,borderWidth:1}]}>
+      <View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',minHeight:44}}><View style={{flex:1}}><Text style={[styles.fieldLabel,fieldText]}>出発サポート</Text><Text style={[secondaryText,{fontSize:12}]}>準備・出発のタイミングをお知らせ</Text></View><Switch accessibilityLabel="出発サポートを使う" value={mode!=='calendar_only'} disabled={submitting||submitDisabled} onValueChange={toggleSupport}/></View>
+      {mode!=='calendar_only'&&(!inlineCard||inlineDetailsExpanded)&&<View accessibilityRole="radiogroup" accessibilityLabel="出発サポート" style={{gap:4}}>
+        {([['departure_reminder','出発時刻を自分で決める','指定した時刻に合わせてお知らせ'],['arrival_reverse','到着時刻から自動計算　Premium','準備・移動時間から逆算する']] as const).map(([value,label,copy])=><Pressable key={value} accessibilityRole="radio" accessibilityState={{checked:mode===value}} onPress={()=>selectMode(value)} style={{minHeight:48,padding:8,borderRadius:10,backgroundColor:mode===value?theme.colors.softAccent:theme.colors.surface}}><Text style={[fieldText,{fontWeight:'700'}]}>{label}</Text><Text style={[secondaryText,{fontSize:12}]}>{copy}</Text></Pressable>)}
+      </View>}
     </View>}
+    {(!inlineCard||inlineDetailsExpanded)&&<>
 
     {canUseReverse && <View style={[styles.sectionCard, panel]}>
       <Text style={[styles.cardTitle, fieldText]}>Rhythmが逆算</Text>
@@ -447,13 +375,14 @@ export function DeparturePlanForm({
     </View>}
 
 
-    {!sharedOnly && <View style={[styles.sectionCard, panel]}>
-      <Pressable accessibilityRole="button" accessibilityLabel="予定のメモを開く" accessibilityState={{expanded:memoExpanded}} onPress={()=>setMemoExpanded(value=>!value)} style={{minHeight:44,flexDirection:'row',justifyContent:'space-between',alignItems:'center',gap:8}}>
-        <Text style={[styles.cardTitle,fieldText,{marginBottom:0}]}>メモ（任意）</Text><Text style={secondaryText}>{plan.note?.trim()?plan.note.length+'文字入力済み':'未入力'} {memoExpanded?'⌃':'›'}</Text>
+    {<View style={[styles.sectionCard, panel,{padding:12}]}>
+      <Pressable accessibilityRole="button" accessibilityLabel={sharedOnly?'共有予定のメモを開く':'予定のメモを開く'} accessibilityState={{expanded:memoExpanded}} onPress={()=>setMemoExpanded(value=>!value)} style={{minHeight:44,flexDirection:'row',justifyContent:'space-between',alignItems:'center',gap:8}}>
+        <Text style={[styles.fieldLabel,fieldText]}>{sharedOnly?'共有メモ（任意）':'メモ（任意）'}</Text><Text style={secondaryText}>{plan.note?.trim()?plan.note.length+'文字入力済み':'未入力'} {memoExpanded?'⌃':'›'}</Text>
       </Pressable>
-      {memoExpanded && <TextInput accessibilityLabel="個人予定のメモ" multiline maxLength={10000} editable={!submitting&&!submitDisabled}
+      {memoExpanded&&sharedOnly&&<Text style={[secondaryText,{fontSize:12}]}>グループのメンバーにも表示されます</Text>}
+      {memoExpanded && <TextInput accessibilityLabel={sharedOnly?'共有予定のメモ':'個人予定のメモ'} multiline maxLength={10000} editable={!submitting&&!submitDisabled}
         value={plan.note ?? ''} onChangeText={(note) => updatePlan({ note })}
-        placeholder="自分用のメモ" placeholderTextColor={theme.colors.secondaryText}
+        placeholder={sharedOnly?'グループに共有するメモ':'自分用のメモ'} placeholderTextColor={theme.colors.secondaryText}
         style={[styles.titleInput, input, { minHeight: 88, textAlignVertical: 'top' }]} />}
     </View>}
     </>}

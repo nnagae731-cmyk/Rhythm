@@ -15,7 +15,7 @@ const receipt = (record = todo, extra = {}) => ({ record, snapshot: pending(reco
 const ok = value => ({ ok: true, value });
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
 function service(fast = true) {
-  return { availability: jest.fn(async () => ok({ available: true, ...(fast ? { localItemCommitVersion: 1 } : {}) })), snapshot: jest.fn(async () => ok(snap())), members: jest.fn(async () => ok([{ id: 'me', role: 'owner', status: 'accepted', permission: 'readWrite', displayName: '自分', color: '#83B5F4' }])), subscribe: jest.fn(() => ({ remove() {} })), commitItem: jest.fn(async () => ok(receipt())), saveTodo: jest.fn(async () => ok(todo)), saveEvent: jest.fn(async () => ok(todo)), removeRecord: jest.fn(async () => ok(true)) };
+  return { availability: jest.fn(async () => ok({ available: true, groupAdmissionVersion: 1, groupMetadataVersion: 1, ...(fast ? { localItemCommitVersion: 1 } : {}) })), snapshot: jest.fn(async () => ok(snap())), members: jest.fn(async () => ok([{ id: 'me', role: 'owner', status: 'accepted', permission: 'readWrite', displayName: '自分', color: '#83B5F4' }])), subscribe: jest.fn(() => ({ remove() {} })), commitItem: jest.fn(async () => ok(receipt())), saveTodo: jest.fn(async () => ok(todo)), saveEvent: jest.fn(async () => ok(todo)), removeRecord: jest.fn(async () => ok(true)) };
 }
 function Driver() {
   const sharing = useSharedUI();
@@ -38,15 +38,15 @@ test('新APIはローカル永続化応答まで待ち、遅いrefreshを待た�
   // Background network is STILL unresolved, but the next registration opens.
   fireEvent.press(view.getByLabelText('新規')); expect(view.getByTestId('shared-item-editor')).toBeTruthy();
 });
-test('旧ビルドはpreflight snapshotを1回にし、保存後refreshが遅くても閉じる', async () => {
-  const api = service(false), network = deferred(), view = await open(api);
-  api.snapshot.mockReset().mockResolvedValueOnce(ok(snap())).mockReturnValue(network.promise);
-  fireEvent.press(view.getByLabelText('新規')); fireEvent.changeText(view.getByLabelText('共有TODOのタイトル'), '従来'); fireEvent.press(view.getByText('共有TODOを保存'));
-  await waitFor(() => expect(api.saveTodo).toHaveBeenCalledTimes(1));
-  await waitFor(() => expect(view.queryByTestId('shared-item-editor')).toBeNull());
-  expect(api.saveTodo).toHaveBeenCalledTimes(1); expect(api.commitItem).not.toHaveBeenCalled();
-  expect(api.snapshot).toHaveBeenCalledTimes(2); // one preflight + non-blocking refresh
+test('旧ビルドは更新案内に制限し、旧保存APIへ迂回しない', async () => {
+  const api = service(false), {FamilySettingsCard} = require('../features/sharing/FamilySettingsCard');
+  const view = render(<FamilySettingsCard api={api} designMode="minimal"/>);
+  fireEvent.press(view.getByLabelText('共有設定を開く'));
+  await waitFor(()=>expect(view.getByText(/共有機能には最新の開発ビルドが必要/)).toBeTruthy());
+  expect(api.snapshot).not.toHaveBeenCalled();
+  expect(api.saveTodo).not.toHaveBeenCalled(); expect(api.saveEvent).not.toHaveBeenCalled(); expect(api.removeRecord).not.toHaveBeenCalled(); expect(api.commitItem).not.toHaveBeenCalled();
 });
+
 test('Nativeの保存失敗では画面を閉じず入力を保持し、旧APIで再送しない', async () => {
   const api = service(), view = await open(api); api.commitItem.mockResolvedValue({ ok: false, code: 'failed' });
   fireEvent.press(view.getByLabelText('新規')); fireEvent.changeText(view.getByLabelText('共有TODOのタイトル'), '保持する'); fireEvent.press(view.getByText('共有TODOを保存'));

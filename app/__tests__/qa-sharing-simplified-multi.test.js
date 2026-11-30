@@ -106,10 +106,12 @@ test('全体ではメンバー横断filterを出さず、B選択時はBの同名
   expect(view.getByLabelText('表示メンバー：Bの人')).toBeTruthy(); expect(view.queryByLabelText('表示メンバー：Cの人')).toBeNull(); expect(view.queryByLabelText('表示メンバー：招待中の人')).toBeNull();
   fireEvent.press(view.getByLabelText('表示メンバー：Bの人')); expect(view.getByText('B予定')).toBeTruthy(); expect(view.queryByText('A予定')).toBeNull();
 });
-test('帯は自動group色で省略し、別groupの独立した詳細を失わない', async () => {
+test('単日ドットはメンバー色で表示し、別groupの独立した詳細を失わない', async () => {
   const f = fixture(), view = render(tree(f, <TaskScheduleCalendar {...calendarProps} />)); await ready(view);
-  expect(StyleSheet.flatten(view.getByTestId('sharing-band-2026-11-29-0').props.style).backgroundColor).toBe(sharingGroupColor(a));
-  expect(view.getByText('＋3')).toBeTruthy(); expect(view.getByText('7件')).toBeTruthy();
+  const dots=view.getAllByTestId(/^calendar-dot-2026-11-29-/);
+  expect(dots).toHaveLength(3);expect(dots.map(n=>StyleSheet.flatten(n.props.style).backgroundColor)).toContain('#F58B8B');
+  expect(view.queryAllByTestId(/^sharing-band-/)).toHaveLength(0);
+  expect(view.getByText('＋4')).toBeTruthy(); expect(view.getByText('7件')).toBeTruthy();
 });
 test('今は対象日の共有ToDoだけ別件数で表示し、RO完了を拒否、完了取消は同じgroupへ', async () => {
   const f = fixture(), view = render(tree(f, <SharedTodoSection now={now} mode="now" {...themeProps} />)); await ready(view);

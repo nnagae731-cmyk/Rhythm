@@ -22,7 +22,21 @@ const members=[{id:'me',displayName:'自分の表示名',color:'#83B5F4',role:'o
 const ok=value=>({ok:true,value});
 function fixture(extra={}){
  let snapshot={userId:'me',records:[root,event,ownEvent,todo,done,noDate],access:[access],syncStates:[],pendingCount:0,...extra};let emit=()=>{};
- const api={availability:jest.fn(async()=>ok({available:true})),snapshot:jest.fn(async()=>ok(snapshot)),members:jest.fn(async()=>ok(members)),subscribe:jest.fn(callback=>{emit=callback;return{remove:jest.fn()};}),presentInvite:jest.fn(async()=>ok(true)),createGroup:jest.fn(async()=>ok(root)),setProfile:jest.fn(async()=>ok(root)),saveTodo:jest.fn(async()=>ok(todo)),saveEvent:jest.fn(async()=>ok(event)),removeRecord:jest.fn(async()=>ok(true)),leaveGroup:jest.fn(async()=>ok(true)),stopGroup:jest.fn(async()=>ok(true)),acceptURL:jest.fn(async()=>ok(true)),sync:jest.fn(async()=>ok(true))};
+ const api={availability:jest.fn(async()=>ok({available:true,localItemCommitVersion:1,groupAdmissionVersion:1,groupMetadataVersion:1})),snapshot:jest.fn(async()=>ok(snapshot)),members:jest.fn(async()=>ok(members)),subscribe:jest.fn(callback=>{emit=callback;return{remove:jest.fn()};}),presentInvite:jest.fn(async()=>ok(true)),createGroup:jest.fn(async()=>ok(root)),setProfile:jest.fn(async()=>ok(root)),persistTodo:jest.fn(async()=>ok(todo)),persistEvent:jest.fn(async()=>ok(event)),persistRemove:jest.fn(async()=>ok(true)),leaveGroup:jest.fn(async()=>ok(true)),stopGroup:jest.fn(async()=>ok(true)),acceptURL:jest.fn(async()=>ok(true)),sync:jest.fn(async()=>ok(true))};
+ // Native mock: authorization/version reads happen inside commitItem,
+ // not as a provider-side snapshot before the durable commit.
+ api.commitItem=jest.fn(async request=>{
+  const reply=await api.snapshot();if(!reply.ok)return reply;const latest=reply.value;
+  if(latest.userId!==request.userId||!latest.access.some(a=>a.group.zoneName===request.group.zoneName&&a.verified&&a.permission==='readWrite'&&a.status==='accepted'))return{ok:false,code:'failed'};
+  const old=request.original&&latest.records.find(r=>r.recordName===request.original.recordName);
+  if(request.original&&(!old||!unchangedSharedItem(request.original,old)))return{ok:false,code:'failed'};
+  const result=await(request.kind==='saveTodo'?api.persistTodo(request.group,request.input):request.kind==='saveEvent'?api.persistEvent(request.group,request.input):api.persistRemove(request.original));
+  if(!result.ok)return result;
+  const saved=request.kind==='removeRecord'?old:{...(old??request.group),type:request.kind==='saveTodo'?'SharedTodo':'SharedEvent',recordName:old?.recordName??result.value.recordName,
+   fields:{...(old?.fields??{}),...request.input,...(request.kind==='saveTodo'?{done:request.input.done?1:0}:{}),isDeleted:0,mutationId:'receipt-'+api.commitItem.mock.calls.length}};
+  snapshot={...latest,records:latest.records.filter(r=>r.recordName!==saved.recordName).concat(request.kind==='removeRecord'?[]:[saved]),pendingCount:1,syncStates:[{record:saved,state:'pending'}]};
+  return ok({record:saved,snapshot});
+ });
  return {api,get snapshot(){return snapshot;},replace(next){snapshot={...snapshot,...next};emit();}};
 }
 const props={tasks:[{id:'personal',title:'個人TODO',scheduledDate:day,category:'その他',priority:'中',bucket:'now',done:false}],plans:[{id:'personal-plan',title:'個人予定',date:day,planMode:'calendar_only',allDay:true}],externalEvents:[],now,designMode:'minimal',chicPattern:'plain',planTier:'free',calendarMarks:{},onSetCalendarMark:jest.fn(),onPremium:jest.fn(),onEditTask:jest.fn(),onDeleteTask:jest.fn(),onEditPlan:jest.fn(),onDeletePlan:jest.fn(),onOpenMap:jest.fn(),behaviorEvents:[],departureCheckIns:[],departurePreparationStatuses:{}};
@@ -50,8 +64,8 @@ test('設定と予定表は同じ1枚のSheetを開き、年月移動操作を�
 test.each(['minimal','dark','chic','photo'])('%sの共有入口はヘッダーのPremium直前にあり、月カードに行/余白を増やさない',async designMode=>{
  const f=fixture(),view=render(tree(f,<><FamilySettingsCard designMode={designMode}/><TaskScheduleCalendar {...props} designMode={designMode}/></>,designMode));await ready(view);
  const card=within(view.getByTestId('schedule-month-card'));
- expect(card.getByText('帯：みんなの予定・やること')).toBeTruthy();
- expect(card.queryByLabelText('共有設定')).toBeNull();expect(view.queryByTestId('calendar-sharing-entry')).toBeNull();expect(view.queryByText('共有')).toBeNull();
+ expect(card.getByText('期間予定')).toBeTruthy();expect(card.getByText('日付を長押しで目印を設定')).toBeTruthy();
+ expect(card.queryByLabelText('共有設定')).toBeNull();expect(view.queryByTestId('calendar-sharing-entry')).toBeNull();expect(card.getByText('共有')).toBeTruthy();
  const buttons=view.getAllByRole('button'),share=view.getByLabelText('共有設定');
  expect(buttons.indexOf(share)+1).toBe(buttons.indexOf(view.getByLabelText('Rhythm Premium')));
  expect(StyleSheet.flatten(share.props.style)).toMatchObject({width:44,height:44});
@@ -90,14 +104,18 @@ test('種類×メンバー条件をセル帯と詳細へ同じように適用し
  const f=fixture(),before=JSON.stringify([props.tasks,props.plans,f.snapshot]),view=render(tree(f,<><FamilySettingsCard designMode="minimal"/><TaskScheduleCalendar {...props}/></>));await ready(view);
  expect(view.getByText('個人TODO')).toBeTruthy();expect(view.getAllByText('メンバー予定')).toHaveLength(1);
  fireEvent.press(view.getByLabelText('表示メンバー：メンバーB'));expect(view.queryByText('個人TODO')).toBeNull();expect(view.queryByText('自分共有予定')).toBeNull();expect(view.getByText('メンバー予定')).toBeTruthy();
- fireEvent.press(view.getByText('予定'));expect(view.queryByText('共有TODO')).toBeNull();expect(view.getAllByTestId(/^sharing-band-2026-11-28-/)).toHaveLength(1);
+ fireEvent.press(view.getByText('予定'));expect(view.queryByText('共有TODO')).toBeNull();expect(view.getAllByTestId(/^calendar-range-/)).toHaveLength(1);expect(view.queryAllByTestId(/^sharing-band-2026-11-28-/)).toHaveLength(0);
  fireEvent.press(view.getByText('やること'));expect(view.queryByText('メンバー予定')).toBeNull();expect(view.getByText('共有TODO')).toBeTruthy();
  fireEvent.press(view.getByLabelText('表示メンバー：自分'));expect(view.getByText('個人TODO')).toBeTruthy();expect(view.getByText('期日なし共有TODO')).toBeTruthy();expect(view.queryByText('共有TODO')).toBeNull();
- expect(JSON.stringify([props.tasks,props.plans,f.snapshot])).toBe(before);expect(f.api.saveTodo).not.toHaveBeenCalled();
+ expect(JSON.stringify([props.tasks,props.plans,f.snapshot])).toBe(before);expect(f.api.persistTodo).not.toHaveBeenCalled();
 });
-test('共有帯は2本上限、省略数を出しても詳細は落とさない',async()=>{
+test('単日ドットは個人共有合計3個、省略数を出しても詳細は落とさない',async()=>{
  const f=fixture(),view=render(tree(f,<><FamilySettingsCard designMode="minimal"/><TaskScheduleCalendar {...props}/></>));await ready(view);
- expect(view.getAllByTestId(/^sharing-band-2026-11-28-/)).toHaveLength(2);expect(view.getByText('＋3')).toBeTruthy();expect(view.getByText('期日なし共有TODO')).toBeTruthy();
+ expect(view.getAllByTestId(/^calendar-dot-2026-11-28-/)).toHaveLength(3);expect(view.queryAllByTestId(/^sharing-band-/)).toHaveLength(0);expect(view.getByText('＋3')).toBeTruthy();expect(view.getByText('期日なし共有TODO')).toBeTruthy();
+ const dotColors=view.getAllByTestId(/^calendar-dot-2026-11-28-/).map(n=>StyleSheet.flatten(n.props.style).backgroundColor);
+ expect(dotColors).toContain('#83B5F4');expect(dotColors).toContain('#F58B8B');
+ expect(StyleSheet.flatten(view.getAllByTestId(/^calendar-range-/)[0].props.style).borderColor).toBe('#F58B8B');
+ expect(view.getAllByTestId(/^calendar-range-/)).toHaveLength(1);expect(view.getByText('メンバー予定')).toBeTruthy();
 });
 test.each(['minimal','dark','chic','photo'])('%sの「みんなの今日」は実データを省略せず、詳細から同じSheetへ',async designMode=>{
  const f=fixture(),view=render(tree(f,<><FamilySettingsCard designMode={designMode}/><EveryoneTodayCard now={now} designMode={designMode}/></>,designMode));await ready(view);
@@ -125,15 +143,15 @@ test('readonlyプレビューへ実共有データ/操作を混ぜない',async(
 });
 test('閲覧専用では共有TODOの完了ボタンを表示しない',async()=>{
  const f=fixture({access:[{...access,role:'participant',permission:'readOnly'}]}),view=render(tree(f,<><FamilySettingsCard designMode="minimal"/><TaskScheduleCalendar {...props}/></>));await ready(view);fireEvent.press(view.getByLabelText('共有TODO：共有TODO'));
- expect(view.queryByText('完了にする')).toBeNull();expect(f.api.saveTodo).not.toHaveBeenCalled();
+ expect(view.queryByText('完了にする')).toBeNull();expect(f.api.persistTodo).not.toHaveBeenCalled();
 });
-test('完了操作は直前の権限を再確認し、Nativeの既存saveTodoへ送る',async()=>{
+test('完了操作は直前の権限を再確認し、NativeのcommitItemへ送る',async()=>{
  const f=fixture(),view=render(tree(f,<><FamilySettingsCard designMode="minimal"/><TaskScheduleCalendar {...props}/></>));await ready(view);fireEvent.press(view.getByLabelText('共有TODO：共有TODO'));fireEvent.press(view.getByText('完了にする'));
- await waitFor(()=>expect(f.api.saveTodo).toHaveBeenCalledWith(root,{id:todo.recordName,title:todo.fields.title,done:true,dueAt:now.getTime()}));
+ await waitFor(()=>expect(f.api.persistTodo).toHaveBeenCalledWith(root,{id:todo.recordName,title:todo.fields.title,done:true,dueAt:now.getTime()}));
 });
 test('完了直前のreadOnly化では古いUIから送信しない',async()=>{
  const f=fixture(),view=render(tree(f,<><FamilySettingsCard designMode="minimal"/><TaskScheduleCalendar {...props}/></>));await ready(view);fireEvent.press(view.getByLabelText('共有TODO：共有TODO'));
- f.api.snapshot.mockResolvedValue(ok({...f.snapshot,access:[{...access,permission:'readOnly'}]}));fireEvent.press(view.getByText('完了にする'));await waitFor(()=>expect(view.getByText(/共有を確認できませんでした/)).toBeTruthy());expect(f.api.saveTodo).not.toHaveBeenCalled();
+ f.api.snapshot.mockResolvedValue(ok({...f.snapshot,access:[{...access,permission:'readOnly'}]}));fireEvent.press(view.getByText('完了にする'));await waitFor(()=>expect(view.getByText(/共有を確認できませんでした/)).toBeTruthy());expect(f.api.persistTodo).not.toHaveBeenCalled();
 });
 test('共有の同一レコードは重複させず、失効時はデータを返さない',()=>{
  const f=fixture({records:[root,event,event]});expect(sharingItems(f.snapshot,root)).toHaveLength(1);expect(sharingItems({...f.snapshot,access:[{...access,verified:false}]},root)).toEqual([]);
@@ -147,7 +165,7 @@ test.each(['minimal','dark','chic','photo'])('%sのスケジュールは個人�
  const f=fixture(),view=render(tree(f,<><FamilySettingsCard designMode={designMode}/><ScheduleSharingView now={now} designMode={designMode}><Text>既存タイムライン</Text></ScheduleSharingView></>,designMode));await ready(view);
  expect(view.getByText('既存タイムライン')).toBeTruthy();expect(view.queryByTestId('everyone-today-card')).toBeNull();
  fireEvent.press(view.getByLabelText('スケジュール：みんなの今日'));expect(view.queryByText('既存タイムライン')).toBeNull();expect(view.getByText('期日なし共有TODO')).toBeTruthy();
- fireEvent.press(view.getByLabelText('スケジュール：自分の予定'));expect(view.getByText('既存タイムライン')).toBeTruthy();expect(view.queryByTestId('everyone-today-card')).toBeNull();expect(f.api.saveTodo).not.toHaveBeenCalled();
+ fireEvent.press(view.getByLabelText('スケジュール：自分の予定'));expect(view.getByText('既存タイムライン')).toBeTruthy();expect(view.queryByTestId('everyone-today-card')).toBeNull();expect(f.api.persistTodo).not.toHaveBeenCalled();
 });
 test('未利用・失効とプレビューでは切り替えを出さず個人タイムラインを維持',async()=>{
  const f=fixture({records:[],access:[]}),view=render(tree(f,<ScheduleSharingView now={now} designMode="minimal"><Text>既存タイムライン</Text></ScheduleSharingView>));
@@ -173,43 +191,43 @@ test.each(['minimal','dark','chic','photo'])('%sで共有TODO追加は既存Nati
  const f=fixture(),before=JSON.stringify(props.tasks),view=render(tree(f,<><FamilySettingsCard designMode={designMode}/><EveryoneTodayCard now={now} designMode={designMode}/></>,designMode));await ready(view);
  fireEvent.press(view.getByText('共有TODOを追加'));fireEvent.changeText(view.getByLabelText('共有TODOのタイトル'),'共有だけの買い物');fireEvent.changeText(view.getByLabelText('共有TODOの期日'),day);
  fireEvent.press(view.getByText('共有TODOを保存'));fireEvent.press(view.getByText('共有TODOを保存'));
- await waitFor(()=>expect(f.api.saveTodo).toHaveBeenCalledTimes(1));expect(f.api.saveTodo.mock.calls[0]).toEqual([root,{title:'共有だけの買い物',done:false,dueAt:new Date(`${day}T23:59:00`).getTime()}]);
- expect(JSON.stringify(props.tasks)).toBe(before);expect(f.api.saveEvent).not.toHaveBeenCalled();
+ await waitFor(()=>expect(f.api.persistTodo).toHaveBeenCalledTimes(1));expect(f.api.persistTodo.mock.calls[0]).toEqual([root,{title:'共有だけの買い物',done:false,dueAt:new Date(`${day}T23:59:00`).getTime()}]);
+ expect(JSON.stringify(props.tasks)).toBe(before);expect(f.api.persistEvent).not.toHaveBeenCalled();
 });
 test('共有予定は既存フォームを再利用し出発・逆算モードを提供しない',async()=>{
  const f=fixture(),view=render(tree(f,<><FamilySettingsCard designMode="minimal"/><EveryoneTodayCard now={now} designMode="minimal"/></>));await ready(view);fireEvent.press(view.getByText('共有予定を追加'));
  const form=view.UNSAFE_getByType(DeparturePlanForm);expect(form.props.sharedOnly).toBe(true);expect(form.props.plan.title).toBe('');expect(form.props.plans).toEqual([]);expect(form.props.behaviorEvents).toEqual([]);expect(view.queryByText('出発時刻')).toBeNull();
  act(()=>form.props.onChange({...form.props.plan,title:'みんなの予定',date:day,endDate:day,arrival:'12:00',endAt:'13:00'}));
  await act(async()=>{await view.UNSAFE_getByType(DeparturePlanForm).props.onSubmit();});
- expect(f.api.saveEvent).toHaveBeenCalledTimes(1);expect(Object.keys(f.api.saveEvent.mock.calls[0][1]).sort()).toEqual(['allDay','endAt','location','note','startAt','timeZoneID','title']);
+ expect(f.api.persistEvent).toHaveBeenCalledTimes(1);expect(Object.keys(f.api.persistEvent.mock.calls[0][1]).sort()).toEqual(['allDay','endAt','location','note','startAt','timeZoneID','title']);
 });
 test('共有TODOの編集は同じID・完了状態・期日を維持する',async()=>{
  const f=fixture(),view=render(tree(f,<><FamilySettingsCard designMode="minimal"/><TaskScheduleCalendar {...props}/></>));await ready(view);fireEvent.press(view.getByLabelText('共有TODO：完了済み共有TODO'));fireEvent.press(view.getByText('共有データを編集する'));
  fireEvent.changeText(view.getByLabelText('共有TODOのタイトル'),'完了状態を保持した編集');fireEvent.press(view.getByText('共有TODOを保存'));
- await waitFor(()=>expect(f.api.saveTodo).toHaveBeenCalledWith(root,{id:done.recordName,title:'完了状態を保持した編集',done:true,dueAt:now.getTime()}));
+ await waitFor(()=>expect(f.api.persistTodo).toHaveBeenCalledWith(root,{id:done.recordName,title:'完了状態を保持した編集',done:true,dueAt:now.getTime()}));
 });
 test('保存失敗時は入力を残して同期成功とは扱わない',async()=>{
- const f=fixture();f.api.saveTodo.mockResolvedValue({ok:false,code:'failed'});
+ const f=fixture();f.api.persistTodo.mockResolvedValue({ok:false,code:'failed'});
  const view=render(tree(f,<><FamilySettingsCard designMode="minimal"/><EveryoneTodayCard now={now} designMode="minimal"/></>));await ready(view);fireEvent.press(view.getByText('共有TODOを追加'));fireEvent.changeText(view.getByLabelText('共有TODOのタイトル'),'保持する入力');fireEvent.press(view.getByText('共有TODOを保存'));
  await waitFor(()=>expect(view.getByText(/保存できませんでした。入力は残しています/)).toBeTruthy());expect(view.getByLabelText('共有TODOのタイトル').props.value).toBe('保持する入力');
- expect(view.getByText(/重複を避けるため再送を止めています/)).toBeTruthy();fireEvent.press(view.getByText('共有TODOを保存'));expect(f.api.saveTodo).toHaveBeenCalledTimes(1);
+ expect(view.getByText(/重複を避けるため再送を止めています/)).toBeTruthy();fireEvent.press(view.getByText('共有TODOを保存'));expect(f.api.persistTodo).toHaveBeenCalledTimes(1);
 });
-test('削除は確認キャンセルで無変更、確定すると既存removeRecordのみ呼ぶ',async()=>{
+test('削除は確認キャンセルで無変更、確定するとcommitItemのremoveRecordを呼ぶ',async()=>{
  const alert=jest.spyOn(Alert,'alert').mockImplementation(()=>{}),f=fixture(),view=render(tree(f,<><FamilySettingsCard designMode="minimal"/><TaskScheduleCalendar {...props}/></>));await ready(view);fireEvent.press(view.getByLabelText('共有TODO：共有TODO'));fireEvent.press(view.getByText('共有データを削除する'));
- expect(alert).toHaveBeenCalledWith('この共有データを削除しますか？',expect.any(String),expect.any(Array));expect(f.api.removeRecord).not.toHaveBeenCalled();
- const actions=alert.mock.calls.at(-1)[2];expect(actions.find(a=>a.text==='キャンセル').style).toBe('cancel');await act(async()=>{await actions.find(a=>a.text==='削除する').onPress();});await waitFor(()=>expect(f.api.removeRecord).toHaveBeenCalledWith(todo));
+ expect(alert).toHaveBeenCalledWith('この共有データを削除しますか？',expect.any(String),expect.any(Array));expect(f.api.persistRemove).not.toHaveBeenCalled();
+ const actions=alert.mock.calls.at(-1)[2];expect(actions.find(a=>a.text==='キャンセル').style).toBe('cancel');await act(async()=>{await actions.find(a=>a.text==='削除する').onPress();});await waitFor(()=>expect(f.api.persistRemove).toHaveBeenCalledWith(todo));
 });
 test.each(['readOnly','none'])('保存直前の%s化でNativeへ書き込まない',async permission=>{
  const f=fixture(),view=render(tree(f,<><FamilySettingsCard designMode="minimal"/><EveryoneTodayCard now={now} designMode="minimal"/></>));await ready(view);fireEvent.press(view.getByText('共有TODOを追加'));fireEvent.changeText(view.getByLabelText('共有TODOのタイトル'),'送らない');
  f.api.snapshot.mockResolvedValue(ok({...f.snapshot,access:[{...access,permission}]}));fireEvent.press(view.getByText('共有TODOを保存'));
  await waitFor(()=>expect(f.api.snapshot.mock.calls.length).toBeGreaterThanOrEqual(3),{timeout:5000});
  if(permission==='none')await waitFor(()=>expect(view.queryByTestId('shared-item-editor')).toBeNull(),{timeout:5000});else await waitFor(()=>expect(view.getByText(/共有を確認できませんでした/)).toBeTruthy(),{timeout:5000});
- expect(f.api.saveTodo).not.toHaveBeenCalled();
+ expect(f.api.persistTodo).not.toHaveBeenCalled();
 });
 test('編集中にリモート変更または削除済みなら上書きしない',async()=>{
  const f=fixture(),view=render(tree(f,<><FamilySettingsCard designMode="minimal"/><TaskScheduleCalendar {...props}/></>));await ready(view);fireEvent.press(view.getByLabelText('共有TODO：共有TODO'));fireEvent.press(view.getByText('共有データを編集する'));
  f.api.snapshot.mockResolvedValue(ok({...f.snapshot,records:f.snapshot.records.map(r=>r===todo?{...r,fields:{...r.fields,title:'他端末が更新'}}:r)}));fireEvent.press(view.getByText('共有TODOを保存'));
- await waitFor(()=>expect(view.getByText(/保存できませんでした。入力は残しています/)).toBeTruthy());expect(f.api.saveTodo).not.toHaveBeenCalled();
+ await waitFor(()=>expect(view.getByText(/保存できませんでした。入力は残しています/)).toBeTruthy());expect(f.api.persistTodo).not.toHaveBeenCalled();
 });
 test('閲覧専用では追加/編集/削除を提供しない',async()=>{
  const f=fixture({access:[{...access,role:'participant',permission:'readOnly'}]}),view=render(tree(f,<><FamilySettingsCard designMode="minimal"/><EveryoneTodayCard now={now} designMode="minimal"/></>));await ready(view);expect(view.queryByText('共有予定を追加')).toBeNull();expect(view.queryByText('共有TODOを追加')).toBeNull();fireEvent.press(view.getByLabelText('共有TODO：共有TODO'));expect(view.queryByText('共有データを編集する')).toBeNull();expect(view.queryByText('共有データを削除する')).toBeNull();
@@ -234,10 +252,10 @@ test('終了日逆転・タイムゾーン・不正な日付は送信前に検�
 test('閲覧専用でも個人取り込みは可能で、共有Sheetのdismiss完了後に広告/取り込みへ渡す',async()=>{
  const f=fixture({access:[{...access,role:'participant',permission:'readOnly'}]}),onImport=jest.fn(async()=>{}),view=render(tree(f,<><FamilySettingsCard designMode="minimal"/><TaskScheduleCalendar {...props}/></>,'minimal',onImport));await ready(view);fireEvent.press(view.getByLabelText('共有予定：メンバー予定'));
  expect(view.queryByText('共有データを編集する')).toBeNull();expect(view.getByText(/予定名・日時・場所・メモを個人予定へ/)).toBeTruthy();fireEvent.press(view.getByText('自分の予定に取り込む'));expect(onImport).not.toHaveBeenCalled();expect(view.UNSAFE_getByType(Modal).props.visible).toBe(false);
- act(()=>view.UNSAFE_getByType(Modal).props.onDismiss());await waitFor(()=>expect(onImport).toHaveBeenCalledWith({record:event,group:root,userId:'me'}));expect(f.api.saveEvent).not.toHaveBeenCalled();
+ act(()=>view.UNSAFE_getByType(Modal).props.onDismiss());await waitFor(()=>expect(onImport).toHaveBeenCalledWith({record:event,group:root,userId:'me'}));expect(f.api.persistEvent).not.toHaveBeenCalled();
 });
 test('期日なし完了TODOも折りたたみ一覧から詳細と完了取消へ戻れる',async()=>{
  const complete={...noDate,fields:{...noDate.fields,done:1,completedBy:'me'}},f=fixture({records:[root,complete]}),view=render(tree(f,<><FamilySettingsCard designMode="minimal"/><EveryoneTodayCard now={now} designMode="minimal"/></>));await ready(view);
  expect(view.queryByText('✓ 期日なし共有TODO')).toBeNull();fireEvent.press(view.getByLabelText('完了した共有TODO'));fireEvent.press(view.getByLabelText('共有TODO：期日なし共有TODO'));expect(view.getByText('完了を取り消す')).toBeTruthy();fireEvent.press(view.getByText('完了を取り消す'));
- await waitFor(()=>expect(f.api.saveTodo).toHaveBeenCalledWith(root,{id:noDate.recordName,title:noDate.fields.title,done:false}));
+ await waitFor(()=>expect(f.api.persistTodo).toHaveBeenCalledWith(root,{id:noDate.recordName,title:noDate.fields.title,done:false}));
 });

@@ -9,8 +9,8 @@ import { sharedEventPlan, sharedEventInput, sharedTodoInput } from './sharedItem
 import type { FamilyRecord, SharedEventInput, SharedTodoInput } from './records';
 import { createSharingTrace, type SharingTrace } from './sharingPerformance';
 
-export function SharedItemEditor({ kind, original, designMode, chicPalette, onSave, onCancel, readOnly = false, retryBlocked = false }: {
-  kind: 'event' | 'todo'; original?: FamilyRecord; designMode: DesignMode; chicPalette?: ChicThemePalette;
+export function SharedItemEditor({ kind, original, designMode, chicPalette, onSave, onCancel, readOnly = false, retryBlocked = false, groupLabel }: {
+  groupLabel?:string; kind: 'event' | 'todo'; original?: FamilyRecord; designMode: DesignMode; chicPalette?: ChicThemePalette;
   onSave: (input: SharedEventInput | SharedTodoInput, trace?: SharingTrace) => Promise<boolean>; onCancel: () => void; readOnly?: boolean; retryBlocked?: boolean;
 }) {
   const colors = getThemeTokens(designMode, chicPalette?.id ?? 'cool').colors;
@@ -36,18 +36,14 @@ export function SharedItemEditor({ kind, original, designMode, chicPalette, onSa
     } catch (e) { trace.mark('input_or_save_failed'); setError(e instanceof Error ? e.message : '入力内容を確認してください。'); return false; }
     finally { savingRef.current = false; setSaving(false); }
   };
-  return <View testID="shared-item-editor">
+  return <View testID="shared-item-editor" style={kind==='event'?{flex:1}:undefined}>
     {readOnly && <Text style={{ color: colors.secondaryText }}>現在は閲覧専用です。入力は保持し、送信していません。</Text>}
     {retryBlocked && <Text accessibilityRole="alert" style={{ color: colors.danger }}>登録の受付結果を確認できません。重複を避けるため再送を止めています。閉じて共有一覧を再確認してください。入力内容はここに残しています。</Text>}
-    <View pointerEvents={readOnly ? 'none' : 'auto'} accessibilityElementsHidden={readOnly} importantForAccessibility={readOnly ? 'no-hide-descendants' : 'auto'} style={{ opacity: readOnly ? 0.6 : 1 }}>
-    <Text style={{ color: colors.secondaryText, fontSize: 12, marginBottom: 10 }}>登録先：共有{kind === 'event' ? '予定' : 'TODO'}。メンバーに表示されます。個人の通知・移動設定は共有しません。</Text>
+    <View pointerEvents={readOnly ? 'none' : 'auto'} accessibilityElementsHidden={readOnly} importantForAccessibility={readOnly ? 'no-hide-descendants' : 'auto'} style={{ opacity: readOnly ? 0.6 : 1,...(kind==='event'?{flex:1}:{}) }}>
+    {kind==='todo'&&<Text style={{ color: colors.secondaryText, fontSize: 12, marginBottom: 10 }}>登録先：共有TODO。メンバーに表示されます。個人の通知・移動設定は共有しません。</Text>}
     {error ? <Text accessibilityRole="alert" style={{ color: colors.danger, marginBottom: 10 }}>{error}</Text> : null}
     {kind === 'event' ? <>
-      <View style={{ minHeight: 44, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}><Text style={{ color: colors.primaryText }}>終日</Text><Switch accessibilityLabel="共有予定を終日にする" value={Boolean(plan.allDay)} disabled={saving} onValueChange={allDay => setPlan(current => ({ ...current, allDay }))} /></View>
-      {field('終了日（この日まで）', plan.endDate ?? plan.date, endDate => setPlan(current => ({ ...current, endDate })), 10, 'YYYY-MM-DD')}
-      {field('共有予定のメモ', note, setNote, 10000)}
-      <Text style={{ color: colors.secondaryText, fontSize: 12 }}>時刻はこの端末のタイムゾーンで入力します。終日は暦日として共有します。</Text>
-      <DeparturePlanForm sharedOnly submitDisabled={retryBlocked || readOnly} plan={plan} plans={[]} behaviorEvents={[]} designMode={designMode} chicPattern="plain" chicPalette={chicPalette} planTier="free" onChange={next => setPlan(current => ({ ...next, endDate: current.endDate === current.date && next.date !== current.date ? next.date : next.endDate }))} onSubmit={submit} onClose={onCancel} onPremium={() => undefined} dateKey={dates.dateKey} formatLiveDate={dates.formatLiveDate} formatLiveTime={dates.formatLiveTime} dateForReminder={dates.dateForReminder} getDepartureMoments={getDepartureMoments} getMapSearchTarget={getMapSearchTarget} openMapSearch={openMapSearch} />
+      <DeparturePlanForm sharedOnly pageLayout submitDisabled={retryBlocked || readOnly} plan={{...plan,note}} plans={[]} behaviorEvents={[]} designMode={designMode} chicPattern="plain" chicPalette={chicPalette} planTier="free" onChange={next=>{setPlan(next);setNote(next.note??'');}} onSubmit={submit} onClose={onCancel} onPremium={()=>undefined} dateKey={dates.dateKey} formatLiveDate={dates.formatLiveDate} formatLiveTime={dates.formatLiveTime} dateForReminder={dates.dateForReminder} getDepartureMoments={getDepartureMoments} getMapSearchTarget={getMapSearchTarget} openMapSearch={openMapSearch} registrationTarget={<Text style={{color:colors.secondaryText,fontSize:12}}>登録先：共有予定 · {groupLabel||'選択中のグループ'}</Text>}/>
     </> : <>
       {field('共有TODOのタイトル', title, setTitle, 500)}
       {field('共有TODOの期日', dueDate, setDueDate, 10, 'YYYY-MM-DD（任意）')}

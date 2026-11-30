@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ICLOUD_MAX_BODY_BYTES, syncBodyHash, utf8ByteLength } from './syncCodec';
 import { ICLOUD_STATE_SYNC_ENABLED } from './syncConfig';
 import { ICLOUD_STATE_BODY_KEY, ICLOUD_STATE_META_KEY, isICloudStateSyncAvailable, writeICloudStateValue } from './icloudStateSync';
+import {visionSyncBody} from '../vision/visionLocalBoundary';
 
 export const SYNC_DEVICE_ID_KEY = 'rhythm-sync-device-id-v1';
 export const ICLOUD_UPLOAD_DEBOUNCE_MS = 3_000;
@@ -64,12 +65,14 @@ async function upload(body: string, updatedAt: number, revision: number): Promis
 
 /** Called with the exact serialized string only AFTER the local write resolves. */
 export function queueICloudStateUpload(body: string, updatedAt: number): void {
+  body=visionSyncBody(body)!;
   if (coordinator) { cancelPendingICloudUpload(); coordinator(body, updatedAt); return; }
   queuePreparedICloudStateUpload(body, updatedAt);
 }
 
 /** Coordinator-approved LWW timestamp; deliberately bypasses the save observer. */
 export function queuePreparedICloudStateUpload(body: string, updatedAt: number): void {
+  body=visionSyncBody(body)!;
   const revision = ++generation;
   if (timer !== undefined) clearTimeout(timer);
   timer = undefined;

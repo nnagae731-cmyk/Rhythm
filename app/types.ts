@@ -5,6 +5,7 @@ import { DepartureCheckIn } from './departureCheckIn';
 import { BehaviorEvent } from './behaviorEvents';
 import { PremiumTaskTemplate } from './taskTemplates';
 import type { NormalizedCropRect } from './features/photo/topImageCrop';
+import type {VisionState} from './features/vision/visionState';
 import type { TravelAppSettings } from './features/travel/travelApps';
 
 export type Screen = 'home' | 'timeline' | 'analysis' | 'settings' | 'wish';
@@ -174,9 +175,9 @@ export type DeparturePlan = {
   departureTime?: string;
   date: string;
   arrival: string;
-  /** True for imported all-day calendar events; arrival remains empty for compatibility. */
+  /** All-day civil-date event. Any retained draft clock is ignored by departure support. */
   allDay?: boolean;
-  /** Local date for the end of a multi-day all-day event. */
+  /** Personal all-day end is exclusive; timed end is the civil date of endAt. Legacy omission means start day. */
   endDate?: string;
   /** Optional local HH:mm end time for schedule display. */
   endAt?: string | null;
@@ -191,6 +192,10 @@ export type Wish = {
   completed: boolean;
   createdAt: string;
   completedAt?: string;
+  /** Only an explicit Wish achievement creates this ID; Action/ToDo completion never does. */
+  achievementId?: string;
+  /** Explicit undo receipt, not inferred from a missing/deleted Wish. */
+  undoneAchievementId?: string;
 };
 
 export type WishAction = {
@@ -359,6 +364,8 @@ export type PersistedState = {
   behaviorEvents?: BehaviorEvent[];
   savedTaskTemplates?: PremiumTaskTemplate[];
   wishMonths?: WishMonthMap;
+  /** Local works, crops and registration ledger. Explicitly excluded from iCloud KVS. */
+  visionBoard?: VisionState;
   calendarMarks?: CalendarMarks;
   /** Selected device calendar IDs for import. Optional for older saves. */
   calendarImportCalendarIds?: string[];

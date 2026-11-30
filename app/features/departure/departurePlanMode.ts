@@ -8,6 +8,7 @@ export type DeparturePlanMode = 'calendar_only' | 'departure_reminder' | 'arriva
  * explicitly migrated.
  */
 export function getDeparturePlanMode(plan: DeparturePlan): DeparturePlanMode {
+  if (plan.allDay) return 'calendar_only';
   if (plan.planMode) return plan.planMode;
   return plan.countdownEnabled === false ? 'calendar_only' : 'arrival_reverse';
 }

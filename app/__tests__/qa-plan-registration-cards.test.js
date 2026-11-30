@@ -27,7 +27,7 @@ test('詳細は個別展開し、出発方式やメモを他カードへコピ�
  fireEvent.changeText(v.getByLabelText('個人予定のメモ'),'変更');
  fireEvent.press(v.getByLabelText('2件目の予定の詳細設定'));
  expect(v.cards()[0].plan.note).toBe('変更');expect(v.cards()[1].plan.note).toBeUndefined();
- expect(v.getByText('出発サポート：予定表だけ')).toBeTruthy();
+  expect(v.getAllByLabelText('出発サポートを使う')[0].props.value).toBe(false);
 });
 test('入力済みの削除は確認、空カードはそのまま削除しても残りを維持',()=>{
  const v=mount();fireEvent.press(v.getByLabelText('1件目の予定を削除'));expect(v.cards()).toHaveLength(2);

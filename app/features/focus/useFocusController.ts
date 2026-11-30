@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, AppState } from 'react-native';
-import type { Task, TaskBucket, FocusPersistedState } from '../../types';
+import type { Task, FocusPersistedState } from '../../types';
 import type { DesignMode, ChicThemePalette } from '../../theme';
 import type { PlanTier } from '../../premiumAccess';
 import type { PremiumGuideFeatureId } from '../../premiumGuide';

@@ -1,5 +1,15 @@
 # 家族共有（CloudKit基盤）
 
+## 2026-11-30 設定トップの入口整理（承認待ち）
+
+設定「共有」内の家族共有/グループ管理は同じ既存Modalを再利用。FamilySettingsCardに入口の表示名/読み上げ名/説明だけを任意指定可能にした。Providerの権限/保存/同期は変更なし。SettingsPreview用の独立した架空APIはNativeへ接続せず、更新/招待等を拒否する。関連8 suites/135 tests・型/差分PASS、実機未確認。詳細docs/settings-final-organization.md。
+
+## 2026-11-30 最新Nativeのみ（未commit）
+
+整理後の自動検証：96 suites / 1509 tests PASS（旧Native拒否6件追加、既存の旧APIテストは最新commitItem経路へ更新）。型チェック・iOS JS export・diff check PASS。未使用コード整理と合わせてアプリコードは純減71行。Native・依存・保存形式は変更なし、追加Build/commit/pushなし。実機での共有保存・完了取消・失効・再起動確認は未実施。
+
+ユーザーは今回のDevelopment Build `0d425269`（4368dbe）だけを使用すると確定。ProviderはlocalItemCommitVersion/groupAdmissionVersion/groupMetadataVersionがすべて1のNativeを必須とし、旧APIへのUIフォールバックを廃止。共有予定/ToDo保存・削除・完了取消はcommitItemへ一本化し、atomic保存receiptと実CKShare/account/group/mutation確認は維持。未対応Nativeは更新案内で停止し、共有データや個人データを削除しない。最新Nativeはビルド成功・IPA確認済みだが実機QAは別。以下の旧Native経路/ビルド未実施の記述は過去の段階の記録。
+
 2026-11-29実機操作改善（未commit）：共有ToDoのチェックをカード内56×最小76ptへ拡大。項目ごとに保存中/反映確認中を表示し、別項目の操作を直列キューで受け付ける。同一項目の二重送信、別グループ/別アカウントへの誤送信、先行した他端末完了の意図しない取消を防ぐ。実行時の実権限確認とNative永続化receiptは維持。JS即時表示をCloudKit同期済みと扱わず、未実行キューは保存済みではない。旧Native経路/新Native経路・強制終了/失効/2台同期は実機再確認が必要。詳細 `docs/device-feedback-completion-followup.md`。
 
 **一時区切り（最新）**：69 suites / 959 tests、型・iOS JS export・diff check PASS。実装・自動検証完了だが、今回のNativeコンパイル・最終実機QAは未完了。再検証後の復元ポイントcommit/pushとToDo改修への移行は承認済み。追加EAS Buildは保留。共有全体の完成ではない。最新QA/計測/制約は `docs/sharing-multi-group-simplified.md`, `docs/sharing-save-response.md`。以下の過去のcommit禁止/ToDo着手禁止は今回の指示で読み替える。

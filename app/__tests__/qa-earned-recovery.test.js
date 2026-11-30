@@ -58,8 +58,9 @@ test('既存の写真・Trialを保ち、同じ報酬IDを再適用しても増�
 test('消費型の既存回数・Widget3日間を維持し、写真は新しい共通進捗を使う', () => {
   const base = DEFAULT_REWARDED_ACCESS_STATE;
   expect(applyEarnedReward(base, receipt('wishCreate')).wishCreateProgress).toBe(1);
-  expect(applyEarnedReward(base, receipt('wishActionCreate')).wishActionCreateProgress).toBe(1);
-  expect(applyEarnedReward({ ...base, wishCreateProgress: 2 }, receipt('wishCreate')).wishCreateProgress).toBe(2);
+  // Action登録は広告不要。旧途中記録の回収で新たな制限や消費は発生しない。
+  expect(applyEarnedReward(base, receipt('wishActionCreate')).wishActionCreateProgress).toBe(0);
+  expect(applyEarnedReward({ ...base, wishCreateProgress: 2 }, receipt('wishCreate')).wishCreateProgress).toBe(3);
   expect(applyEarnedReward({ ...base, photoCustomization: { ...base.photoCustomization, topExtraSlotsUnlocked: 5 } }, receipt('photoTop')).photoCustomization.topExtraSlotsUnlocked).toBe(5);
   expect(applyEarnedReward(base, receipt('photoBackground')).photoAccessByTarget.background.personalProgress).toBe(1);
   expect(applyEarnedReward(base, receipt('photoFocus')).photoAccessByTarget.focus.sampleUnlocked).toBe(true);

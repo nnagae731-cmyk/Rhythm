@@ -1,0 +1,8 @@
+// Development tooling: uses the already installed TypeScript compiler. No bundler dependency.
+const fs = require('node:fs'), path = require('node:path'), ts = require('typescript');
+const root = path.resolve(__dirname, '..');
+const files = ['theme', 'features/vision/geometryLegacy', 'features/vision/photoGeometry', 'features/vision/geometry', 'features/vision/motion', 'features/vision/celebration', 'features/vision/scene', 'features/vision/photoAudit', 'features/vision/photoReviewScene'];
+function compiled(id) { return ts.transpileModule(fs.readFileSync(path.join(root, id + '.ts'), 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS } }).outputText; }
+function bundle() { return `const factories={${files.map(id => `${JSON.stringify(id)}:function(require,module,exports){${compiled(id)}\n}`).join(',')}};const cache={};function load(id){if(cache[id])return cache[id].exports;const m=cache[id]={exports:{}};factories[id](name=>{const parts=id.split('/');parts.pop();for(const p of name.split('/')){if(p==='..')parts.pop();else if(p!=='.')parts.push(p)}return load(parts.join('/'))},m,m.exports);return m.exports}window.Vision={getThemeTokens:load('theme').getThemeTokens,...load('features/vision/geometry'),...load('features/vision/motion'),...load('features/vision/scene'),...load('features/vision/photoAudit'),...load('features/vision/photoReviewScene')};`; }
+function load(id) { const context = { exports: {} }; const source = compiled(id); Function('require', 'module', 'exports', source)(name => load(path.posix.normalize(path.posix.join(path.posix.dirname(id), name))), context, context.exports); return context.exports; }
+module.exports = { root, bundle, load };

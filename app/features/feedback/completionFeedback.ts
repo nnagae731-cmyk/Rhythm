@@ -1,6 +1,6 @@
 import { Audio } from 'expo-av';
 import * as Notifications from 'expo-notifications';
-import { Vibration } from 'react-native';
+export {triggerHaptic} from './haptics';
 import { buildCompletionFeedbackContent } from '../notifications/notificationContent';
 
 export function getFocusCompletionAlertCopy(taskTitle?: string) {
@@ -52,9 +52,4 @@ export async function playCompletionSound() {
   } catch {
     // 通知権限がない端末でも、完了処理そのものは失敗させない。
   }
-}
-
-export function triggerHaptic(enabled: boolean, pattern: number | number[] = 20) {
-  if (!enabled) return;
-  try { Vibration.vibrate(pattern); } catch { /* unsupported devices simply skip haptics */ }
 }

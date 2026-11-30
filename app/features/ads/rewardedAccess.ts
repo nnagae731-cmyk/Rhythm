@@ -2,13 +2,13 @@ export const REWARDED_AD_RULES = {
   sharedCalendarImport: { label: '共有予定を自分の予定へ取り込む', adsRequired: 2 },
   wishCreate: {
     label: '叶えたいこと',
-    adsRequired: 2,
+    adsRequired: 1,
     unlockCount: 1,
   },
 
   wishActionCreate: {
     label: '叶えるための行動',
-    adsRequired: 2,
+    adsRequired: 0,
     unlockCount: 1,
   },
 

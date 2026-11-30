@@ -3,6 +3,7 @@ import { PersistedState } from '../types';
 import { STORAGE_KEY } from './rhythmState';
 import { queueICloudStateUpload } from '../features/sync/icloudStateUpload';
 import { parseRhythmStateBody } from './rhythmStateValidation';
+import {visionSyncBody,retainLocalVisionBody} from '../features/vision/visionLocalBoundary';
 
 // AsyncStorage writes for the main state can be initiated by both the
 // debounced persistence effect and the AppState background flush. Keep those
@@ -19,6 +20,9 @@ export function getLocalStateWriteVersion() { return localWriteVersion; }
 export async function readCommittedRhythmStateBody(): Promise<string | null> {
   await rhythmStateSaveQueue;
   return AsyncStorage.getItem(STORAGE_KEY);
+}
+export async function readCommittedSyncStateBody():Promise<string|null>{
+  return visionSyncBody(await readCommittedRhythmStateBody());
 }
 
 export async function loadRhythmState() {
@@ -47,7 +51,7 @@ export async function saveRhythmState(state: PersistedState) {
   await write;
   // Outside the existing local queue. Cloud work must never delay/reject a
   // successful local save, including its settings/journal receipt handling.
-  try { queueICloudStateUpload(serialized, Date.now()); }
+  try { queueICloudStateUpload(visionSyncBody(serialized)!, Date.now()); }
   catch (error) { console.warn('[iCloud] Could not schedule upload. Local save succeeded.', error); }
 }
 
@@ -59,13 +63,13 @@ export async function adoptRemoteRhythmState(expected: string | null, body: stri
     if (version !== localWriteVersion) return 'changed' as const;
     if (!canApply()) return 'blocked' as const;
     const current = await AsyncStorage.getItem(STORAGE_KEY);
-    if (current !== expected || version !== localWriteVersion) return 'changed' as const;
+    if ((current !== expected && visionSyncBody(current) !== expected) || version !== localWriteVersion) return 'changed' as const;
     if (!canApply()) return 'blocked' as const;
     try { await AsyncStorage.setItem(PRE_SYNC_BACKUP_KEY, current ?? 'null'); }
     catch (error) { console.warn('[iCloud] Pre-sync backup failed; kept local state.', error); return 'backup-failed' as const; }
     if (!canApply() || version !== localWriteVersion) return 'blocked' as const;
     try {
-      await AsyncStorage.setItem(STORAGE_KEY, body);
+      await AsyncStorage.setItem(STORAGE_KEY, retainLocalVisionBody(body,current));
       // Input may arrive while the Native write is in flight. Roll back in
       // this same queue before any later local writes and do not rehydrate.
       if (!canApply() || version !== localWriteVersion) {

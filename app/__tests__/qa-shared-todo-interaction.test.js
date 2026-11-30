@@ -19,7 +19,7 @@ function fixture(fast=true){
   const next={...old,fields:{...old.fields,...request.input,done:request.input.done?1:0,mutationId:old.fields.mutationId+'n'}};
   snapshot={...snapshot,records:snapshot.records.map(r=>recordKey(r)===recordKey(next)?next:r),pendingCount:1,syncStates:[{record:next,state:'pending'}],...change};return ok({record:next,snapshot});
  }
- const api={availability:jest.fn(async()=>ok({available:true,...(fast?{localItemCommitVersion:1}:{})})),snapshot:jest.fn(async()=>ok(snapshot)),members:jest.fn(async()=>ok([])),subscribe:jest.fn(()=>({remove(){}})),commitItem:jest.fn(async r=>commit(r)),saveTodo:jest.fn(async(group,input)=>ok(commit({original:snapshot.records.find(r=>r.recordName===input.id),input}).value.record)),saveEvent:jest.fn(),removeRecord:jest.fn()};
+ const api={availability:jest.fn(async()=>ok({available:true,groupAdmissionVersion:1,groupMetadataVersion:1,...(fast?{localItemCommitVersion:1}:{})})),snapshot:jest.fn(async()=>ok(snapshot)),members:jest.fn(async()=>ok([])),subscribe:jest.fn(()=>({remove(){}})),commitItem:jest.fn(async r=>commit(r)),saveTodo:jest.fn(async(group,input)=>ok(commit({original:snapshot.records.find(r=>r.recordName===input.id),input}).value.record)),saveEvent:jest.fn(),removeRecord:jest.fn()};
  return{api,commit,get snapshot(){return snapshot;},set(next){snapshot={...snapshot,...next};}};
 }
 function Probe(){const sharing=useSharedUI();return <><Text testID="state">{JSON.stringify(sharing.snapshot)}</Text><Text testID="status">{sharing.status}</Text><Pressable accessibilityLabel="同じ項目を直接2回要求" onPress={()=>{void sharing.toggleTodo(first);void sharing.toggleTodo(first);}}><Text>重複</Text></Pressable></>;}
@@ -89,12 +89,10 @@ test('アカウントが変わった応答を採用せず、旧アカウント�
  f.set({userId:'other',records:[],access:[]});await act(async()=>{disk.resolve(ok({record:first,snapshot:f.snapshot}));});
  await waitFor(()=>expect(JSON.parse(v.getByTestId('state').props.children).userId).toBe('other'));expect(f.api.commitItem).toHaveBeenCalledTimes(1);expect(v.queryByText('1つ目')).toBeNull();
 });
-test('旧Native経路も権限snapshotと保存を待ち、反映待ちを完了件数へ先取りしない',async()=>{
- const f=fixture(false),v=await open(f),save=deferred(),network=deferred();f.api.saveTodo.mockReturnValue(save.promise);
- f.api.snapshot.mockResolvedValueOnce(ok(f.snapshot)).mockReturnValue(network.promise);
- fireEvent.press(v.getByLabelText('共有ToDoの完了：1つ目'));await waitFor(()=>expect(f.api.saveTodo).toHaveBeenCalledTimes(1));expect(f.api.commitItem).not.toHaveBeenCalled();
- expect(v.getByText('保存中…')).toBeTruthy();await act(async()=>{save.resolve(ok(first));});
- await waitFor(()=>expect(v.getByText('反映を確認中…')).toBeTruthy());expect(v.getByText('未完了 2件 · 個人の達成数には含みません')).toBeTruthy();
- const result=f.commit({original:first,input:{id:first.recordName,done:true}});await act(async()=>{network.resolve(ok(result.value.snapshot));});
- await waitFor(()=>expect(v.getByText('未完了 1件 · 個人の達成数には含みません')).toBeTruthy());expect(v.queryByText('反映を確認中…')).toBeNull();
+test('旧Nativeでは共有ToDoを操作させず、旧APIへ送信しない',async()=>{
+ const f=fixture(false),v=render(<FamilySharingProvider api={f.api} designMode="minimal"><Probe/><SharedTodoSection now={now} mode="now" designMode="minimal"/></FamilySharingProvider>);
+ await waitFor(()=>expect(f.api.availability).toHaveBeenCalled());
+ await act(async()=>{});
+ expect(v.queryByLabelText('共有ToDoの完了：1つ目')).toBeNull();expect(f.api.snapshot).not.toHaveBeenCalled();
+ expect(f.api.saveTodo).not.toHaveBeenCalled();expect(f.api.commitItem).not.toHaveBeenCalled();
 });

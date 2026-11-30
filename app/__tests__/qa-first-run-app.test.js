@@ -80,9 +80,9 @@ test('設定から紹介を再表示してスキップ・最終CTAを押して�
  await saveRhythmState({tasks:[{id:'replay',title:'再表示の読込目印',done:false,category:'その他',priority:'中',bucket:'now'}],designMode:'dark',monoAppearance:'dark'});
  await storage.setItem(ONBOARDING_STORAGE_KEY,JSON.stringify({version:1,completed:{intro:'2026-01-01',design:'2026-01-01',todo:'2026-01-01'},firstRunStage:'done',photoEntryHintShown:true}));
  const before=await savedIntro(),view=render(<App/>);await waitFor(()=>expect(view.getAllByText('再表示の読込目印').length).toBeGreaterThan(0),{timeout:10000});
- const prompt=view.queryByText('今日はしない');if(prompt)fireEvent.press(prompt);fireEvent.press(view.getByText('設定'));fireEvent.press(view.getByText('RhythmPaceの使い方'));
+ const prompt=view.queryByText('今日はしない');if(prompt)fireEvent.press(prompt);fireEvent.press(view.getByText('設定'));fireEvent.press(view.getByText('使い方'));
  await waitFor(()=>expect(intro(view).props.visible).toBe(true));fireEvent.press(within(intro(view)).getByLabelText('使い方をスキップ'));await waitFor(()=>expect(intro(view).props.visible).toBe(false));dismissIntro(view);
- fireEvent.press(view.getByText('RhythmPaceの使い方'));for(let i=0;i<4;i++)fireEvent.press(within(intro(view)).getByLabelText('次へ'));fireEvent.press(within(intro(view)).getByLabelText('閉じる'));await waitFor(()=>expect(intro(view).props.visible).toBe(false));
+ fireEvent.press(view.getByText('使い方'));for(let i=0;i<4;i++)fireEvent.press(within(intro(view)).getByLabelText('次へ'));fireEvent.press(within(intro(view)).getByLabelText('閉じる'));await waitFor(()=>expect(intro(view).props.visible).toBe(false));
  expect(await savedIntro()).toEqual(before);expect(sheet(view)?.props.visible===true).toBe(false);expect((await loadRhythmState()).designMode).toBe('dark');
 },60000);
 test('Freeの日記入口はPremium案内であり、無料登録を許可せず保存済みの本文・写真も表示しない',async()=>{

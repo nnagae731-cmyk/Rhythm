@@ -10,7 +10,7 @@ const snap=(extra={})=>({userId:'me',records:[root],access:[access],pendingCount
 const member=(extra={})=>({id:'me',role:'owner',status:'accepted',permission:'readWrite',displayName:'自分の名前',color:'#123456',...extra});
 const ok=value=>({ok:true,value});
 function service(snapshot=snap()){
- return {availability:jest.fn(async()=>ok({available:true})),snapshot:jest.fn(async()=>ok(snapshot)),members:jest.fn(async()=>ok([member()])),subscribe:jest.fn(()=>({remove:jest.fn()})),
+ return {availability:jest.fn(async()=>ok({available:true,localItemCommitVersion:1,groupAdmissionVersion:1,groupMetadataVersion:1})),snapshot:jest.fn(async()=>ok(snapshot)),members:jest.fn(async()=>ok([member()])),subscribe:jest.fn(()=>({remove:jest.fn()})),
  createGroup:jest.fn(async()=>ok(root)),setProfile:jest.fn(async()=>ok(root)),setMemberProfile:jest.fn(async()=>ok(root)),presentInvite:jest.fn(async()=>ok(true)),leaveGroup:jest.fn(async()=>ok(true)),stopGroup:jest.fn(async()=>ok(true)),acceptURL:jest.fn(async()=>ok(true)),sync:jest.fn(async()=>ok(true))};
 }
 // availability -> snapshot -> members -> React commit can exceed the default
@@ -55,11 +55,17 @@ test.each(['minimal','dark','chic'])('%sで実グループ/権限/メンバー�
  fireEvent.press(view.getByText('メンバーを招待・管理'));expect(api.presentInvite).not.toHaveBeenCalled();act(()=>view.UNSAFE_getByType(Modal).props.onDismiss());await waitFor(()=>expect(api.presentInvite).toHaveBeenCalledWith(root));
 });
 test('利用不可なら既存データを表示せず作成も呼ばない',async()=>{const api=service();api.availability.mockResolvedValue(ok({available:false}));const view=await open(api);expect(view.getByText(/この環境ではiCloud/)).toBeTruthy();expect(api.snapshot).not.toHaveBeenCalled();expect(api.createGroup).not.toHaveBeenCalled();expect(view.queryByText('グループを作成する')).toBeNull();});
+
+test.each(['localItemCommitVersion','groupAdmissionVersion','groupMetadataVersion'].flatMap(field=>[undefined,2].map(value=>[field,value])))('最新Native契約の%s=%sでは更新案内に制限し、共有データを読書きしない',async(field,value)=>{
+ const api=service();api.availability.mockResolvedValue(ok({available:true,localItemCommitVersion:1,groupAdmissionVersion:1,groupMetadataVersion:1,[field]:value}));
+ const view=await open(api);expect(view.getByText(/共有機能には最新の開発ビルドが必要/)).toBeTruthy();
+ expect(api.snapshot).not.toHaveBeenCalled();expect(api.createGroup).not.toHaveBeenCalled();expect(api.setProfile).not.toHaveBeenCalled();expect(view.queryByText('実グループ')).toBeNull();
+});
 test('未参加は名前/色/グループ名を明示して作成し二重タップを防ぐ',async()=>{
  const api=service(snap({records:[],access:[]}));const view=await open(api);
  fireEvent.changeText(view.getByLabelText('共有のグループ名'),'共有の予定');fireEvent.changeText(view.getByLabelText('共有の表示名'),'私');fireEvent.press(view.getByLabelText('緑色を選ぶ'));
  fireEvent.press(view.getByText('グループを作成する'));fireEvent.press(view.getByText('グループを作成する'));
- await waitFor(()=>expect(api.createGroup).toHaveBeenCalledWith('共有の予定','私','#7DCEA8'));expect(api.createGroup).toHaveBeenCalledTimes(1);
+ await waitFor(()=>expect(api.createGroup).toHaveBeenCalledWith('共有の予定','私','#7DCEA8',{ownerLimit:1}));expect(api.createGroup).toHaveBeenCalledTimes(1);
 });
 test('閲覧専用は自分のプロフィールを変更せず、管理もオーナーに限定する',async()=>{
  const api=service(snap({access:[{...access,role:'participant',permission:'readOnly'}]}));api.members.mockResolvedValue(ok([member({role:'participant',permission:'readOnly'})]));

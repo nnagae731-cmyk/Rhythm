@@ -1,4 +1,5 @@
 import type { DeparturePlan, Task } from '../../types';
+import { personalPlanOnDate } from './planCalendarDates';
 import { dateForReminder, todayInputValue } from '../tasks/taskUtils';
 import { getPlanScheduledTime, isArrivalReversePlan, isDepartureReminderPlan } from '../departure/departurePlanMode';
 
@@ -19,7 +20,7 @@ export function planDateKey(plan: DeparturePlan) {
 }
 
 export function isPlanOnDate(plan: DeparturePlan, day: string) {
-  return planDateKey(plan) === normalizePlanDate(day);
+  return personalPlanOnDate({ ...plan, date: planDateKey(plan) }, normalizePlanDate(day));
 }
 
 // Current schedule surfaces intentionally exclude routine instances and

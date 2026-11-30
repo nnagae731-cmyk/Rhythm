@@ -1,0 +1,9 @@
+{
+  "scope": "Development-only photo-mask QA. No endorsement, product photo library or user upload.",
+  "person": {"credit":"NASA / Bill Stafford", "page":"https://commons.wikimedia.org/wiki/File:Jessica_Watkins_Astronaut_portrait.jpg", "file":"https://thumb.wikimedia.org/wikipedia/commons/thumb/3/32/Jessica_Watkins_Astronaut_portrait.jpg/500px-Jessica_Watkins_Astronaut_portrait.jpg", "status":"NASA public-domain designation on source page; personality/logo restrictions remain."},
+  "group": {"credit":"NASA", "page":"https://commons.wikimedia.org/wiki/File:Astronaut_David_Scott_and_family.jpeg", "file":"https://upload.wikimedia.org/wikipedia/commons/5/54/Astronaut_David_Scott_and_family.jpeg", "status":"NASA public-domain designation on source page; personality rights remain."},
+  "building": {"credit":"NASA", "page":"https://commons.wikimedia.org/wiki/File:Vehicle_Assembly_Building.jpg", "file":"https://upload.wikimedia.org/wikipedia/commons/a/a2/Vehicle_Assembly_Building.jpg", "status":"NASA public-domain designation on source page."},
+  "landscape": {"file":"assets/photo-samples/sea.jpg","status":"Existing project sample; unchanged."},
+  "food": {"file":"assets/photo-samples/cafe.jpg","status":"Existing project sample; unchanged."},
+  "downloadLocation":"External QA photos are in the thread outputs/vision-photo-samples directory only; set VISION_QA_PHOTOS to that directory. They are not imported into the production bundle."
+}

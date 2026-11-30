@@ -28,8 +28,9 @@ export function applyEarnedReward(base: RewardedAccessState, receipt: EarnedRewa
   let next = base;
   switch (receipt.featureId) {
     case 'sharedCalendarImport': next = grantSharedImport(base, earnedAt, receipt.earnedLocalDate); break;
-    case 'wishCreate': next = { ...base, wishCreateProgress: Math.min(required, base.wishCreateProgress + 1) }; break;
-    case 'wishActionCreate': next = { ...base, wishActionCreateProgress: Math.min(required, base.wishActionCreateProgress + 1) }; break;
+    case 'wishCreate': next = { ...base, wishCreateProgress: base.wishCreateProgress + 1 }; break;
+    // Retired purchase requirement; preserve any legacy balance, never request another ad.
+    case 'wishActionCreate': next = base; break;
     case 'premiumDesign':
     case 'premiumDesignTrialExpired': next = { ...base, premiumDesign: { unlockedUntil: addHours(earnedAt, REWARDED_AD_RULES.premiumDesign.unlockDurationHours) } }; break;
     case 'calendarImport': next = { ...base, calendarImportCredits: base.calendarImportCredits + 1 }; break;

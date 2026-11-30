@@ -23,7 +23,6 @@ export function TravelAppsSettingsCard({ settings, onChange, planTier, designMod
   const [editorOpen, setEditorOpen] = useState(false);
   const [draft, setDraft] = useState(EMPTY_DRAFT);
   const isPremium = planTier === 'premium';
-  const isDark = designMode === 'dark';
   const base = getThemeTokens(designMode, chicPalette?.id ?? 'cool').colors;
   const colors = chicPalette && (designMode === 'chic' || designMode === 'photo')
     ? { surface: chicPalette.cardSurface, soft: chicPalette.cardTint, border: chicPalette.border, text: chicPalette.textPrimary, muted: chicPalette.textSecondary, accent: chicPalette.accent, onAccent: chicPalette.onAccent }

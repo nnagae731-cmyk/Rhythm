@@ -9,7 +9,6 @@ import { ensureNotifications, registerNotificationActions, scheduleAffirmationNo
 import { type DepartureNotificationAction, departureNotificationActions, departureCategoryForStage } from './features/departure/departureNotifications';
 import { getDepartureEstimateContext } from './features/departure/arrivalEstimate';
 import { departureClockChanged, sampleDepartureClock, departureReconciliationIds, type DepartureClockSample } from './features/departure/departureReconciliation';
-import { getInitialNormalizedCrop } from './features/photo/topImageCrop';
 import { INITIAL_APP_NOTICES } from './components/NoticeModals';
 import { type ModalPalette, popupSheetStyle } from './components/modalPalette';
 import { FocusRuntimeStatus, getFocusAvailableTasks, showFocusCompletionAlert, FocusMode, FocusTaskCompletionModal } from './components/FocusModeView';
@@ -26,7 +25,7 @@ import * as Calendar from 'expo-calendar';
 import * as ImageManipulator from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import * as Notifications from 'expo-notifications';
-import * as StoreReview from 'expo-store-review';
+import { useAppReview, type ReviewOperation } from './features/reviews/useAppReview';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect, useMemo, useState } from 'react';
 import { ChicCheckColor, ChicPattern, DesignMode, chicCheckColorChoices, getChicCheckColor, getDesignCheckThemeTokens, getThemeTokens, normalizeChicCheckColor, normalizeChicPattern } from './theme';
@@ -103,8 +102,11 @@ import { enqueueNotificationOperation } from './features/notifications/notificat
 import { pendingNotificationReconciliations, reconcileNotificationOperation } from './features/notifications/pendingReconciliation';
 import { getPendingNotificationRequests } from './features/notifications/pendingRequests';
 import { getDeparturePlanMode, getPlanScheduledTime, isArrivalReversePlan, isDepartureReminderPlan, normalizeDeparturePlanForSave } from './features/departure/departurePlanMode';
+import { planDateError } from './features/schedule/planCalendarDates';
 import { DEFAULT_LIVE_ACTIVITY_CUSTOMIZATION, DEFAULT_LIVE_ACTIVITY_DISPLAY_OPTIONS, endRhythmLiveActivity, getRhythmLiveActivityStatus, getRhythmLiveActivityAvailability, normalizeRhythmLiveActivityCustomization, normalizeRhythmLiveActivityDisplayOptions, startOrUpdateRhythmLiveActivity, type RhythmLiveActivityPayload, type RhythmLiveActivityRuntimeStatus } from './features/widget/rhythmLiveActivity';
 import { WishScreen } from './WishScreen';
+import {emptyVisionState,readVisionState,applyVisionWishEditor,seedKnownWishRegistrations,wishRegistrationsThisMonth,visionWishKey,type VisionState,type VisionSnapshot,type VisionPhoto} from './features/vision/visionState';
+import {consumeWishCreateCredit} from './features/ads/rewardedAccessStorage';
 import { VoiceInputModal } from './components/VoiceInputModal';
 import { VoiceParseResult } from './features/voiceParser';
 import { consumeVoiceUsage, grantVoiceReward as grantVoiceUsageReward, normalizeVoiceUsage, remainingVoiceRewards, remainingVoiceUses, VoiceUsage } from './features/voice/voiceUsage';
@@ -379,6 +381,14 @@ export default function App() {
   const pendingSharedEventPacketsRef = React.useRef<SharedEvent[]>([]);
   const pendingSharedEventTokensRef = React.useRef<string[]>([]);
   const [wishMonths, setWishMonthsState] = useState<WishMonthMap>({});
+  const [selectedWishMonth,setSelectedWishMonth]=useState<string>();
+  const [visionBoard,setVisionBoardState]=useState<VisionState>(emptyVisionState);
+  const visionBoardRef=React.useRef(visionBoard);
+  const [visionBusy,setVisionBusy]=useState(false);
+  const [settingsBusy,setSettingsBusy]=useState(false);
+  const visionCommitBusy=React.useRef(false);
+  const visionRewardReconcileRef=React.useRef<(state:VisionState|undefined)=>Promise<void>>(async()=>{});
+  const setVisionBoard=React.useCallback((value:VisionState)=>{visionBoardRef.current=value;setVisionBoardState(value);},[]);
   const wishMonthsRef = React.useRef<WishMonthMap>({});
   // One synchronous mutation boundary, not mutually observing effects. Ref
   // updates happen before nested completion handlers and async save receipts.
@@ -550,6 +560,10 @@ export default function App() {
     setPremiumOpen(false);
     pending();
   }, []);
+  const reviewCommitRef = React.useRef<(state: PersistedState) => void>(() => undefined);
+  const reviewStageRef = React.useRef<(operation: ReviewOperation) => void>(() => undefined);
+  const reviewVisionRef = React.useRef<(state: VisionSnapshot) => void>(() => undefined);
+  const reviewTouchRef = React.useRef<() => void>(() => undefined);
   const [hydrated, setHydrated] = useState(false);
   useEffect(()=>{
     if(!hydrated||!onboarding.ready)return;
@@ -559,8 +573,8 @@ export default function App() {
     void initializeContentAdHistory(initialDay).catch(error=>console.warn('[Ads] History unavailable; display placements remain restricted.',error));
   },[hydrated,onboarding.ready]);
 
-  const createPersistedSnapshot = React.useCallback((): PersistedState => ({ tasks, plan, departurePlans, widgetSize, widgetSettings, showCompleted, completionIcon, designMode, monoAppearance, monoPattern, hapticsEnabled, premiumTrialReminderEnabled, liveActivityEnabled, liveActivityDisplayOptions, liveActivityCustomization, reviewPromptedAt, readNoticeIds: [...new Set(readNoticeIds)], tomorrowPrepPromptedDate, routineRemainingNotifiedDate, taskTemplates, savedTaskTemplates, chicPattern, chicCheckColor, recoveryHistory: pruneRecoveryHistory(recoveryHistory), focusSessions: pruneFocusSessions(focusSessions), focusState, focusCustomDurationMinutes, departureCheckIns, behaviorEvents: pruneBehaviorEvents(behaviorEvents), wishMonths: normalizeWishMonthsForSave(wishMonths), calendarMarks, calendarImportCalendarIds, calendarImportKnownCalendarIds, sharedEvents, sharedParticipantIdsByToken, sharedParticipantPrefsByToken, departurePreparationStatuses, affirmations, affirmationCustomTexts, photoTheme, travelApps, designCustomizePurchased, routineArchives: pruneRoutineArchives(routineArchives), voiceUsage: normalizeVoiceUsage(voiceUsage, dateKey()) }), [tasks, plan, departurePlans, widgetSize, widgetSettings, showCompleted, completionIcon, designMode, monoAppearance, monoPattern, hapticsEnabled, premiumTrialReminderEnabled, liveActivityEnabled, liveActivityDisplayOptions, liveActivityCustomization, reviewPromptedAt, readNoticeIds, tomorrowPrepPromptedDate, routineRemainingNotifiedDate, taskTemplates, savedTaskTemplates, chicPattern, chicCheckColor, recoveryHistory, focusSessions, focusState, focusCustomDurationMinutes, departureCheckIns, behaviorEvents, wishMonths, calendarMarks, calendarImportCalendarIds, calendarImportKnownCalendarIds, sharedEvents, sharedParticipantIdsByToken, sharedParticipantPrefsByToken, departurePreparationStatuses, affirmations, affirmationCustomTexts, photoTheme, travelApps, designCustomizePurchased, routineArchives, voiceUsage]);
-  const { persistenceDisabledRef, persistenceIssue, setPersistenceIssue, hydrationRetry, setHydrationRetry, setSaveRetry, persistenceRetrying, setPersistenceRetrying, pendingWishSavesRef, latestPersistedStateRef, waitForSettingsSave } = useRhythmPersistence({ hydrated, hydratedRef, createSnapshot: createPersistedSnapshot, wishMonths, setSavedJournalMonths, onCommitted: state => departureCommitObserverRef.current(state) });
+  const createPersistedSnapshot = React.useCallback((): PersistedState => ({ tasks, plan, departurePlans, widgetSize, widgetSettings, showCompleted, completionIcon, designMode, monoAppearance, monoPattern, hapticsEnabled, premiumTrialReminderEnabled, liveActivityEnabled, liveActivityDisplayOptions, liveActivityCustomization, reviewPromptedAt, readNoticeIds: [...new Set(readNoticeIds)], tomorrowPrepPromptedDate, routineRemainingNotifiedDate, taskTemplates, savedTaskTemplates, chicPattern, chicCheckColor, recoveryHistory: pruneRecoveryHistory(recoveryHistory), focusSessions: pruneFocusSessions(focusSessions), focusState, focusCustomDurationMinutes, departureCheckIns, behaviorEvents: pruneBehaviorEvents(behaviorEvents), wishMonths: normalizeWishMonthsForSave(wishMonths), visionBoard, calendarMarks, calendarImportCalendarIds, calendarImportKnownCalendarIds, sharedEvents, sharedParticipantIdsByToken, sharedParticipantPrefsByToken, departurePreparationStatuses, affirmations, affirmationCustomTexts, photoTheme, travelApps, designCustomizePurchased, routineArchives: pruneRoutineArchives(routineArchives), voiceUsage: normalizeVoiceUsage(voiceUsage, dateKey()) }), [tasks, plan, departurePlans, widgetSize, widgetSettings, showCompleted, completionIcon, designMode, monoAppearance, monoPattern, hapticsEnabled, premiumTrialReminderEnabled, liveActivityEnabled, liveActivityDisplayOptions, liveActivityCustomization, reviewPromptedAt, readNoticeIds, tomorrowPrepPromptedDate, routineRemainingNotifiedDate, taskTemplates, savedTaskTemplates, chicPattern, chicCheckColor, recoveryHistory, focusSessions, focusState, focusCustomDurationMinutes, departureCheckIns, behaviorEvents, wishMonths, visionBoard, calendarMarks, calendarImportCalendarIds, calendarImportKnownCalendarIds, sharedEvents, sharedParticipantIdsByToken, sharedParticipantPrefsByToken, departurePreparationStatuses, affirmations, affirmationCustomTexts, photoTheme, travelApps, designCustomizePurchased, routineArchives, voiceUsage]);
+  const { persistenceDisabledRef, persistenceIssue, setPersistenceIssue, hydrationRetry, setHydrationRetry, setSaveRetry, persistenceRetrying, setPersistenceRetrying, pendingWishSavesRef, latestPersistedStateRef, waitForSettingsSave } = useRhythmPersistence({ hydrated, hydratedRef, createSnapshot: createPersistedSnapshot, wishMonths, setSavedJournalMonths, onCommitted: state => {departureCommitObserverRef.current(state);reviewCommitRef.current(state);void visionRewardReconcileRef.current(state.visionBoard).catch(e=>console.warn('Wish reward reconciliation pending.',e));} });
   const visibleArrivalSaves = useMemo(() => Object.fromEntries(Object.entries(arrivalSaves)
     .filter(([, value]) => value.epoch === syncHydrationCompletedRef.current).map(([key, value]) => [key, value.status])), [arrivalSaves, hydrated, hydrationRetry]);
   const configuredPlanTier: PlanTier = process.env.EXPO_PUBLIC_RHYTHM_PLAN === 'premium' ? 'premium' : 'free';
@@ -837,7 +851,7 @@ export default function App() {
       line: tokens.border,
     };
   }, [chicCheckColor, getThemedThemeTokens, uiDesignMode]);
-  const currentWishMonthKey = wishMonthKey(now);
+  const currentWishMonthKey = selectedWishMonth??wishMonthKey(now);
   const getRewardedPromptProgress = React.useCallback((featureId: RewardedFeatureId) => {
     const required = getRequiredAds(featureId);
     if (isPhotoRewardFeature(featureId)) return photoRewardProgress(rewardedAccess, photoRewardKindRef.current, photoRewardTargetRef.current, new Date());
@@ -850,6 +864,7 @@ export default function App() {
   }, [rewardedAccess]);
 
   const grantRewarded = React.useCallback(async (featureId: RewardedFeatureId): Promise<RewardedAccessResult> => {
+    if(featureId==='wishActionCreate')return {success:true,completed:true};
     if (!rewardedAccessHydrated) return { success: false, message: '利用状態を確認できません。読み込み完了後にお試しください。' };
     if (earnedRewardRef.current && earnedRewardRef.current.featureId !== featureId) return { success: false, message: '視聴済み広告の保存が未完了です。元の画面から保存を再試行してください。' };
     if (!earnedRewardRef.current) {
@@ -906,7 +921,6 @@ export default function App() {
       let next = applyEarnedReward(base, receipt);
       const completed = featureId === 'wishCreate' ? next.wishCreateProgress >= required
         : featureId === 'sharedCalendarImport' ? sharedImportUnlocked(next)
-        : featureId === 'wishActionCreate' ? next.wishActionCreateProgress >= required
           : featureId === 'routineSkipBonus' ? next.routine.skipBonusAdded > base.routine.skipBonusAdded : isPhotoRewardFeature(featureId) ? canUsePhotoKind(next, photoRewardKindRef.current, rewardPhotoTarget(receipt), new Date()) : true;
       try {
         // If another existing credit/setting changes while the write is in
@@ -998,25 +1012,91 @@ export default function App() {
     openRewardedPrompt('widgetPhoto', 'ウィジェットの写真を3日間使う', '広告を1回見ると、選んだウィジェットで写真を3日間使えます。', () => undefined);
   }, [hasDesignCustomizeAccess, openRewardedPrompt, planTier, rewardedAccess]);
   const currentWishState = getMonthlyWishState(wishMonths, currentWishMonthKey);
+  const commitVision=React.useCallback(async(update:(snapshot:VisionSnapshot,tier:PlanTier)=>VisionSnapshot):Promise<VisionSnapshot>=>{
+    if(!hydratedRef.current||persistenceDisabledRef.current)throw Error('保存データを確認できません。');
+    if(visionCommitBusy.current)throw Error('保存処理中です。少し待ってお試しください。');
+    visionCommitBusy.current=true;
+    const before:VisionSnapshot={wishMonths:wishMonthsRef.current,visionBoard:visionBoardRef.current};
+    const reviewEpoch = syncHydrationCompletedRef.current;
+    let next:VisionSnapshot|undefined;
+    const successful = () => {
+      if (next && reviewEpoch === syncHydrationCompletedRef.current && Object.entries(next.visionBoard?.achievementEvents ?? {}).some(([id, event]) => event.status === 'achieved' && before.visionBoard?.achievementEvents[id]?.status !== 'achieved')) reviewVisionRef.current(next);
+      return next!;
+    };
+    try{
+      next=update(before,storeKitEntitlementsResolved?planTierRef.current:'free');
+      const expected=next,value=readVisionState(next.visionBoard);
+      const changedMonths=Object.entries(expected.wishMonths).filter(([key,month])=>month!==before.wishMonths[key]);
+      const normalizedMonths=normalizeWishMonthsForSave(expected.wishMonths);
+      const expectedMonthBodies=new Map(changedMonths.map(([key])=>[key,JSON.stringify(normalizedMonths[key])]));
+      const persisted=waitForSettingsSave(state=>state.visionBoard===value&&changedMonths.every(([key])=>JSON.stringify(state.wishMonths?.[key])===expectedMonthBodies.get(key)));
+      setVisionBoard(value);setWishMonths(next.wishMonths);setSaveRetry(n=>n+1);
+      await persisted;return successful();
+    }catch(error){
+      if(next){
+        // A later queued write may have committed the same operation despite an older receipt failing.
+        const raw=await readCommittedRhythmStateBody().catch(()=>null),durable=raw?JSON.parse(raw) as Partial<PersistedState>:undefined;
+        const same=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
+        const normalized=normalizeWishMonthsForSave(next.wishMonths);
+        if(durable&&same(durable.visionBoard,next.visionBoard)&&Object.entries(next.wishMonths).filter(([key,month])=>month!==before.wishMonths[key]).every(([key])=>same(durable.wishMonths?.[key],normalized[key])))return successful();
+        if(visionBoardRef.current===next.visionBoard)setVisionBoard(before.visionBoard!);
+        const failed=next;
+        setWishMonths(current=>{
+          const restored={...current};
+          for(const [key,month]of Object.entries(failed.wishMonths)){
+            const original=before.wishMonths[key],latest=current[key];
+            if(!latest)continue;
+            restored[key]={...latest,...(latest.wishes===month.wishes?{wishes:original?.wishes??[]}:{}),...(latest.actions===month.actions?{actions:original?.actions??[]}:{})};
+          }
+          return restored;
+        });
+      }
+      throw error;
+    }finally{visionCommitBusy.current=false;}
+  },[storeKitEntitlementsResolved,setVisionBoard,setWishMonths]);
+  const pickVisionPhoto=React.useCallback(async():Promise<VisionPhoto|undefined>=>{
+    const permission=await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if(!permission.granted)throw Error('写真へのアクセスを許可すると、理想や達成の写真を登録できます。');
+    const result=await ImagePicker.launchImageLibraryAsync({mediaTypes:['images'],allowsEditing:false,quality:1});
+    const asset=result.canceled?undefined:result.assets[0];
+    if(!asset)return undefined;
+    const originalUri=persistPhotoUri(asset.uri,'vision-original');
+    const display=await ImageManipulator.manipulateAsync(asset.uri,[{resize:asset.width>=asset.height?{width:Math.min(1600,asset.width)}:{height:Math.min(1600,asset.height)}}],{compress:.85,format:ImageManipulator.SaveFormat.JPEG});
+    const thumb=await ImageManipulator.manipulateAsync(display.uri,[{resize:display.width>=display.height?{width:320}:{height:320}}],{compress:.8,format:ImageManipulator.SaveFormat.JPEG});
+    return {uri:persistPhotoUri(display.uri,'vision-display'),originalUri,thumbnailUri:persistPhotoUri(thumb.uri,'vision-thumb'),width:display.width,height:display.height};
+  },[]);
   const saveCurrentWishState = React.useCallback((updater: (current: MonthlyWishState) => MonthlyWishState) => {
     setWishMonths((current) => {
       const previous = getMonthlyWishState(current, currentWishMonthKey);
-      return { ...current, [currentWishMonthKey]: updater(previous) };
+      const next=updater(previous);
+      if(next.wishes.some(w=>!previous.wishes.some(old=>old.id===w.id&&old.completed===w.completed)))throw Error('Wishの登録・達成は登録画面またはチェック操作を利用してください。');
+      return { ...current, [currentWishMonthKey]: next };
     });
     void onboarding.complete('wish');
   }, [currentWishMonthKey, onboarding]);
-  const saveCurrentWishEditor = React.useCallback((updater: (current: MonthlyWishState) => MonthlyWishState): Promise<void> => {
-    if (!hydratedRef.current || persistenceDisabledRef.current) return Promise.reject(new Error('保存データを確認できません'));
-    return new Promise((resolve, reject) => {
-      const pending: { expected?: WishMonthMap; resolve: () => void; reject: (error: Error) => void } = { resolve: () => { void onboarding.complete('wish'); resolve(); }, reject };
-      pendingWishSavesRef.current.push(pending);
-      setWishMonths((current) => {
-        const next = { ...current, [currentWishMonthKey]: updater(getMonthlyWishState(current, currentWishMonthKey)) };
-        pending.expected = next;
-        return next;
-      });
-    });
-  }, [currentWishMonthKey, onboarding]);
+  const reconcileVisionRewards=React.useCallback(async(state:VisionState|undefined)=>{
+    if(!state||!rewardedAccessHydrated)return;
+    const raw=await readCommittedRhythmStateBody();
+    const durable=raw?JSON.parse(raw) as Partial<PersistedState>:undefined;
+    for(const id of state.wishRewardDebits){
+      if(!durable?.visionBoard?.wishRewardDebits.includes(id))continue;
+      if(rewardedAccessRef.current.wishCreateConsumption?.receiptIds.includes(id))continue;
+      const next=await consumeWishCreateCredit(id);
+      rewardedAccessRef.current=next;setRewardedAccess(next);
+    }
+  },[rewardedAccessHydrated]);
+  visionRewardReconcileRef.current=reconcileVisionRewards;
+  useEffect(()=>{if(hydrated&&rewardedAccessHydrated)void reconcileVisionRewards(visionBoardRef.current).catch(e=>console.warn('Wish reward reconciliation remains pending.',e));},[hydrated,rewardedAccessHydrated,reconcileVisionRewards]);
+  const saveCurrentWishEditor=React.useCallback(async(updater:(current:MonthlyWishState)=>MonthlyWishState,idealChange?:{wishId:string;photo:VisionPhoto|null}):Promise<void>=>{
+    const before=getMonthlyWishState(wishMonthsRef.current,currentWishMonthKey);
+    const addsWish=updater(before).wishes.some(w=>!before.wishes.some(old=>old.id===w.id));
+    // An unrelated pending ad receipt must not gate free Action edits.
+    const settlesWish=addsWish||Boolean(idealChange&&visionBoardRef.current.wishRewardDebits.includes(visionWishKey(currentWishMonthKey,idealChange.wishId)));
+    if(settlesWish)await reconcileVisionRewards(visionBoardRef.current);
+    const result=await commitVision((snapshot,tier)=>applyVisionWishEditor(snapshot,currentWishMonthKey,updater(getMonthlyWishState(snapshot.wishMonths,currentWishMonthKey)),new Date().toISOString(),tier,rewardedAccessHydrated?rewardedAccessRef.current.wishCreateProgress:0,idealChange));
+    if(settlesWish)await reconcileVisionRewards(result.visionBoard);
+    void onboarding.complete('wish');
+  },[currentWishMonthKey,onboarding,commitVision,reconcileVisionRewards,rewardedAccessHydrated]);
   const updateWishReview = React.useCallback((monthKey: string, reviewKey: string, updates: Partial<MonthlyReview>) => {
     setWishMonths((current) => {
       const monthState = getMonthlyWishState(current, monthKey);
@@ -1860,6 +1940,7 @@ export default function App() {
     if (updated === behaviorEventsRef.current) return;
     behaviorEventsRef.current = updated;
     setBehaviorEvents(updated);
+    if (next.type === 'departure_arrived' && next.source === 'manual') reviewStageRef.current({ matches: state => (state.behaviorEvents ?? []).some(event => event.eventKey === next.eventKey) });
   }, []);
 
   // Only successful native cancellations invalidate notification samples.
@@ -1905,6 +1986,11 @@ export default function App() {
     setTasks(result.tasks);
     setWishMonths(current => wishMonthsAfterTaskCompletion(current, result.tasks, result.newlyCompleted.map(task => task.id)));
     if (result.newlyCompleted.length === 0) return false;
+    if (source === 'manual') {
+      const completed = result.newlyCompleted.map(task => ({ id: task.id, at: task.completedAt }));
+      const epoch = syncHydrationCompletedRef.current;
+      reviewStageRef.current({ matches: state => epoch === syncHydrationCompletedRef.current && completed.every(item => state.tasks.some(task => task.id === item.id && task.done && task.completedAt === item.at)), allDoneDay: becameAllDone(previousTasks, result.tasks, completed.map(item => item.id), dateKey()) ? dateKey() : undefined });
+    }
     const pulse = normalCompletionPulse({ id: ++achievementSequence.current, now: Date.now(), premiumVerified: verifiedVisualPremiumRef.current, foreground: AppState.currentState === 'active', uiOperation: uiVisual, source, completed: result.newlyCompleted, origin });
     if (pulse) setAchievementPulse(pulse);
     if (uiVisual && source === 'manual' && verifiedVisualPremiumRef.current && AppState.currentState === 'active' && becameAllDone(previousTasks, result.tasks, result.newlyCompleted.map(task => task.id), dateKey())) setCeremonyCandidate({ id: achievementSequence.current, at: Date.now(), day: dateKey(), lastRoutine: result.newlyCompleted.every(task => task.isRoutine), treasureId: completedTreasureIds(result.newlyCompleted, dateKey(), dateKey).slice(-1)[0] });
@@ -2353,6 +2439,7 @@ export default function App() {
         syncHydrationLoadedMissingRef.current = !saved;
         if (!saved) return;
         saved = rebaseManagedPhotoUris(saved);
+        setVisionBoard(seedKnownWishRegistrations(readVisionState(saved.visionBoard),saved.wishMonths??{}));
         // Scan the rebased saved object, including unknown/legacy fields,
         // before normalizing anything. On error hydration fails closed.
         startupPhotoReferencesRef.current = new Set([...(startupPhotoReferencesRef.current ?? []), ...collectReferencedManagedPhotoUris(saved)]);
@@ -2706,29 +2793,10 @@ export default function App() {
     return () => { active = false; clearTimeout(timer); };
   }, [hydrated]);
 
-  const requestAppReview = React.useCallback(async () => {
-    try {
-      if (await StoreReview.isAvailableAsync()) {
-        await StoreReview.requestReview();
-        setReviewPromptedAt(new Date().toISOString());
-      }
-    } catch {
-      // Review UI is OS controlled and may be unavailable in Expo Go or simulators.
-    }
-  }, []);
-
   const handleHapticsEnabled = React.useCallback((value: boolean) => {
     hapticsPreferenceTouchedRef.current = true;
     setHapticsEnabled(Boolean(value));
   }, []);
-
-  useEffect(() => {
-    if (!hydrated || reviewPromptedAt) return;
-    const completedCount = tasks.filter((task) => task.done).length;
-    const focusCount = focusSessions.length;
-    if (completedCount < 5 && focusCount < 3) return;
-    void requestAppReview();
-  }, [hydrated, tasks, focusSessions, reviewPromptedAt, requestAppReview]);
 
   // Reconcile only the affirmation namespace after entitlement/permission or
   // app lifecycle changes. Each item remains serialized with edits/deletes,
@@ -3752,8 +3820,8 @@ export default function App() {
       const requested = departurePlansRef.current.find(item => item.id === planId);
       const requestedRevision = requested ? departureNotificationRevision(requested) : undefined;
       let committed: Partial<PersistedState> | undefined;
-      if (requested && getDeparturePlanMode(requested) !== 'calendar_only'
-        && !(isArrivalReversePlan(requested) && !hasPremiumAccess(planTierRef.current, 'late_recovery'))) {
+      // OFF/all-day edits also require a durable matching revision before cancelling old reminders.
+      if (requested) {
         const body = await readCommittedRhythmStateBody();
         committed = body ? parseRhythmStateBody(body) : undefined;
         const committedPlan = committed?.departurePlans?.find(item => item.id === planId);
@@ -4205,6 +4273,7 @@ export default function App() {
     // 編集対象が実際に存在する時だけ更新する。削除済み予定のIDがフォームに残っても、
     // 新しい予定として追加し、カウントダウン中の別予定を上書きしない。
     const editTarget = plan.id ? departurePlansRef.current.find((item) => item.id === plan.id) : undefined;
+    const dateError=planDateError(plan);if(dateError)throw Error(dateError);
     if (plan.note !== undefined && (typeof plan.note !== 'string' || plan.note.length > 10000)) throw Error('メモは10,000文字以内で入力してください。');
     const mode = getDeparturePlanMode(plan);
     if (mode === 'arrival_reverse' && !hasPremiumAccess(planTier, 'late_recovery')) {
@@ -4472,6 +4541,7 @@ export default function App() {
   };
 
   const completeFocusSession = (session: FocusSession) => {
+    if (!focusSessions.some(item => item.id === session.id)) reviewStageRef.current({ matches: state => (state.focusSessions ?? []).some(item => item.id === session.id && item.completedAt === session.completedAt) });
     setFocusSessions((current) => current.some((item) => item.id === session.id) ? current : [session, ...current].slice(0, 300));
   };
 
@@ -5613,6 +5683,7 @@ export default function App() {
   const focusSessionForAds=focusTimerActive||Boolean(focusState&&(!focusState.running||!focusState.endAt||Date.parse(focusState.endAt)>Date.now()));
   const adTargetScreen=screen==='home'?homeAdTab!=='routine':screen==='timeline'||screen==='analysis'||screen==='wish'||screen==='settings';
   const displayAdsBlocked=!hydrated||!onboarding.ready||!adForeground||!storeKitEntitlementsResolved||storePremiumAccess||planTier==='premium'
+    ||visionBusy||settingsBusy
     ||focusSessionForAds||activePreparation||ceremonyActive||Boolean(achievementPulse&&Date.now()-achievementPulse.at<2000)||selectionMode||syncHomeEditing
     ||addOpen||taskEditorPresented||Boolean(editingTask)||planEditorOpen||planEditorPresented||voiceOpen||voiceUsageLimitOpen
     ||premiumOpen||designCustomizeOpen||Boolean(designPreviewPattern)||designTrialNoticeOpen||openTodayReview||sharedEventOpen
@@ -5623,6 +5694,29 @@ export default function App() {
   adConsentSafetyRef.current=adTargetScreen&&!displayAdsBlocked;
   adSafetyRef.current=adConsentSafetyRef.current&&!adConsentBusy;
   const currentAdScene=[screen,homeAdTab,timelineInitialTab,analysisInitialTab].join(':');
+  const urgentDeparture = departurePlans.some(target => {
+    if (getDeparturePlanMode(target) === 'calendar_only') return false;
+    const facts = getDepartureSupportFacts(behaviorEvents, target.id ?? '', target.date);
+    if (facts.arrived) return false;
+    const start = isArrivalReversePlan(target) ? getDepartureMoments(target).prepare : getPlanCountdownAt(target);
+    const end = isArrivalReversePlan(target) ? getDepartureMoments(target).arrival : getPlanCountdownAt(target);
+    return Date.now() >= start.getTime() - 10 * 60_000 && Date.now() <= end.getTime() + 60 * 60_000;
+  });
+  const appReview = useAppReview({
+    ready: hydrated && onboarding.ready && !persistenceDisabledRef.current,
+    blocked: !departureRecoveryCanPresent || !adForeground || !storeKitEntitlementsResolved || voiceUsageLimitOpen
+      || visionBusy || settingsBusy || focusScreenVisible || focusSessionForAds || activePreparation || urgentDeparture || fullscreenAdActive || adConsentBusy
+      || purchaseDiagnosticPendingRef.current || rewardedGenericBusyRef.current || earnedRewardSaving
+      || Boolean(achievementPulse && Date.now() - achievementPulse.at < 2000) || selectionMode || syncHomeEditing
+      || taskEditorPresented || Boolean(productionGuideFeature) || batchNoticeOpen || Boolean(persistenceIssue)
+      || introDismissing || Boolean(pendingDepartureRecovery),
+    scene: currentAdScene, epoch: syncHydrationCompletedRef.current,
+    firstUse: onboarding.state.completed.intro, legacyAt: reviewPromptedAt, snapshot: createPersistedSnapshot,
+  });
+  reviewCommitRef.current = appReview.onCommitted;
+  reviewStageRef.current = appReview.stage;
+  reviewVisionRef.current = appReview.visionCommitted;
+  reviewTouchRef.current = appReview.touch;
   if(adSceneRef.current&&adSceneRef.current!==currentAdScene)adInteractionRef.current++;
   adSceneRef.current=currentAdScene;
   useEffect(()=>{setContentAdsSafety(()=>adSafetyRef.current&&AppState.currentState==='active');return()=>setContentAdsSafety(()=>false);},[]);
@@ -5641,7 +5735,7 @@ export default function App() {
   return (
     <FocusRuntimeProvider options={focusControllerOptions}>
     <FamilySharingProvider premiumCanCreate={storePremiumAccess} entitlementsResolved={storeKitEntitlementsResolved} onPremium={() => openPremiumFeature()} enabled={hydrated && !firstRunDemoActive} headerEntryEnabled={screen === 'timeline' && !firstRunDemoActive} onImportEvent={importSharedEvent} designMode={uiDesignMode} chicPalette={chicPalette}>
-    <View onTouchStart={event => { noteSyncInteraction(); const point = event?.nativeEvent; achievementOrigin.current = point && Number.isFinite(point.pageX) && Number.isFinite(point.pageY) ? { x: point.pageX, y: point.pageY, at: Date.now() } : undefined; }} style={{ flex: 1, backgroundColor: imageDesignBackground?.background ?? (uiDesignMode === 'chic' ? getChicPatternVisual(effectiveChicPattern, chicPalette).background : theme.colors.screenBackground) }}>
+    <View onTouchStart={event => { reviewTouchRef.current(); noteSyncInteraction(); const point = event?.nativeEvent; achievementOrigin.current = point && Number.isFinite(point.pageX) && Number.isFinite(point.pageY) ? { x: point.pageX, y: point.pageY, at: Date.now() } : undefined; }} style={{ flex: 1, backgroundColor: imageDesignBackground?.background ?? (uiDesignMode === 'chic' ? getChicPatternVisual(effectiveChicPattern, chicPalette).background : theme.colors.screenBackground) }}>
       {imageDesignBackground && imageDesignBackgroundSize && <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, { overflow: 'hidden', backgroundColor: imageDesignBackground.background }]}><Image source={imageDesignBackground.source} style={[imageDesignBackgroundSize, { position: 'absolute', top: 0, alignSelf: 'center' }]} /></View>}
       <SafeAreaView style={[styles.safe, uiDesignMode === 'minimal' && styles.safeMinimal, uiDesignMode === 'dark' && styles.safeDark, designMode === 'photo' && styles.safePhoto, !hydrated && { opacity: 0 }, { backgroundColor: 'transparent' }]}>
       <StatusBar style={uiDesignMode === 'dark' || (designMode === 'chic' && effectiveChicPattern === 'nightSky') ? 'light' : 'dark'} />
@@ -5863,10 +5957,12 @@ export default function App() {
 
           {screen === 'wish' && (
             <WishScreen
+              vision={firstRunDemoActive?undefined:{state:visionBoard,monthKey:currentWishMonthKey,commit:commitVision,pickPhoto:pickVisionPhoto,onBusy:setVisionBusy,auxiliaryDismissed:taskAuxiliaryDismissed}}
               designMode={uiDesignMode}
               chicPattern={effectiveChicPattern}
               chicPalette={chicPalette}
-              monthLabel={`${now.getFullYear()}年${now.getMonth() + 1}月`}
+              monthLabel={currentWishMonthKey.slice(0,4)+'年'+Number(currentWishMonthKey.slice(5))+'月'}
+              onChangeMonth={firstRunDemoActive?undefined:setSelectedWishMonth}
               state={firstRunDemoActive ? guideDemoWishState : currentWishState}
               wishMonths={firstRunDemoActive ? { [currentWishMonthKey]: guideDemoWishState } : wishMonths}
               onSaveState={firstRunDemoActive ? () => undefined : saveCurrentWishState}
@@ -5890,14 +5986,14 @@ export default function App() {
               onDeleteAffirmation={firstRunDemoActive ? () => undefined : deleteAffirmation}
               onSaveAffirmationCustomText={firstRunDemoActive ? () => undefined : saveAffirmationCustomText}
               onDeleteAffirmationCustomText={firstRunDemoActive ? () => undefined : deleteAffirmationCustomText}
-              canCreateWish={hasPremiumAccess(planTier, 'wish_planning') || canCreateWish(rewardedAccess)}
-              wishRewardProgress={{ current: rewardedAccess.wishCreateProgress, required: 2 }}
+              canCreateWish={hasPremiumAccess(planTier, 'wish_planning') || wishRegistrationsThisMonth(visionBoard)<5 || canCreateWish(rewardedAccess)}
+              wishRewardProgress={{ current: canCreateWish(rewardedAccess)?1:0, required: 1 }}
               onRequestWishReward={firstRunDemoActive ? undefined : requestWishReward}
-              onWishCreated={firstRunDemoActive ? undefined : consumeWishReward}
-              canCreateWishAction={hasPremiumAccess(planTier, 'wish_planning') || canCreateWishAction(rewardedAccess)}
+              onWishCreated={undefined}
+              canCreateWishAction
               wishActionRewardProgress={{ current: rewardedAccess.wishActionCreateProgress, required: 2 }}
               onRequestWishActionReward={firstRunDemoActive ? undefined : requestWishActionReward}
-              onWishActionCreated={firstRunDemoActive ? undefined : consumeWishActionReward}
+              onWishActionCreated={undefined}
               topImageUri={firstRunDemoActive ? undefined : wishTopImageUri}
               onOpenTopPhoto={firstRunDemoActive ? undefined : () => setPhotoEntryTarget('wish')}
               onPickTopImage={firstRunDemoActive ? undefined : () => { void pickPhotoTheme('wish'); }}
@@ -6017,6 +6113,7 @@ export default function App() {
 
           {screen === 'settings' && (
             <SettingsScreen
+              onBusyChange={setSettingsBusy}
               tasks={tasks}
               timeline={displayTimeline}
               now={now}

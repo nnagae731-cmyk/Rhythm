@@ -1,5 +1,71 @@
 # Rhythm Full Handoff
 
+## 2026-12-01 commit/push・Development Build承認
+
+ユーザーが現差分のcommit/pushおよび既存development-widgetのiOS Buildを1回承認。全件113 suites/2040 tests実行、旧monoピン期待値1件を仕様に合わせ修正し対象29件再実行PASS（本体追加修正なし、最終失敗なし）。型/本体export1253 modules・35 assets/プレビューexport736 modules・7 assets/差分PASS。CloudKit Development/テスト広告/既存Bundle ID・App Group・Widget・Live Activityを確認。ビルド前の未確認項目と統合実機QAは docs/development-checkpoint-20261201.md。Vision3画面デザイン承認はまだであり、完成セレモニー等への追加調整に進まない。ビルド失敗時は無断再実行なし。既存署名freeze、Production提出なし。
+
+## 2026-12-01 Vision 3画面再調整（デザイン承認待ち）
+
+前回UI案は実機で非承認。Wish達成/切り抜き/通常配置後のみ再構成。写真中心の階層・編集ツールバー・上部見出し/中央パズル/直下進捗/閉じるへ。designの通常4演出は粒子数/時間を増やさず視認性調整、mono装飾なし。完成セレモニー/制作中/ギャラリー追加反映は3画面承認後まで未着手。表示専用比較Context、既存8099プレビューに直前版比較。関連5 suites/121 tests（追加13）・型/差分/構文PASS、全件/export省略。HTTP/320px状態/海/カフェ配信200、ブラウザ目視とiPhone再確認は未実施。保存/幾何/motion/利用条件/写真管理/既存差分を保持。Native/依存/Build/commit/pushなし。詳細 docs/vision-three-screen-redesign.md。3画面の承認待ちで停止。
+
+## 2026-11-30 設定画面の最終整理（承認待ち）
+
+現在のプラン/自分らしくカスタマイズ/毎日の使い方/共有/サポートの5群へ。通知/移動アプリ/テンプレートは既存部品を独立詳細へ移動。Design/Widget/Live Activity/About/使い方・共有Modalを再利用。買い切りとPremiumを区別、共有2入口は同じ既存管理画面。保存/利用権/共有処理は維持。UI専用settingsBusyで設定Modal中の広告/レビューを抑止。関連8 suites/135 tests（新規25）・型/差分/構文PASS、全件/export省略。既存プレビューの設定モードを8098で起動、実処理なし・HTTP200確認。ブラウザ目視/実機QA未確認。Native/依存/Build/commit/pushなし、既存全差分保持。詳細と項目移動表・手順は docs/settings-final-organization.md。承認待ちで停止。
+
+## 2026-11-30 Vision最終UIブラッシュアップ（手動確認・承認待ち）
+
+達成カードを写真中心へ、作品の縦長演出枠を静的表示時は310×310へ切り詰め拡大、切り抜きアイコン/主要操作・文字階層・実数進捗・任意ギャラリーを調整。design4演出は既存柄/色から共通SVGで自動選択（最大9追加要素）、monoは追加装飾なし。motion/幾何/保存/写真管理/利用条件/予定表/トップ画像・カメラは維持。終了/スキップ/背景/離脱で解除、テーマ変更で最終表示、Reduce Motion再切替で再演しない。関連9 suites/321 tests（追加59）・型/差分/構文PASS。全件/export省略。手動URL http://192.168.0.137:8099/ 、既存プレビューを更新しサンプル配信/状態HTTP200。ブラウザ目視は安全性判定停止のため再試行せず未検証、iPhone QAも未確認。手順・負荷参考値・変更ファイルは docs/vision-ui-polish.md。Native/依存/Build/commit/pushなし、既存全差分保持。承認待ちで停止。
+
+## 2026-11-30 App Storeレビュー依頼の仕様整合（承認待ち）
+
+旧ToDo5/集中3の自動effectを、保存成功した明示操作後だけのポリシーへ置換。72時間＋利用3日、ToDo20/全件完了3日/出発利用3/集中5/Vision達成、90日・同version1回・365日3回。小容量の独立AsyncStorageに利用日/到達フラグ/呼出前予約のみ、90日解析prune・KVSと分離。起動/復帰30秒抑止、idle3.5秒、候補20秒期限、演出/Modal/広告/購入/集中/急ぎの出発/エラー/背景を回避。実APIは未呼出、Developmentも無効。新規64＋関連既存16＝6 suites/80 tests、型/差分PASS。全件/export省略、Native/依存/Build/commit/pushなし。過去不足日数は補完せず、ローカル消去/端末間の厳密な制御は未保証。詳細docs/app-review-final-check.md。既存差分保持。
+
+## 2026-11-30 予定表の実機指摘・最終余白調整（承認待ち）
+
+日付右paddingを外し曜日/数字/ドットを中央へ。右上目印の領域を分離。共通基本48pt＋帯19pt/段（最大2）＋必要週のみ超過行、空/ドット週は同高。選択枠は週高に追従。凡例/カード/ヘッダー余白を詰め、44pt操作・一覧件数左/追加右・末尾190ptを維持。日付計算/保存/状態/目印操作とVision等既存差分は変更なし。8097の本番部品プレビューに5種類の週が混在する月と今回直前の比較を追加。関連6 suites/201 tests（新規13）・型・差分/構文PASS。全件/iOS JS export省略、Native/依存/Build/commit/pushなし。ブラウザ目視/実機再確認未完了として停止。詳細docs/calendar-final-display.md冒頭。
+
+## 2026-11-30 Visionトップ画像のカメラ重なり修正（実機再確認待ち）
+
+Wishカバーを伸縮文字列と通常フローの装飾/カメラ操作列へ分離。カメラはピン/テープの下、既存44×44とoverlay色を維持。22pt・位置設定・cover写真を維持し、件数省略を外して折返し。PhotoEntryButtonのinFlowはこのカバーのみ使用。操作プレビューに1/2/3桁の確認データを追加。関連6 suites /100 tests、型、差分/JS構文PASS。新規27ケースに25テーマ柄色×3桁×3位置等を含むが座標の目視確認ではない。8099/Metro8081稼働。全件テスト/iOS JS export/Build/commit/pushなし。詳細は docs/vision-phase-c.md 冒頭。実機再読み込みで確認待ち。
+
+## 2026-11-30 Vision操作プレビュー追補（確認待ち）
+
+ユーザーが個人情報を含まない利用許可済みサンプルのLAN配信を承認。実在NASA人物写真は配信せず、参照写真なしのAI生成・架空成人2人のサンプルをscripts内へ追加し固定URLのみ配信。人物/旧形式の架空Wish/上部設定スクロールを既存の本番部品プレビューに追加。型・関連UI16件・JS構文・差分PASS、成功済みの全件テストとJS exportは再実行なし。8099起動・画像ともHTTP200。ブラウザ専用接続不可、Windows Edge接続もcontinuationエラーのため目視未確認。操作手順は docs/vision-phase-c.md 冒頭の追補。実データ/実広告/課金/通知/CloudKitなし。Build/Native/依存/commit/pushなし。確認待ち停止。
+
+## 2026-11-30 Vision Phase C 本体統合（未commit・確認承認待ち）
+
+ユーザーによりC着手承認。カレンダー最終表示・Vision A/B・全既存差分を保持。Wish/作品/crop/達成/演出/無料Premium広告条件/削除取消復旧を本体へ接続。保存は既存root+ローカルVision attachment、KVS射影で写真作品を送らず保護。Action保存受付は既存の月正規化後の内容を照合。最終全体106 suites /1838 tests PASS（346.464秒）、全体実行後に追加した写真保護1件を含む対象12件もPASS。重複を除く追加74件。型・本体/統合プレビューiOS JS export・差分/空白/JS構文PASS。本体bundle 1901ad413b71e7ac3846e250f353bf90。安全なLANプレビュー8099は本番と同じ部品、実保存/広告/通知/CloudKitなし。HTTP到達確認のみでブラウザ操作・iPhone品質は未確認。詳細・変更一覧・制約は docs/vision-phase-c.md。確認承認待ちで停止。Build/Native/依存/commit/push/Production変更なし。
+
+## 2026-11-30 予定表・目印の統合確定表示（未commit、承認待ち）
+
+最新main/origin/mainはfetch後も4368dbe。目印は日付長押し/VoiceOver操作へ統一し旧追加横ボタンを削除。単日は個人共有合計3丸ドット（6〜8pt、共有はメンバー色）、期間は最大2帯、超過はIDで重複排除して一日一つの＋N。帯なし/1段/2段で週高を調整し、空週は44pt。凡例/GUIDE/選択日ヘッダー/安全な比較プレビューを更新。詳細は docs/calendar-final-display.md。
+
+前段Vision A/Bはユーザーから「いいと思う！」の確認を受けた版を保持。11ファイルの開始時SHA256と一致し、Phase Cには進んでいない。予定フォーム/保存形式/共有基盤/出発と通知/Widget/Live Activity/Premium/広告その他の既存差分も保持。
+
+最終102 suites／1765 tests PASS（従来1738＋新規27、失敗0、477.339秒）。thread outputs/calendar-final-tests.json。最終行間調整後の対象3 suites／122件もPASS。iOS JS export index-1db5a811379b1d640b32e736fab6c694.hbc（4.73MB）、型/差分/新規空白/プレビューJS構文PASS。ブラウザ代表4テーマ、320×640、空/混雑の高さ、旧新比較、ポップアップ・選択・長押し解放、種類フィルターを確認。実振動/指操作/VoiceOver/OS Safe Area/大量実データ性能は未確認。Native/依存/Build/commit/push/Production反映なし。実装と自動検証、操作プレビューの準備完了として停止し承認を待つ。
+
+## 2026-11-30 Vision A/B 写真領域の再設計（承認待ち、未commit）
+
+最終101 suites／1738 tests PASS（従来1710＋新規28、失敗0、338.745秒）。対象Vision162 testsもPASS。本体iOS JS exportは予定改修のbundleと同一、独立Vision iOS JS bundle693 modules、型・差分／新規空白・プレビュー構文PASS。`outputs/vision-photo-final-all-tests.json`、`vision-photo-ios`、`vision-photo-preview-ios.jsbundle`。本体未統合であり、Native/実機品質のPASSではない。
+
+ハート5・月5・無限型はv1座標/ID/追加順を保持し固定ハッシュ照合。その他7形状は枚数を維持してv2の写真向けPower/Voronoi分割へ変更。外周を丸く厚くし、浅い丸い首付き凹凸、均衡面積、大きい中央領域を確保。グリッド外周クリップではない。最大内接円だけでなく、外接枠中央の領域、中心正方形、縦横比、侵食後の首リスクを測定。768scanlineの隙間/重複/参照外周との差分検出0。motion/scene/PuzzleStageは未変更、3テーマ・スキップ・Reduce Motion維持。
+
+旧新同時比較 `http://192.168.0.137:8098/compare`（LAN/開発用のみ）。全9形状×5実写真×全ピースの比較資料と全数値はthread `outputs/vision-photo-evidence`。写真は本番アセットに追加していない。詳細 `docs/vision-photo-shape-review.md`、起動はfeature README。予定関連と既存差分を保持。Phase C/Native/依存/Build/commit/pushなし。人による全写真認識品質とiPhone描画/性能は未承認のまま。
+
+## 2026-11-30 予定表追加UI（連続帯・目印ポップアップ、未commit）
+
+全100 suites／1710 tests PASS（既存1672＋新規38、失敗0、295.845秒）。最終ノッチ余白調整後の新規38件も再検証PASS。型・iOS JS export・差分／新規空白・プレビューJS構文PASS。`outputs/calendar-ranges-verified-tests.json` と `calendar-ranges-ios`。iPhone振動・Safe Area・指操作・大量データ性能は未確認。
+
+前回の予定改修・Vision A/B・既存差分を保持。目印は長押し／ボタン近傍の共通Modal吹き出しへ移動。複数日予定は表示時のみ週ごと最大2段の帯、超過件数、一覧の全期間／何日目表示へ変更。個人／共有／外部参照の境界とフィルターを維持し、帯と短いマーカーを重複させない。触覚ヘルパーの軽量抽出以外に出発・通知・保存・共有基盤は変更しない。操作プレビュー・差分・実機未確認項目は `docs/calendar-ranges-popover.md`。Native/依存/Build/commit/pushなし、Vision C未着手。
+
+## 2026-11-30 予定フォーム・終日／複数日・目印（確認待ち・未commit）
+
+main `4368dbe`、先行整理とVision A/Bを保持。共通個人／共有フォーム、出発ON/OFF、終日・終了日、期間重なり表示とWidget JS投影、目印ヘッダー／長押し導線を追加。個人終日endDate exclusiveと共有draft inclusiveの既存境界を維持し、データ移行・CloudKitスキーマ／ACL／outbox／Native変更なし。OFF編集も通知取消前にdurable root/revisionを確認する。99 suites／1672 tests PASS（1643維持＋29）。操作プレビュー `app/scripts/schedule-preview.cjs`、詳細と実機未検証項目 `docs/schedule-compact-multiday.md`。Build・commit/push禁止、Vision C未着手。
+
+## 2026-11-30 Vision Phase A/B（ユーザー確認待ち・本体未統合）
+
+添付4資料と最新main `4368dbe` を確認し、固定9形状＋無限、共通scene/motion/SVGアダプター、独立Windowsプレビューを追加。前段の未commit整理12ファイルを保持。全98 suites / 1643 tests PASS（1509維持＋134）、型・本体iOS JS export・独立プレビューiOS JS bundle・diff PASS。通常入口のbundleは前段整理後と同一。詳細 `docs/vision-phase-ab.md`、起動 `app/features/vision/README.md`。実機品質や90組全動画の目視をPASS扱いにしない。Phase C/D、本体Wish保存/課金/写真/広告統合、年間ボードは未着手。A/B提出時点で停止し承認を待つ。Native/依存/Build/commit/push/Production変更なし。
+
 ## 2026-11-30 統合復元ポイント承認・最終自動検証
 
 ユーザーは「検証済みの変更をまとめてcommit・push」と回答。一括登録/テスト広告/「時間と行動」精度修正を一緒に復元ポイントへ含めることを承認した。最終96 suites/1503 tests PASS（直前1461維持＋42、失敗/skipなし、305.768秒）。型・iOS JS export（1230 modules/35 assets、`f98e1c6a946f4d6126b0fbb305e31761`）・差分/新規空白PASS。最終出力はoutputsのinsight-accuracy-release-tests.json / insight-accuracy-release-ios。release名は実機/本番完了を意味しない。

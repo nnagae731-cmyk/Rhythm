@@ -19,9 +19,9 @@ export function SettingsDisclosure({ title, subtitle, expanded, onPress, childre
   const chevron = <Text style={[styles.settingsDisclosureChevron, { color: accent }]}>{expanded ? '⌃' : '⌄'}</Text>;
   return <View style={styles.settingsDisclosure}>
     {headerAction ? <View style={headerStyle}>
-      <Pressable style={{ flex: 1, minWidth: 0 }} onPress={onPress} accessibilityRole="button" accessibilityState={{ expanded }}>{headerContent}</Pressable>
+      <Pressable style={{ flex: 1, minWidth: 0, minHeight:44, justifyContent:'center' }} onPress={onPress} accessibilityRole="button" accessibilityState={{ expanded }}>{headerContent}</Pressable>
       {headerAction}
-      <Pressable style={{ minWidth: 32, minHeight: 40, alignItems: 'flex-end', justifyContent: 'center', paddingLeft: 4 }} onPress={onPress} accessibilityRole="button" accessibilityState={{ expanded }}>{chevron}</Pressable>
+      <Pressable style={{ minWidth: 44, minHeight: 44, alignItems: 'flex-end', justifyContent: 'center', paddingLeft: 4 }} onPress={onPress} accessibilityRole="button" accessibilityState={{ expanded }}>{chevron}</Pressable>
     </View> : <Pressable style={headerStyle} onPress={onPress} accessibilityRole="button" accessibilityState={{ expanded }}>
       {headerContent}
       {chevron}

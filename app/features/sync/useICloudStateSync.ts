@@ -1,7 +1,8 @@
 import React, { useEffect } from 'react';
 import { AppState, Keyboard, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { adoptRemoteRhythmState, getLocalStateWriteVersion, readCommittedRhythmStateBody } from '../../storage/rhythmStorage';
+import { adoptRemoteRhythmState, getLocalStateWriteVersion, readCommittedSyncStateBody } from '../../storage/rhythmStorage';
+import {visionSyncBody} from '../vision/visionLocalBoundary';
 import { ICLOUD_STATE_SYNC_ENABLED, ICLOUD_STATE_BODY_KEY, ICLOUD_STATE_META_KEY, isICloudStateSyncAvailable, readICloudStateValue, subscribeToICloudStateChanges } from './icloudStateSync';
 import { cancelPendingICloudUpload, installICloudUploadCoordinator, queuePreparedICloudStateUpload } from './icloudStateUpload';
 import { createStateSyncCoordinator, LOCAL_SYNC_META_KEY, type SyncView } from './stateSyncCoordinator';
@@ -18,7 +19,7 @@ export function readRemoteICloudSnapshot(): unknown {
 }
 
 export function useICloudStateSync({ hydrated, blocked, epoch, loadedMissing, hadPendingActions, snapshot, onRehydrate }: { hydrated: boolean; blocked: boolean; epoch: number; loadedMissing?: boolean; hadPendingActions: boolean; snapshot: () => unknown; onRehydrate: () => void }) {
-  const body = React.useMemo(() => { try { return hydrated ? JSON.stringify(snapshot()) : null; } catch { return null; } }, [hydrated, snapshot]);
+  const body = React.useMemo(() => { try { return hydrated ? visionSyncBody(JSON.stringify(snapshot())) : null; } catch { return null; } }, [hydrated, snapshot]);
   const keyboard = React.useRef(false);
   const idleUntil = React.useRef(0);
   const initial = React.useRef<{ epoch: number; body: string | null }>({ epoch: -1, body: null });
@@ -40,7 +41,7 @@ export function useICloudStateSync({ hydrated, blocked, epoch, loadedMissing, ha
         const machine = createStateSyncCoordinator({
           view: () => ({ ...view.current, blocked: view.current.blocked || keyboard.current, idleUntil: idleUntil.current }),
           available: isICloudStateSyncAvailable,
-          readBody: readCommittedRhythmStateBody,
+          readBody: readCommittedSyncStateBody,
           readMeta: async () => { await localMetaWrites; return AsyncStorage.getItem(LOCAL_SYNC_META_KEY); },
           writeMeta: meta => {
             const write = localMetaWrites.then(() => AsyncStorage.setItem(LOCAL_SYNC_META_KEY, meta));

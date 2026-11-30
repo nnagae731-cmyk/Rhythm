@@ -47,7 +47,7 @@ test.each(['free', 'premium'])('%sで月移動・日付選択・今日への復�
   expect(view.queryByText('月表示 Premium')).toBeNull();
   fireEvent.press(view.getByLabelText('次の月'));
   expect(view.getByText('2026年 12月')).toBeTruthy();
-  fireEvent.press(view.getByLabelText('2026年12月2日、1件'));
+  fireEvent.press(view.getByLabelText(/^2026年12月2日、単日1件/));
   expect(view.getByText('個人予定翌月')).toBeTruthy();
   expect(view.getByText('2026年12月2日 の予定')).toBeTruthy();
   fireEvent.press(view.getByLabelText('今日に戻る'));
@@ -55,14 +55,14 @@ test.each(['free', 'premium'])('%sで月移動・日付選択・今日への復�
 });
 test('前月/翌月のセルを選ぶと対象月と詳細が連動する', () => {
   const view = render(<TaskScheduleCalendar {...base()} focusDate="2026-05-01" plans={[plan('前月', '2026-04-26')]} />);
-  fireEvent.press(view.getByLabelText('2026年4月26日、1件'));
+  fireEvent.press(view.getByLabelText(/^2026年4月26日、単日1件/));
   expect(view.getByText('2026年 4月')).toBeTruthy();
   expect(view.getByText('個人予定前月')).toBeTruthy();
 });
 test('個人予定は上限なしで詳細へ、セル内は最大3ドットと省略表示', () => {
   const props = base(); props.plans = Array.from({length: 8}, (_, i) => plan(String(i)));
   const view = render(<TaskScheduleCalendar {...props} />);
-  expect(view.getAllByTestId(/^personal-dot-2026-11-27-/)).toHaveLength(3);
+  expect(view.getAllByTestId(/^calendar-dot-2026-11-27-/)).toHaveLength(3);
   expect(view.getByText('8件')).toBeTruthy();
   expect(view.getByText('個人予定7')).toBeTruthy();
   expect(view.getAllByText('個人予定7')).toHaveLength(1);
@@ -70,16 +70,16 @@ test('個人予定は上限なしで詳細へ、セル内は最大3ドットと�
 });
 test('種類フィルターはドット件数と選択日詳細の双方に適用される', () => {
   const view = render(<TaskScheduleCalendar {...base()} tasks={[task('1')]} plans={[plan('1')]} />);
-  expect(view.getByLabelText('2026年11月27日、今日、2件')).toBeTruthy();
+  expect(view.getByLabelText(/^2026年11月27日、今日、単日2件/)).toBeTruthy();
   fireEvent.press(view.getByText('予定'));
-  expect(view.getByLabelText('2026年11月27日、今日、1件')).toBeTruthy();
+  expect(view.getByLabelText(/^2026年11月27日、今日、単日1件/)).toBeTruthy();
   expect(view.queryByText('個人TODO1')).toBeNull();
   expect(view.getByText('個人予定1')).toBeTruthy();
   fireEvent.press(view.getByText('やること'));
   expect(view.getByText('個人TODO1')).toBeTruthy();
   expect(view.queryByText('個人予定1')).toBeNull();
   fireEvent.press(view.getByText('すべて'));
-  expect(view.getByLabelText('2026年11月27日、今日、2件')).toBeTruthy();
+  expect(view.getByLabelText(/^2026年11月27日、今日、単日2件/)).toBeTruthy();
 });
 test.each(['2026-11-27', '2026-11-28'])('複数日終日予定の暦日がUTC変換でずれない %s', date => {
   expect(externalEventOnDate({ startDate: '2026-11-27T00:00:00+14:00', endDate: '2026-11-29T00:00:00+14:00', allDay: true }, date)).toBe(true);
@@ -108,10 +108,10 @@ test('同じ外部シリーズIDでも別日に発生する予定は除去しな
 });
 test('今日と選択日を区別し、固定heightで文字拡大を切らない', () => {
   const view = render(<CompactMonthGrid year={2026} month={10} today="2026-11-27" selectedDate="2026-11-28" designMode="dark" marks={{}} personalCount={()=>0} onSelect={noop} />);
-  expect(view.getByLabelText('2026年11月28日、0件').props.accessibilityState.selected).toBe(true);
-  const today = view.getByLabelText('2026年11月27日、今日、0件');
+  expect(view.getByLabelText(/^2026年11月28日、単日0件/).props.accessibilityState.selected).toBe(true);
+  const today = view.getByLabelText(/^2026年11月27日、今日、単日0件/);
   expect(today.props.accessibilityState.selected).toBe(false);
-  expect(StyleSheet.flatten(today.props.style).height).toBeUndefined();
+  expect(StyleSheet.flatten(today.props.style).height).toBe('100%');
 });
 test.each(['minimal','dark','chic','photo'])('%sも共通データ/選択を利用、家族未利用時は架空メンバーを表示しない', designMode => {
   const view = render(<TaskScheduleCalendar {...base()} designMode={designMode} tasks={[task('1')]} />);
@@ -122,7 +122,7 @@ test.each(['minimal','dark','chic','photo'])('%sも共通データ/選択を利�
 test.each(['monochrome','cool','warm','green','orange','yellow','blue','lightBlue','pink'])('Design %sでも同じ選択・予定データを維持', color => {
   const view = render(<TaskScheduleCalendar {...base()} designMode="chic" chicPalette={getDesignCheckThemeTokens(color)} plans={[plan('1')]} />);
   expect(view.getByText('個人予定1')).toBeTruthy();
-  expect(view.getByLabelText('2026年11月27日、今日、1件').props.accessibilityState.selected).toBe(true);
+  expect(view.getByLabelText(/^2026年11月27日、今日、単日1件/).props.accessibilityState.selected).toBe(true);
 });
 test.each([[2026,1,28],[2026,10,35],[2026,4,42]])('余分な週高を持たず44ptの操作下限を維持 %i-%i', (year, month, count) => {
   const view = render(<CompactMonthGrid year={year} month={month} today="2026-11-27" selectedDate="2026-11-28" designMode="minimal" marks={{}} personalCount={()=>0} onSelect={noop} />);
@@ -131,14 +131,14 @@ test.each([[2026,1,28],[2026,10,35],[2026,4,42]])('余分な週高を持たず44
   cells.forEach(cell => {
     const style = StyleSheet.flatten(cell.props.style);
     expect(style.minHeight).toBe(44);
-    expect(style.height).toBeUndefined();
+    expect(style.height).toBe('100%');
   });
 });
-test('選択日の予定を目印の操作より先に配置し、目印の操作は維持する', () => {
+test('日付のアクセシビリティ操作から目印を開き、従来の選択操作を維持する', () => {
   const onSetCalendarMark = jest.fn();
   const view = render(<TaskScheduleCalendar {...base()} tasks={[task('順序')]} onSetCalendarMark={onSetCalendarMark} />);
   const textOrder = JSON.stringify(view.toJSON());
-  expect(textOrder.indexOf('個人TODO順序')).toBeLessThan(textOrder.indexOf('この日の目印'));
+  expect(view.queryByText('この日の目印')).toBeNull();expect(view.queryByLabelText('選択日の目印を設定')).toBeNull();expect(textOrder.indexOf('日付を長押しで目印を設定')).toBeLessThan(textOrder.lastIndexOf('個人TODO順序'));fireEvent(view.getAllByRole('button').find(n=>String(n.props.accessibilityLabel).includes('、今日')),'accessibilityAction',{nativeEvent:{actionName:'setMark'}});
   fireEvent.press(view.getByLabelText('🌸を目印にする'));
   expect(onSetCalendarMark).toHaveBeenCalledWith('2026-11-27', '🌸');
 });

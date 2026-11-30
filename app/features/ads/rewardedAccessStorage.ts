@@ -21,6 +21,8 @@ export type RewardedAccessState = {
   calendarImportConsumption?: CalendarImportConsumption;
 
   wishCreateProgress: number;
+  /** Saved Wish debit IDs. Retried root saves cannot spend a reward twice. */
+  wishCreateConsumption?: {receiptIds:string[]};
 
   wishActionCreateProgress: number;
 
@@ -187,13 +189,9 @@ export function normalizeRewardedAccessState(
     ...(raw.photoAccess && typeof raw.photoAccess === 'object' ? { photoAccess: { sampleUnlocked: raw.photoAccess.sampleUnlocked === true, personalProgress: Math.min(1, normalizeNonNegativeInteger(raw.photoAccess.personalProgress)), personalUnlockedUntil: normalizeNullableString(raw.photoAccess.personalUnlockedUntil) } } : {}),
     ...(typeof raw.lastAppliedRewardId === 'string' ? { lastAppliedRewardId: raw.lastAppliedRewardId } : {}),
     ...(calendarConsumption(raw.calendarImportConsumption) ? { calendarImportConsumption: calendarConsumption(raw.calendarImportConsumption) } : {}),
+    ...(raw.wishCreateConsumption?{wishCreateConsumption:{receiptIds:[...raw.wishCreateConsumption.receiptIds]}}:{}),
 
-    wishCreateProgress: Math.min(
-      normalizeNonNegativeInteger(
-        raw.wishCreateProgress,
-      ),
-      2,
-    ),
+    wishCreateProgress: normalizeNonNegativeInteger(raw.wishCreateProgress),
 
     wishActionCreateProgress: Math.min(
       normalizeNonNegativeInteger(
@@ -289,6 +287,7 @@ export async function loadRewardedAccessState(): Promise<RewardedAccessState> {
     }
 
     const parsed = JSON.parse(raw);
+    assertWishConsumption(parsed);
     assertCalendarConsumption(parsed);
     return normalizeRewardedAccessState(parsed);
   } catch (error) {
@@ -306,6 +305,12 @@ export async function loadRewardedAccessState(): Promise<RewardedAccessState> {
 
 let rewardSaveQueue: Promise<void> = Promise.resolve();
 
+function assertWishConsumption(value:unknown){
+ const marker=(value as Partial<RewardedAccessState>|null)?.wishCreateConsumption;
+ if(marker===undefined)return;
+ if(!marker||!Array.isArray(marker.receiptIds)||marker.receiptIds.some(id=>typeof id!=='string'||!id||id.length>240)||new Set(marker.receiptIds).size!==marker.receiptIds.length)throw Error('Wish広告の消費記録を確認できません。既存の記録は保持しています。');
+}
+
 export async function readCommittedRewardedAccessState() {
   await rewardSaveQueue;
   return loadRewardedAccessState();
@@ -319,10 +324,12 @@ export function saveRewardedAccessState(
     const current = await readRewardStateForWrite();
     const seen = snapshot.calendarImportConsumption?.count ?? 0;
     const committed = current.calendarImportConsumption?.count ?? 0;
+    const wishSeen=snapshot.wishCreateConsumption?.receiptIds.length??0,wishCommitted=current.wishCreateConsumption?.receiptIds.length??0;
+    if(wishSeen>wishCommitted)throw Error('Wish広告の消費状態が変わりました。再確認してください。');
     if (seen > committed) throw new Error('取り込み回数の保存状態が変わりました。再確認してください。');
     // A stale unrelated setting/ad write must not resurrect a spent credit or
     // erase the receipt marker after an import committed in this same queue.
-    const next = { ...snapshot, calendarImportCredits: Math.max(0, snapshot.calendarImportCredits - (committed - seen)),
+    const next = { ...snapshot,wishCreateProgress:Math.max(0,snapshot.wishCreateProgress-(wishCommitted-wishSeen)),...(current.wishCreateConsumption?{wishCreateConsumption:current.wishCreateConsumption}:{}), calendarImportCredits: Math.max(0, snapshot.calendarImportCredits - (committed - seen)),
       ...(current.calendarImportConsumption ? { calendarImportConsumption: current.calendarImportConsumption } : {}) };
     await AsyncStorage.setItem(REWARDED_ACCESS_STORAGE_KEY, JSON.stringify(next));
   });
@@ -333,6 +340,7 @@ export function saveRewardedAccessState(
 async function readRewardStateForWrite(): Promise<RewardedAccessState> {
   const raw = await AsyncStorage.getItem(REWARDED_ACCESS_STORAGE_KEY);
   const parsed = raw ? JSON.parse(raw) : DEFAULT_REWARDED_ACCESS_STATE;
+  assertWishConsumption(parsed);
   assertCalendarConsumption(parsed);
   return normalizeRewardedAccessState(parsed);
 }
@@ -358,4 +366,19 @@ export function resetRewardedAccessState(): Promise<void> {
   const reset = rewardSaveQueue.then(() => AsyncStorage.multiRemove([REWARDED_ACCESS_STORAGE_KEY, EARNED_REWARD_STORAGE_KEY, REWARD_STORAGE_PROBE_KEY, CALENDAR_IMPORT_RECEIPT_STORAGE_KEY]));
   rewardSaveQueue = reset.catch(() => undefined);
   return reset;
+}
+
+/** Root Wish+registration receipt must already be durable. Same reward queue as all other ads. */
+export function consumeWishCreateCredit(receiptId:string):Promise<RewardedAccessState>{
+ const consume=rewardSaveQueue.then(async()=>{
+  if(!receiptId||receiptId.length>240)throw Error('Wish登録の識別情報を確認できません。');
+  const current=await readRewardStateForWrite(),ids=current.wishCreateConsumption?.receiptIds??[];
+  if(ids.includes(receiptId))return current;
+  if(current.wishCreateProgress<1)throw Error('保存したWishの広告利用権を確認できません。再試行してください。');
+  const next={...current,wishCreateProgress:current.wishCreateProgress-1,wishCreateConsumption:{receiptIds:[...ids,receiptId]}};
+  await AsyncStorage.setItem(REWARDED_ACCESS_STORAGE_KEY,JSON.stringify(next));
+  return next;
+ });
+ rewardSaveQueue=consume.then(()=>undefined,()=>undefined);
+ return consume;
 }

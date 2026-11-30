@@ -176,7 +176,7 @@ test('集中を継続したまま全タブと予定表へ移動し、ToDo編集�
  fireEvent.press(view.getByRole('tab',{name:'ToDo'}));await waitFor(()=>expect(view.getByLabelText('集中タイマーを開く')).toBeTruthy());
  await editFocusTask(view,'画面移動中の集中');fireEvent.changeText(view.getByPlaceholderText('例：資料をバッグに入れる'),'集中中に編集済み');fireEvent.press(view.getByText('変更を保存'));
  await waitFor(async()=>expect((await loadRhythmState()).tasks[0].title).toBe('集中中に編集済み'),{timeout:10000});
- for(const name of ['設定','分析','叶えたいこと','予定']){fireEvent.press(view.getByRole('tab',{name}));expect(view.getByRole('tab',{name}).props.accessibilityState.selected).toBe(true);}
+ for(const name of ['設定','分析','叶えたいこと','予定']){const nav=()=>view.getAllByRole('tab',{name}).slice(-1)[0];fireEvent.press(nav());expect(nav().props.accessibilityState.selected).toBe(true);}
  fireEvent.press(view.getByText('予定表'));await waitFor(()=>expect(view.queryByText('一時停止')).toBeNull());
  expect((await loadRhythmState()).focusState.endAt).toBe(original.endAt);
  fireEvent.press(view.getByText('集中'));await waitFor(()=>expect(view.getByText('一時停止')).toBeTruthy());fireEvent.press(view.getByText('一時停止'));

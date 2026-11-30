@@ -1,0 +1,15 @@
+jest.mock('@react-native-async-storage/async-storage',()=>require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
+const storage=require('@react-native-async-storage/async-storage');
+const {DEFAULT_REWARDED_ACCESS_STATE,REWARDED_ACCESS_STORAGE_KEY,saveRewardedAccessState,loadRewardedAccessState,consumeWishCreateCredit}=require('../features/ads/rewardedAccessStorage');
+const {fixedTemplate,FIXED_IDS,infiniteTemplate}=require('../features/vision/geometry');
+const {boardSlotAt}=require('../features/vision/boardHitTest');
+const {fit}=require('../features/vision/motion');
+const original=storage.setItem.getMockImplementation();
+beforeEach(async()=>{await storage.clear();});
+afterEach(()=>{storage.setItem.mockImplementation(original);jest.restoreAllMocks();});
+test.each([1,2])('旧広告の進捗%dを失わせず新しい1回利用権として扱う',async n=>{await storage.setItem(REWARDED_ACCESS_STORAGE_KEY,JSON.stringify({...DEFAULT_REWARDED_ACCESS_STATE,wishCreateProgress:n}));expect((await loadRewardedAccessState()).wishCreateProgress).toBe(n);expect((await consumeWishCreateCredit('saved')).wishCreateProgress).toBe(n-1);});
+test('同一保存の並列消費と再試行は1回のみ',async()=>{await saveRewardedAccessState({...DEFAULT_REWARDED_ACCESS_STATE,wishCreateProgress:3});await Promise.all([consumeWishCreateCredit('a'),consumeWishCreateCredit('a')]);expect((await consumeWishCreateCredit('a')).wishCreateProgress).toBe(2);expect((await loadRewardedAccessState()).wishCreateConsumption.receiptIds).toEqual(['a']);});
+test('別広告の古い保存で消費済み利用権を復活させない',async()=>{const old={...DEFAULT_REWARDED_ACCESS_STATE,wishCreateProgress:2};await saveRewardedAccessState(old);await consumeWishCreateCredit('a');await saveRewardedAccessState({...old,calendarImportCredits:4});expect(await loadRewardedAccessState()).toMatchObject({wishCreateProgress:1,calendarImportCredits:4,wishCreateConsumption:{receiptIds:['a']}});});
+test('消費記録保存の失敗で利用権を失わず同じIDで再試行できる',async()=>{await saveRewardedAccessState({...DEFAULT_REWARDED_ACCESS_STATE,wishCreateProgress:1});let fail=true;storage.setItem.mockImplementation((k,v)=>fail&&k===REWARDED_ACCESS_STORAGE_KEY?Promise.reject(Error('disk')):original(k,v));await expect(consumeWishCreateCredit('a')).rejects.toThrow('disk');expect((await loadRewardedAccessState()).wishCreateProgress).toBe(1);fail=false;expect((await consumeWishCreateCredit('a')).wishCreateProgress).toBe(0);});
+test.each(FIXED_IDS)('描画とピース選択の座標が一致する: %s',id=>{const t=fixedTemplate(id);for(const width of [320,390])for(const zoom of [1,2,4]){const height=360,s=Math.min(width/360,height/540),f=fit(t.viewBox,{x:45,y:132,width:270,height:260}),pan={x:23,y:-17};for(const p of t.pieces){const x=(((p.anchor.x*f.scale+f.x-180)*zoom+180+pan.x)*s)+(width-360*s)/2;const y=(((p.anchor.y*f.scale+f.y-262)*zoom+262+pan.y)*s)+(height-540*s)/2;expect(boardSlotAt(t,x,y,width,height,zoom,pan.x,pan.y)).toBe(p.id);}}});
+test('空のサイズと作品外は選択しない',()=>{const t=fixedTemplate('heart-5');expect(boardSlotAt(t,0,0,0,360)).toBeUndefined();expect(boardSlotAt(t,0,0,320,360)).toBeUndefined();});

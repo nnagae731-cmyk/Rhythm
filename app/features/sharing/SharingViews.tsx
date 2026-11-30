@@ -5,6 +5,8 @@ import { acceptedSharingMembers, sharingItemOnDate, sharingAuthor, sharingItemTi
 import { recordKey, type FamilyRecord, type RecordAddress } from './records';
 import { integratedSharingItems, sharedRecordGroup, sharingGroupAccess, sharingGroupColor, sharingGroupLabel, sharedTodoIsNow } from './sharedGroupModel';
 import { dateKey } from '../schedule/dateTimeUtils';
+import {calendarRangeInfo} from '../schedule/calendarRanges';
+import {sharedEventPlan} from './sharedItemDraft';
 import { ChicThemePalette, DesignMode, getThemeTokens } from '../../theme';
 import { Header } from '../../components/Header';
 
@@ -23,10 +25,10 @@ export function SharingRegistrationTarget({ designMode, chicPalette, onRequestSh
   const sharing = useSharedUI(), colors = getThemeTokens(designMode, chicPalette?.id ?? 'cool').colors;
   if (!sharing?.group) return null;
   const canCreate = sharing.groups.some(group => sharing.snapshot && sharingGroupAccess(sharing.snapshot, group, true));
-  return <View testID="schedule-registration-target" style={{ marginBottom: 12, gap: 6 }}><Text style={{ color: colors.primaryText, fontSize: 13, fontWeight: '700' }}>登録先</Text><View style={{ flexDirection: 'row', gap: 6 }}>
+  return <View testID="schedule-registration-target" style={{ marginBottom: 12, gap: 6 }}><View style={{flexDirection:'row',alignItems:'flex-start',gap:8}}><Text style={{ color: colors.primaryText, fontSize: 13, fontWeight: '700' }}>登録先</Text><Text style={{color:colors.secondaryText,fontSize:12,flex:1}}>{canCreate ? '共有を選ぶと入力画面が切り替わります。個人の入力内容は自動コピーしません。' : '現在は閲覧専用のため、共有予定は登録できません。'}</Text></View><View style={{ flexDirection: 'row', gap: 6 }}>
     <View accessibilityRole="radio" accessibilityLabel="登録先：自分の予定" accessibilityState={{ checked: true }} style={{ flex: 1, minHeight: 44, borderWidth: 1, borderRadius: 10, borderColor: colors.primaryAccent, backgroundColor: colors.softAccent, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: colors.primaryText }}>自分の予定</Text></View>
     <Pressable accessibilityRole="radio" accessibilityLabel="登録先：共有予定" accessibilityState={{ checked: false, disabled: !canCreate }} disabled={!canCreate} onPress={onRequestShared} style={{ flex: 1, minHeight: 44, borderWidth: 1, borderRadius: 10, borderColor: colors.border, alignItems: 'center', justifyContent: 'center', opacity: canCreate ? 1 : 0.5 }}><Text style={{ color: colors.primaryText }}>共有予定</Text></Pressable>
-  </View><Text style={{ color: colors.secondaryText, fontSize: 12 }}>{canCreate ? '共有を選ぶと入力画面が切り替わります。個人の入力内容は自動コピーしません。' : '現在は閲覧専用のため、共有予定は登録できません。'}</Text></View>;
+  </View></View>;
 }
 export function SharingMemberFilters({ value, onChange, designMode, chicPalette, group }: ThemeProps & { value: SharingMemberFilter; onChange: (value: SharingMemberFilter) => void; group?: RecordAddress }) {
   const sharing = useSharedUI(), colors = getThemeTokens(designMode, chicPalette?.id ?? 'cool').colors;
@@ -40,14 +42,14 @@ export function SharingMemberFilters({ value, onChange, designMode, chicPalette,
     </Pressable>)}
   </ScrollView>;
 }
-export function SharingAgendaItem({ record, designMode, chicPalette, leading, pendingLabel }: ThemeProps & { record: FamilyRecord; leading?: React.ReactNode; pendingLabel?: string }) {
+export function SharingAgendaItem({ record, designMode, chicPalette, leading, pendingLabel, selectedDate }: ThemeProps & { record: FamilyRecord; leading?: React.ReactNode; pendingLabel?: string; selectedDate?:string }) {
   const sharing = useSharedUI(), colors = getThemeTokens(designMode, chicPalette?.id ?? 'cool').colors;
   const group = sharing?.snapshot && sharedRecordGroup(sharing.snapshot, record);
   if (!sharing || !group) return null;
   const author = sharingAuthor(record, sharing.snapshot, sharing.membersByGroup[recordKey(group)] ?? []), canWrite = Boolean(sharing.snapshot && sharingGroupAccess(sharing.snapshot, group, true));
   const label = `共有${record.type === 'SharedTodo' ? 'TODO' : '予定'}：${sharing.groups.length > 1 ? sharingGroupLabel(group, sharing.groups) + '：' : ''}${record.fields.title}`;
   const content = <><View style={{ width: 8, height: 20, borderRadius: 3, backgroundColor: sharingGroupColor(group), borderWidth: 1, borderColor: colors.secondaryText }} />
-    <View style={{ flex: 1, minWidth: 0 }}><Text style={{ color: colors.primaryText, fontSize: leading ? 15 : 14, lineHeight: leading ? 21 : undefined, fontWeight: '700' }}>{record.fields.done === 1 ? '✓ ' : ''}{String(record.fields.title)}</Text><Text style={{ color: colors.secondaryText, fontSize: leading ? 12 : 11, lineHeight: leading ? 18 : 17, marginTop: 3 }}>{sharingGroupLabel(group, sharing.groups)} · {sharingItemTime(record)} · {author.name} · 共有{record.type === 'SharedTodo' ? 'TODO' : '予定'} · {canWrite ? '編集可能' : '閲覧専用'}</Text>{pendingLabel && <Text accessibilityLiveRegion="polite" style={{ color: colors.primaryAccent, fontSize: 12, marginTop: 3 }}>{pendingLabel}</Text>}</View><Text style={{ color: colors.primaryAccent }}>›</Text></>;
+    <View style={{ flex: 1, minWidth: 0 }}><Text style={{ color: colors.primaryText, fontSize: leading ? 15 : 14, lineHeight: leading ? 21 : undefined, fontWeight: '700' }}>{record.fields.done === 1 ? '✓ ' : ''}{String(record.fields.title)}</Text><Text style={{ color: colors.secondaryText, fontSize: leading ? 12 : 11, lineHeight: leading ? 18 : 17, marginTop: 3 }}>{sharingGroupLabel(group, sharing.groups)} · {(selectedDate&&record.type==='SharedEvent'?calendarRangeInfo(sharedEventPlan(record),selectedDate,true)?.period:undefined)||sharingItemTime(record)} · {author.name} · 共有{record.type === 'SharedTodo' ? 'TODO' : '予定'} · {canWrite ? '編集可能' : '閲覧専用'}</Text>{selectedDate&&record.type==='SharedEvent'&&calendarRangeInfo(sharedEventPlan(record),selectedDate,true)&&<Text style={{color:colors.secondaryText,fontSize:12}}>{calendarRangeInfo(sharedEventPlan(record),selectedDate,true)!.progress}</Text>}{pendingLabel && <Text accessibilityLiveRegion="polite" style={{ color: colors.primaryAccent, fontSize: 12, marginTop: 3 }}>{pendingLabel}</Text>}</View><Text style={{ color: colors.primaryAccent }}>›</Text></>;
   const card = { marginBottom: 8, borderWidth: 1, borderColor: colors.border, borderRadius: 14, backgroundColor: colors.surface, flexDirection: 'row' as const, alignItems: 'center' as const };
   // Sibling press targets: checking must never open the details sheet.
   if (leading) return <View testID="shared-todo-row" style={card}>{leading}<Pressable accessibilityRole="button" accessibilityLabel={label} onPress={() => sharing.openItem(record)} style={{ flex: 1, minHeight: 76, paddingVertical: 12, paddingRight: 12, flexDirection: 'row', alignItems: 'center', gap: 9 }}>{content}</Pressable></View>;

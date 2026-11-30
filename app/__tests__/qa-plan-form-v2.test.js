@@ -29,21 +29,21 @@ test.each(['minimal','dark','chic','photo'])('%s: 固定保存ボタンはスク
  expect(view.getAllByLabelText('予定の追加を閉じる')).toHaveLength(1);
 });
 test('時刻の意味が変わる切替は確認前・取消では変更せず、明示的な引継ぎだけで出発時刻へ反映',()=>{
- const alert=jest.spyOn(Alert,'alert'),{view,draft,changed}=mount();
- fireEvent.press(view.getByText('出発時刻'));expect(draft()).toEqual(base);expect(changed).not.toHaveBeenCalled();
+ const alert=jest.spyOn(Alert,'alert'),{view,draft,changed}=mount({plan:{planMode:'arrival_reverse',countdownEnabled:true}});
+ fireEvent.press(view.getByText('出発時刻を自分で決める'));expect(draft()).toEqual({...base,planMode:'arrival_reverse',countdownEnabled:true});expect(changed).not.toHaveBeenCalled();
  const options=alert.mock.calls.at(-1)[2];expect(options.find(b=>b.text==='キャンセル').style).toBe('cancel');
  act(()=>options.find(b=>b.text==='時刻を引き継ぐ').onPress());
  expect(draft()).toMatchObject({planMode:'departure_reminder',departureTime:'12:00',arrival:'12:00',note:base.note,preparationMinutes:35});
 });
 test('時刻を入力し直す選択なら空時刻で保存を拒否し、他の値は保持する',()=>{
- const alert=jest.spyOn(Alert,'alert'),{view,draft,submit}=mount();fireEvent.press(view.getByText('出発時刻'));
+ const alert=jest.spyOn(Alert,'alert'),{view,draft,submit}=mount({plan:{planMode:'arrival_reverse',countdownEnabled:true}});fireEvent.press(view.getByText('出発時刻を自分で決める'));
  act(()=>alert.mock.calls.at(-1)[2].find(b=>b.text==='時刻を入力し直す').onPress());
  expect(draft()).toMatchObject({departureTime:'',arrival:'12:00',note:base.note});
  fireEvent.press(view.getByText('出発時刻を登録'));expect(submit).not.toHaveBeenCalled();expect(alert).toHaveBeenLastCalledWith('日付と時刻を確認してください');
 });
 test('FreeのPremium案内は保持用コールバックへ渡し、入力値や選択方式を変更しない',()=>{
  const request=jest.fn(),{view,close,premium,changed,draft}=mount({planTier:'free',onRequestPremium:request});
- fireEvent.press(view.getByText(/到着から逆算/));expect(request).toHaveBeenCalledWith('route');expect(close).not.toHaveBeenCalled();expect(premium).not.toHaveBeenCalled();expect(changed).not.toHaveBeenCalled();expect(draft()).toEqual(base);
+ fireEvent(view.getByLabelText('出発サポートを使う'),'valueChange',true);const before=draft();changed.mockClear();fireEvent.press(view.getByText(/到着時刻から自動計算/));expect(request).toHaveBeenCalledWith('route');expect(close).not.toHaveBeenCalled();expect(premium).not.toHaveBeenCalled();expect(changed).not.toHaveBeenCalled();expect(draft()).toEqual(before);
 });
 test('逆算の準備/移動/余裕の計算は維持し、表示のために保存値を書き換えない',()=>{
  const {view,changed}=mount({plan:{planMode:'arrival_reverse',countdownEnabled:true,preparationMinutes:30}});
@@ -56,7 +56,7 @@ test('保存中の連打は一度だけ、失敗後はメモ・日時・手動�
  save.mockResolvedValue(true);fireEvent.press(view.getByText('予定表に追加'));await waitFor(()=>expect(save).toHaveBeenCalledTimes(2));
 });
 test('終了時刻の解除だけでメモや目的地・旧識別情報を初期化しない',()=>{
- const {view,draft}=mount({plan:{externalCalendarEventId:'external'}});fireEvent.press(view.getByLabelText('終了時間を解除'));
+ const {view,draft}=mount({plan:{externalCalendarEventId:'external'}});fireEvent.press(view.getByLabelText('終了日時を設定'));fireEvent.press(view.getByLabelText('終了日時を解除'));
  expect(draft().endAt).toBeUndefined();expect(draft()).toMatchObject({note:base.note,destination:'東京',arrival:'12:00',externalCalendarEventId:'external'});
 });
 test('学習したおすすめは自動適用せず、ユーザーが選んだときだけ準備時間へ反映',()=>{
@@ -70,8 +70,7 @@ test('共有フォームは個人出発サポート・学習・メモUIを増や
 });
 test('終日予定へ出発サポートを追加する場合は明示確認し、新しい時刻なしで保存しない',()=>{
  const alert=jest.spyOn(Alert,'alert'),{view,draft,submit}=mount({plan:{allDay:true,arrival:''}});
- fireEvent.press(view.getByText(/到着から逆算/));expect(draft().allDay).toBe(true);
- act(()=>alert.mock.calls.at(-1)[2].find(b=>b.text==='時刻を設定する').onPress());
+ expect(view.queryByLabelText('出発サポートを使う')).toBeNull();fireEvent(view.getByLabelText('予定を終日にする'),'valueChange',false);fireEvent(view.getByLabelText('出発サポートを使う'),'valueChange',true);fireEvent.press(view.getByText(/到着時刻から自動計算/));
  expect(draft()).toMatchObject({allDay:false,arrival:'',planMode:'arrival_reverse'});
  expect(JSON.stringify(view.toJSON())).not.toContain('NaN');
  fireEvent.press(view.getByText('この予定を登録'));expect(submit).not.toHaveBeenCalled();
@@ -85,9 +84,9 @@ test('Premium終了後の逆算予定の保存も案内を安全に開き、元�
  const request=jest.fn(),{view,submit,draft,close}=mount({planTier:'free',plan:{id:'existing-reverse',planMode:'arrival_reverse',countdownEnabled:true},onRequestPremium:request});
  fireEvent.press(view.getByText('変更を保存'));expect(request).toHaveBeenCalledWith('route');expect(submit).not.toHaveBeenCalled();expect(close).not.toHaveBeenCalled();expect(draft()).toMatchObject({id:'existing-reverse',note:base.note,preparationMinutes:35});
 });
-test('旧データで終日と逆算が混在していても、無効な時刻で保存・通知処理へ進めない',()=>{
+test('旧データで終日と逆算が混在していても終日として保存し出発モードにしない',()=>{
  jest.spyOn(Alert,'alert');const {view,submit,draft}=mount({plan:{id:'legacy-all-day',allDay:true,arrival:'',planMode:'arrival_reverse',countdownEnabled:true}});
- fireEvent.press(view.getByText('変更を保存'));expect(submit).not.toHaveBeenCalled();expect(Alert.alert).toHaveBeenCalledWith('日付と時刻を確認してください');expect(draft().allDay).toBe(true);
+ fireEvent.press(view.getByText('変更を保存'));expect(submit).toHaveBeenCalledTimes(1);expect(require('../features/departure/departurePlanMode').getDeparturePlanMode(draft())).toBe('calendar_only');expect(draft().allDay).toBe(true);
 });
 test('端末カレンダーからの翌日終了時刻を保持して編集保存できる',async()=>{
  const {view,submit,draft}=mount({plan:{id:'overnight-import',arrival:'22:00',endDate:'2026-12-03',endAt:'01:00',externalCalendarEventId:'native-overnight'}});
@@ -95,5 +94,5 @@ test('端末カレンダーからの翌日終了時刻を保持して編集保�
 });
 test.each(['2026-12-02','2026-12-01'])('同日の逆転・前日終了は拒否する：%s',endDate=>{
  const alert=jest.spyOn(Alert,'alert'),{view,submit}=mount({plan:{arrival:'22:00',endDate,endAt:'01:00'}});
- fireEvent.press(view.getByText('予定表に追加'));expect(submit).not.toHaveBeenCalled();expect(alert).toHaveBeenLastCalledWith('終了時間を確認してください','終了時間は開始時間より後にしてください。');
+ fireEvent.press(view.getByText('予定表に追加'));expect(submit).not.toHaveBeenCalled();expect(alert).toHaveBeenLastCalledWith('日時を確認してください','終了日時は開始日時より後にしてください。');
 });

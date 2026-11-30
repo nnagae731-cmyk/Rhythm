@@ -1,3 +1,4 @@
+import {personalPlanOnDate} from '../schedule/planCalendarDates';
 import { requireOptionalNativeModule } from 'expo';
 import { Platform } from 'react-native';
 import { Affirmation, AffirmationCustomText, DeparturePlan, RhythmFontDesign, Task, WidgetMonoTemplate, WidgetPhotoLayout, WidgetType, WishMonthMap } from '../../types';
@@ -170,12 +171,12 @@ function localDateKey(value: Date) {
 
 const weekdayLabels = ['日', '月', '火', '水', '木', '金', '土'];
 
-function scheduleWidgetItem(plan: DeparturePlan, checkIns: DepartureCheckIn[], canShowArrivalReverseCountdown: boolean): WidgetScheduleItem {
+function scheduleWidgetItem(plan: DeparturePlan, checkIns: DepartureCheckIn[], canShowArrivalReverseCountdown: boolean, viewDay?:string): WidgetScheduleItem {
   const scheduledAt = planScheduledAt(plan);
   const leaveAt = departureAtForWidget(plan, checkIns, canShowArrivalReverseCountdown);
   return {
     id: plan.id,
-    title: plan.title,
+    title:viewDay&&plan.date<viewDay?'継続中 · '+plan.title:plan.title,
     scheduledAt: scheduledAt.toISOString(),
     ...(plan.destination?.trim() ? { location: plan.destination.trim() } : {}),
     ...(plan.allDay ? { allDay: true } : {}),
@@ -188,23 +189,18 @@ function buildCalendarMonth(departurePlans: DeparturePlan[], now: Date) {
   const month = now.getMonth() + 1;
   const daysInMonth = new Date(year, month, 0).getDate();
   const firstWeekday = new Date(year, month - 1, 1).getDay();
-  const scheduleCounts = new Map<string, number>();
-  const scheduleTitles = new Map<string, string>();
-  departurePlans.forEach((plan) => {
-    scheduleCounts.set(plan.date, (scheduleCounts.get(plan.date) ?? 0) + 1);
-    if (!scheduleTitles.has(plan.date) && plan.title.trim()) scheduleTitles.set(plan.date, plan.title.trim());
-  });
   const days = Array.from({ length: daysInMonth }, (_, index) => {
     const day = index + 1;
     const date = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-    const scheduleCount = scheduleCounts.get(date) ?? 0;
+    const dayPlans=departurePlans.filter(plan=>personalPlanOnDate(plan,date));
+    const scheduleCount=dayPlans.length, title=dayPlans.find(plan=>plan.title.trim())?.title.trim();
     return {
       date,
       day,
       weekdayIndex: new Date(year, month - 1, day).getDay(),
       hasSchedule: scheduleCount > 0,
       scheduleCount,
-      ...(scheduleTitles.get(date) ? { scheduleTitle: scheduleTitles.get(date)!.slice(0, 8) } : {}),
+      ...(title?{scheduleTitle:title.slice(0,8)}:{}),
       isToday: date === dateKey(now),
     };
   });
@@ -213,12 +209,6 @@ function buildCalendarMonth(departurePlans: DeparturePlan[], now: Date) {
 
 function buildCalendarWeek(departurePlans: DeparturePlan[], checkIns: DepartureCheckIn[], canShowArrivalReverseCountdown: boolean, now: Date) {
   const today = dateKey(now);
-  const plansByDate = new Map<string, DeparturePlan[]>();
-  departurePlans.forEach((plan) => {
-    const current = plansByDate.get(plan.date) ?? [];
-    current.push(plan);
-    plansByDate.set(plan.date, current);
-  });
   const sunday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - now.getDay(), 12, 0, 0, 0);
   return {
     startDate: localDateKey(sunday),
@@ -226,10 +216,10 @@ function buildCalendarWeek(departurePlans: DeparturePlan[], checkIns: DepartureC
       const current = new Date(sunday);
       current.setDate(sunday.getDate() + index);
       const date = localDateKey(current);
-      const schedules = (plansByDate.get(date) ?? [])
+      const schedules = departurePlans.filter(plan=>personalPlanOnDate(plan,date))
         .sort((a, b) => planScheduledAt(a).getTime() - planScheduledAt(b).getTime())
         .slice(0, 3)
-        .map((plan) => scheduleWidgetItem(plan, checkIns, canShowArrivalReverseCountdown));
+        .map((plan) => scheduleWidgetItem(plan, checkIns, canShowArrivalReverseCountdown,date));
       return { date, day: current.getDate(), weekday: weekdayLabels[current.getDay()] ?? '', isToday: date === today, schedules };
     }),
   };
@@ -307,9 +297,9 @@ export function buildRhythmWidgetSnapshot({
     ? Math.max(0, Math.ceil((departureAt.getTime() - now.getTime()) / 60000))
     : undefined;
   const allTodaySchedules = departurePlans
-    .filter((plan) => plan.date === today)
+    .filter((plan) => personalPlanOnDate(plan,today))
     .sort((a, b) => planScheduledAt(a).getTime() - planScheduledAt(b).getTime())
-  const todaySchedules = allTodaySchedules.slice(0, 8).map((plan) => scheduleWidgetItem(plan, departureCheckIns, canShowArrivalReverseCountdown));
+  const todaySchedules = allTodaySchedules.slice(0, 8).map((plan) => scheduleWidgetItem(plan, departureCheckIns, canShowArrivalReverseCountdown,today));
   const goalForMonth = (monthKey: string) => {
     const monthState = wishMonths?.[monthKey];
     const selectedWish = monthState?.wishes.find((wish) => wish.id === monthState.topWishId)

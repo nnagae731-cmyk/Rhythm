@@ -123,8 +123,8 @@ test('本番の予定カードは個別メモと出発方式を保存し、全�
  fireEvent.changeText(view.getByPlaceholderText('例：友人と待ち合わせ'),'カード予定A');fireEvent.changeText(view.getByPlaceholderText('例：東京'),'病院');
  fireEvent.press(view.getByLabelText('予定のメモを開く'));fireEvent.changeText(view.getByLabelText('個人予定のメモ'),'予定Aだけのメモ');
  fireEvent.press(view.getByRole('button',{name:'予定を追加'}));fireEvent.changeText(view.getAllByPlaceholderText('例：友人と待ち合わせ')[1],'カード予定B');
- fireEvent.press(view.getByLabelText('2件目の予定の詳細設定'));fireEvent.press(view.getByText('出発時刻'));
- const choices=Alert.alert.mock.calls.at(-1)[2];act(()=>choices.find(button=>button.text==='時刻を引き継ぐ').onPress());
+ fireEvent.press(view.getByLabelText('2件目の予定の詳細設定'));fireEvent(view.getAllByLabelText('出発サポートを使う')[1],'valueChange',true);
+ const second=view.UNSAFE_getAllByType(require('../components/DeparturePlanForm').DeparturePlanForm)[1];act(()=>second.props.onChange({...second.props.plan,departureTime:'10:00'}));
  fireEvent.press(view.getByText('2件の予定を登録する'),{stopPropagation:()=>{}});
  await waitFor(async()=>expect((await loadRhythmState()).departurePlans.filter(plan=>plan.title.startsWith('カード予定'))).toHaveLength(2),{timeout:10000});
  await waitFor(()=>expect(view.queryByText('2件の予定を登録する')).toBeNull(),{timeout:10000});
@@ -584,9 +584,9 @@ test.each(['new','edit'])('個人予定%sのPremium往復で全入力を保持�
   fireEvent.press(view.getByText('予定'));fireEvent.press(view.getByText('スケジュール'));
   if(kind==='new')fireEvent.press(view.getByText('＋ 予定を追加'));else act(()=>view.UNSAFE_getByType(TimelineScreen).props.onEdit(original));
   const form=view.UNSAFE_getByType(DeparturePlanForm);
-  const draft={...form.props.plan,title:'保持する予定QA',date:'2026-12-03',arrival:'15:30',endAt:'16:30',destination:'京都',note:'長い入力を保持',preparationMinutes:55,travelMinutes:45,bufferMinutes:15};
+  const draft={...form.props.plan,title:'保持する予定QA',planMode:'departure_reminder',countdownEnabled:true,departureTime:'15:30',date:'2026-12-03',arrival:'15:30',endAt:'16:30',destination:'京都',note:'長い入力を保持',preparationMinutes:55,travelMinutes:45,bufferMinutes:15};
   act(()=>form.props.onChange(draft));
-  fireEvent.press(view.getByText(/到着から逆算/));
+  if(!view.queryByText(/到着時刻から自動計算/))fireEvent(view.getByLabelText('出発サポートを使う'),'valueChange',true);fireEvent.press(view.getByText(/到着時刻から自動計算/));
   let modal=view.UNSAFE_getAllByType(Modal).find(node=>node.props.testID==='personal-plan-editor');
   expect(modal.props.visible).toBe(false);expect(view.UNSAFE_getByType(TimelineScreen).props.planEditorOpen).toBe(true);
   expect(view.UNSAFE_getByType(PremiumModal).props.visible).toBe(false);
@@ -649,7 +649,7 @@ test('Premiumの本番Appから準備と移動を伴う予定を保存し出発�
   await storage.clear();await saveRhythmState({tasks:[{id:'prem-sentinel',title:'逆算復元確認',done:false,category:'その他',priority:'中',bucket:'now'}],departurePlans:[]});
   await storage.setItem(ONBOARDING_STORAGE_KEY,JSON.stringify({version:1,completed:{intro:'2026-01-01',todo:'2026-01-01',schedule:'2026-01-01',planRegistration:'2026-01-01'},firstRunStage:'done'}));
   const App=require('../App').default;const view=render(<App/>);await waitFor(()=>expect(view.getAllByText('逆算復元確認').length).toBeGreaterThan(0),{timeout:7000});dismissTomorrowPrompt(view);
-  fireEvent.press(view.getByText('予定'));fireEvent.press(view.getByText('スケジュール'));fireEvent.press(view.getByText('＋ 予定を追加'));fireEvent.press(view.getByText(/到着から逆算/));
+  fireEvent.press(view.getByText('予定'));fireEvent.press(view.getByText('スケジュール'));fireEvent.press(view.getByText('＋ 予定を追加'));if(!view.queryByText(/到着時刻から自動計算/))fireEvent(view.getByLabelText('出発サポートを使う'),'valueChange',true);fireEvent.press(view.getByText(/到着時刻から自動計算/));
   fireEvent.changeText(view.getByPlaceholderText('例：友人と待ち合わせ'),'逆算QA');fireEvent.press(view.getByText('準備'));fireEvent.press(view.getByText('45分'));fireEvent.press(view.getByText('移動'));fireEvent.press(view.getByText('30分'));
   fireEvent.press(view.getByText('この予定を登録'));
   await waitFor(async()=>expect((await loadRhythmState()).departurePlans.some(p=>p.title==='逆算QA')).toBe(true),{timeout:7000});
@@ -688,7 +688,7 @@ test('本番AppでWish保存中は永続化完了前に成功を表示しない'
   const original=storage.setItem.getMockImplementation();jest.spyOn(storage,'setItem').mockImplementation((key,value)=>{if(key===STORAGE_KEY&&value.includes('保存保留QA')){writing=true;pendingWrite=gate.then(()=>original(key,value));return pendingWrite;}return original(key,value);});
   const App=require('../App').default;const view=render(<App/>);await waitFor(()=>expect(view.getAllByText('目標復元確認').length).toBeGreaterThan(0),{timeout:7000});dismissTomorrowPrompt(view);
   fireEvent.press(view.getByText('叶えたいこと'));fireEvent.press(view.getByText('＋ 追加する'));fireEvent.changeText(view.getByPlaceholderText('叶えたいこと'),'保存保留QA');fireEvent.press(view.getByText('保存'));
-  if(Platform.OS==='ios'){const modal=view.UNSAFE_getAllByType(Modal).find(m=>typeof m.props.onDismiss==='function');if(modal)act(()=>modal.props.onDismiss());}
+  if(Platform.OS==='ios'){const modal=view.UNSAFE_getAllByType(Modal).find(m=>m.props.testID==='wish-editor-modal');if(modal)act(()=>modal.props.onDismiss());}
   await waitFor(()=>expect(writing).toBe(true),{timeout:7000});expect(view.queryByText('叶えたいことを保存しました')).toBeNull();
   expect(view.getByText('保存中…')).toBeTruthy();
   expect(view.getByRole('button',{name:'保存'}).props.accessibilityState.busy).toBe(true);
@@ -734,7 +734,7 @@ test('Wish保存中の連打と通知からのTODO完了後も両方のデータ
   await act(async()=>{listener({actionIdentifier:'DONE',notification:{request:{identifier:'n',content:{data:{taskId:'parallel-task'},body:'task'}}}});});
   release();await waitFor(async()=>{const saved=await loadRhythmState();expect(saved.tasks.find(t=>t.id==='parallel-task').done).toBe(true);expect(Object.values(saved.wishMonths).flatMap(m=>m.wishes).filter(w=>w.title==='同時Wish')).toHaveLength(1);},{timeout:7000});
   await waitFor(()=>expect(view.queryByPlaceholderText('叶えたいこと')).toBeNull(),{timeout:7000});
-  if(Platform.OS==='ios'){const modal=view.UNSAFE_getAllByType(Modal).find(m=>typeof m.props.onDismiss==='function');if(modal)act(()=>modal.props.onDismiss());}
+  if(Platform.OS==='ios'){const modal=view.UNSAFE_getAllByType(Modal).find(m=>m.props.testID==='wish-editor-modal');if(modal)act(()=>modal.props.onDismiss());}
   expect(view.getByText('叶えたいことを保存しました')).toBeTruthy();
  } finally {release();if(previous===undefined)delete process.env.EXPO_PUBLIC_RHYTHM_PLAN;else process.env.EXPO_PUBLIC_RHYTHM_PLAN=previous;}
 },90000);

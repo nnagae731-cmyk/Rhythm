@@ -178,14 +178,14 @@ export const ONBOARDING_STEPS: Record<
     id: 'schedule',
     title: '1日の流れを時間で見る',
     description:
-      'Todoや予定を、時間の流れに沿って確認できます。',
+      'Todoや予定を、時間の流れに沿って確認できます。予定表では日付を長押しすると目印を設定・変更・解除できます。',
   },
 
   planRegistration: {
     id: 'planRegistration',
     title: '予定に合わせて登録方法を選ぶ',
     description:
-      'スケジュールの「予定を追加」から登録できます。複数の予定は登録画面の「＋ 予定を追加」から。目的地と日時、出発サポートは予定ごとに設定できます。',
+      'スケジュールの「予定を追加」から登録できます。予定名と開始日時を入力し、終日や終了日時も設定できます。出発サポートは必要な予定だけONに。複数の予定は「＋ 予定を追加」から登録できます。',
     actionLabel: '予定を登録',
   },
 
@@ -236,7 +236,7 @@ export const ONBOARDING_STEPS: Record<
   wish: {
     id: 'wish',
     title: '叶えたいことを、行動へ',
-    description: '画面はFreeでも利用できます。追加操作は広告2回で1件、Premiumなら広告なしで使えます。',
+    description: '叶えたいことは月5件まで広告なし。6件目からは広告1回で1件登録できます。叶えるための一歩は無料で追加できます。',
     actionLabel: '叶えたいことを見る',
   },
 
