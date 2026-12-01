@@ -1,13 +1,14 @@
 import React, { useRef, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import type { IntroCard, OnboardingFeatureId } from './onboardingSteps';
+import { INTRO_CARDS } from './onboardingSteps';
 import type { PremiumGuideFeatureId } from '../../premiumGuide';
 import { DEPARTURE_CARD_STATES, type DepartureCardExampleState } from '../departure/departureCardExamples';
 
 type CaptureMode = 'onboarding' | 'guide' | 'premium' | 'departure';
 type GuideId = Exclude<OnboardingFeatureId, 'intro'>;
 type CaptureItem = { id: string; label: string; mode: CaptureMode };
-const ONBOARDING_ITEMS: CaptureItem[] = ['quickTodo', 'today', 'schedule', 'focus', 'recovery', 'records'].map((id) => ({ id, label: id, mode: 'onboarding' as const }));
+const ONBOARDING_ITEMS: CaptureItem[] = INTRO_CARDS.map(({ id }) => ({ id, label: id, mode: 'onboarding' as const }));
 const GUIDE_ITEMS: CaptureItem[] = ['todo', 'voice', 'todoComplete', 'completedTasks', 'taskBuckets', 'taskDetails', 'schedule', 'planRegistration', 'calendarImport', 'focus', 'analysis', 'routine', 'history', 'photoLog', 'wish', 'affirmation', 'recovery'].map((id) => ({ id, label: id, mode: 'guide' as const }));
 const PREMIUM_ITEMS: CaptureItem[] = ['voice', 'focus_custom_duration', 'records', 'reflection', 'calendar', 'route', 'travel_apps', 'nudge', 'time', 'behavior', 'month', 'history', 'recovery', 'templates', 'wish', 'affirmation', 'photo_design'].map((id) => ({ id, label: id, mode: 'premium' as const }));
 const DEPARTURE_ITEMS: CaptureItem[] = DEPARTURE_CARD_STATES.map(id => ({ id, label: `状態${id}`, mode: 'departure' }));

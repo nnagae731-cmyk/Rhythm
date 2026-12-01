@@ -64,7 +64,7 @@ test('preview sharing adapter blocks all mutations, invitations and native commi
  expect((await api.snapshot()).value.records).toHaveLength(2);
 });
 test('support retains intro, FAQ, legal links, contact and version',()=>{
- const v=render(<SettingsPreview/>);fireEvent.press(v.getByText('使い方'));expect(v.UNSAFE_getByType(OnboardingCarousel).props.visible).toBe(true);act(()=>v.UNSAFE_getByType(OnboardingCarousel).props.onDismiss());
+ const v=render(<SettingsPreview/>);fireEvent.press(v.getByText('使い方'));expect(detail(v).props.title).toBe('使い方');fireEvent.press(v.getByText('はじめの5枚を見る'));act(()=>detail(v).props.onDismiss());expect(v.UNSAFE_getByType(OnboardingCarousel).props.visible).toBe(true);act(()=>v.UNSAFE_getByType(OnboardingCarousel).props.onDismiss());
  fireEvent.press(v.getByText('アプリについて'));expect(v.getByText('使い方・よくある質問')).toBeTruthy();expect(v.getByText('プライバシーポリシー')).toBeTruthy();expect(v.getByText('お問い合わせ・サポート')).toBeTruthy();expect(v.getByText('バージョン情報')).toBeTruthy();
  fireEvent.press(v.getByText('使い方・よくある質問'));expect(v.getByText(/ホーム画面にウィジェットを追加するには/)).toBeTruthy();expect(Linking.openURL).not.toHaveBeenCalled();
 });

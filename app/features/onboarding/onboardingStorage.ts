@@ -9,9 +9,14 @@ export type OnboardingState = {
   /** Optional UI hint receipt; no change to Rhythm's persisted state. */
   photoEntryHintShown?: boolean;
   completed: Partial<Record<OnboardingFeatureId, string>>;
+  /** Small UI receipts, independent of successful feature operations. */
+  guides?: Partial<Record<OnboardingFeatureId, GuideReceipt>>;
   /** Explicit first-run progression. Optional for backwards compatibility. */
   firstRunStage?: 'demo' | 'design' | 'done';
 };
+
+export type GuideReceipt = { shownAt?: string; confirmedAt?: string; dismissedAt?: string };
+export type GuideReceiptKind = keyof GuideReceipt;
 
 export const DEFAULT_ONBOARDING_STATE: OnboardingState = {
   version: 1,
@@ -96,6 +101,12 @@ export function normalizeOnboardingState(
   return {
     version: 1,
     completed,
+    ...(raw.guides && typeof raw.guides === 'object' ? { guides: Object.fromEntries(
+      Object.entries(raw.guides).filter(([id]) => isOnboardingFeatureId(id)).map(([id, receipt]) => [id,
+        Object.fromEntries(Object.entries(receipt && typeof receipt === 'object' ? receipt : {}).filter(([key, value]) =>
+          ['shownAt', 'confirmedAt', 'dismissedAt'].includes(key) && typeof value === 'string')),
+      ]),
+    ) } : {}),
     // Older builds stored the long demo as `demo`. It is not evidence that the
     // user was in the explicit Design selection step, so never promote it to
     // `design`; completed legacy demos are treated as done. A blank/new
@@ -145,6 +156,8 @@ export async function markOnboardingCompleted(
   return serializeMutation(async () => {
   const current = await readOnboardingState();
 
+  if (current.completed[featureId]) return current;
+
   const next: OnboardingState = {
     ...current,
     completed: {
@@ -159,6 +172,19 @@ export async function markOnboardingCompleted(
   );
 
   return next;
+  });
+}
+
+/** Never overwrites a historic completion timestamp. Uses the same write queue. */
+export function recordGuideReceipt(featureId: OnboardingFeatureId, kind: GuideReceiptKind): Promise<OnboardingState> {
+  return serializeMutation(async () => {
+    const current = await readOnboardingState();
+    if (current.guides?.[featureId]?.[kind]) return current;
+    const next: OnboardingState = { ...current, guides: { ...current.guides,
+      [featureId]: { ...current.guides?.[featureId], [kind]: new Date().toISOString() },
+    } };
+    await AsyncStorage.setItem(ONBOARDING_STORAGE_KEY, JSON.stringify(next));
+    return next;
   });
 }
 

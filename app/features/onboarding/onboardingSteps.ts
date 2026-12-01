@@ -61,6 +61,7 @@ export type IntroCardId =
   | 'quickTodo'
   | 'voice'
   | 'today'
+  | 'vision'
   | 'schedule'
   | 'focus'
   | 'recovery'
@@ -87,29 +88,31 @@ export type IntroCard = {
 export const INTRO_CARDS: IntroCard[] = [
   {
     id: 'today',
-    title: '毎日のことを、\nひとつに。',
-    description: 'TODOも予定も、習慣も目標も。毎日の管理をRhythmPaceにまとめよう。',
-  },
-  {
-    id: 'voice',
-    title: '思いついたら、\nすぐ残せる。',
-    description: '入力でも声でも。やることや予定を、思いついたときにサッと追加。',
+    title: '毎日を、\n自分のペースで',
+    description: 'やることを整えて、今はこれに集中。小さな習慣も、自分のリズムで。',
   },
   {
     id: 'schedule',
-    title: '予定も、やることも、\n自分のペースで。',
-    description: '一日の流れを確認して、今やることに集中。準備や出発もサポート。',
+    title: 'もう、\n時間に追われない',
+    description: '予定に合わせて、準備と出発を一緒に。遅れた日も、次の一歩を見つけられます。',
+    premiumNote: '到着から逆算・高度な準備サポートはPremium対象です。',
+  },
+  {
+    id: 'vision',
+    title: '叶えたいことを、\n少しずつ現実に',
+    description: '理想を写真で眺めて、今日できる一歩へ。叶えた瞬間が、自分だけの作品になります。',
+    premiumNote: '無料でも写真とハート5の作品を楽しめます。表示はサンプルです。',
   },
   {
     id: 'records',
-    title: '毎日の積み重ねが、\n未来につながる。',
-    description: '続けたい習慣、叶えたいこと、写真やひとこと。自分の歩みを振り返ろう。',
+    title: '今日の頑張りを、\nちゃんと残す',
+    description: 'できたことを振り返って、自分の歩みに気づく。頑張った日も、自分らしいペースも。',
     premiumNote: '写真・ひとこと記録と詳細履歴はPremium対象です（サンプル表示）。',
   },
   {
     id: 'customize',
-    title: '毎日開きたくなる、\n私のRhythm。',
-    description: 'シンプルにも、可愛くも。好きなデザインで自分らしく。カメラのボタンから、いつでも好きな写真に変えられます',
+    title: '毎日使うものだから、\n私らしく',
+    description: '好きな柄や色、大切な写真で、毎日開きたくなる手帳に。カメラのボタンから、いつでも好きな写真に変えられます。',
     premiumNote: '試着は無料。一部の正式利用は体験・広告・購入の対象です。',
   },
 ];
@@ -149,7 +152,7 @@ export const ONBOARDING_STEPS: Record<
     id: 'completedTasks',
     title: '今日できたことを確認',
     description:
-      '「達成グラフ」をタップすると、今日完了したTodoをあとから確認できます。',
+      '「今日の進み」や「達成グラフ」をタップすると、今日完了したToDoをあとから確認できます。',
     actionLabel: '今日できたことを見る',
   },
 
@@ -236,7 +239,7 @@ export const ONBOARDING_STEPS: Record<
   wish: {
     id: 'wish',
     title: '叶えたいことを、行動へ',
-    description: '叶えたいことは月5件まで広告なし。6件目からは広告1回で1件登録できます。叶えるための一歩は無料で追加できます。',
+    description: '叶えたいことは月5件まで広告なし。6件目からは広告1回で1件登録できます。一歩は無料で追加でき、叶えた写真は作品のピースになります。無料でもハート5の1作品を楽しめます。',
     actionLabel: '叶えたいことを見る',
   },
 

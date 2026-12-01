@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useState,
+  useRef,
 } from 'react';
 import {
   DEFAULT_ONBOARDING_STATE,
@@ -10,6 +11,8 @@ import {
   hasCompletedOnboarding,
   loadOnboardingState,
   markOnboardingCompleted,
+  recordGuideReceipt,
+  GuideReceiptKind,
   OnboardingState,
   setOnboardingFirstRunStage,
 } from './onboardingStorage';
@@ -22,6 +25,8 @@ export function useOnboarding() {
     );
 
   const [ready, setReady] = useState(false);
+  const stateRef = useRef(state);
+  stateRef.current = state;
   const [introVisible, setIntroVisible] =
     useState(false);
 
@@ -66,10 +71,12 @@ export function useOnboarding() {
     async (
       featureId: OnboardingFeatureId,
     ) => {
-      const next =
-        await markOnboardingCompleted(
-          featureId,
-        );
+      let next: OnboardingState;
+      try { next = await markOnboardingCompleted(featureId); }
+      catch (error) {
+        console.warn('[Onboarding] Operation completion not saved.', error);
+        return stateRef.current;
+      }
 
       setState(next);
 
@@ -81,6 +88,13 @@ export function useOnboarding() {
     },
     [],
   );
+
+  // Callers may fire-and-forget GUIDE receipts; a failed receipt must not
+  // interrupt the successful user operation or create an unhandled rejection.
+  const recordGuide = useCallback(async (feature: OnboardingFeatureId, kind: GuideReceiptKind) => {
+    try { const next = await recordGuideReceipt(feature, kind); setState(next); }
+    catch (error) { console.warn('[Onboarding] Guide receipt not saved.', error); }
+  }, []);
 
   /**
    * 「はじめに」を終えて、初回デザイン選択へ進む。
@@ -151,5 +165,6 @@ export function useOnboarding() {
 
     isCompleted,
     complete,
+    recordGuide,
   };
 }

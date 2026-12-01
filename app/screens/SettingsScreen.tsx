@@ -13,6 +13,9 @@ import { TravelAppsSettingsCard } from '../components/TravelAppsSettingsCard';
 import { TravelAppSettings } from '../features/travel/travelApps';
 import { STORAGE_KEY } from '../storage/rhythmState';
 import { ONBOARDING_STORAGE_KEY } from '../features/onboarding/onboardingStorage';
+import { GuideLibrary } from '../features/onboarding/GuideLibrary';
+import type { GuideId } from '../features/onboarding/guidePolicy';
+import type { GuideReceiptKind } from '../features/onboarding/onboardingStorage';
 import { EARNED_REWARD_STORAGE_KEY, REWARDED_ACCESS_STORAGE_KEY, REWARD_STORAGE_PROBE_KEY } from '../features/ads/rewardedAccessStorage';
 import { WidgetSettingsCard } from '../components/WidgetSettingsCard';
 import type { WidgetEntitlementOverride } from '../features/widget/widgetSettings';
@@ -482,6 +485,7 @@ export function SettingsScreen({
   onDeleteSavedTemplate,
   onOpenCaptureStudio,
   onOpenIntro,
+  onGuideReceipt,
   designCustomizePurchased = false,
   designAccessStatus,
   canUseMonoPaidPattern = false,
@@ -579,6 +583,7 @@ export function SettingsScreen({
   onDeleteSavedTemplate: (template: PremiumTaskTemplate) => void;
   onOpenCaptureStudio?: () => void;
   onOpenIntro?: () => void;
+  onGuideReceipt?: (id: GuideId, kind: GuideReceiptKind) => void;
   designCustomizePurchased?: boolean;
   designAccessStatus?: string;
   canUseMonoPaidPattern?: boolean;
@@ -613,12 +618,12 @@ export function SettingsScreen({
   const { getChicPatternVisual, hasPremiumAccess, getChicCheckColor, countdownToClock, getUrgencyStatus, getNextBestAction, designModes, completionIcons, summarizePremiumTaskTemplate } = helpers;
   const { BThemeRibbonDecoration, CThemeRibbonDecoration, ChicPatternDecor, ChicPatternSelector, ThemeColorSelector, SettingsDisclosure, NotificationManagerCard, PremiumFeatureIcon } = components;
   const [newTemplate, setNewTemplate] = useState('');
-  const [detail,setDetail]=useState<'notifications'|'travelApps'|'templates'>();
+  const [detail,setDetail]=useState<'notifications'|'travelApps'|'templates'|'help'>();
   const detailDismissAction=React.useRef<(()=>void)|undefined>(undefined);
   useEffect(()=>()=>{detailDismissAction.current=undefined;},[]);
   const flushDetailDismissAction=React.useCallback(()=>{const action=detailDismissAction.current;detailDismissAction.current=undefined;action?.();},[]);
   const closeDetailsThen=React.useCallback((action:()=>void)=>{detailDismissAction.current=action;setDetail(undefined);if(Platform.OS!=='ios')InteractionManager.runAfterInteractions(flushDetailDismissAction);},[flushDetailDismissAction]);
-  useEffect(()=>{if(detail||!detailDismissAction.current)return;const task=InteractionManager.runAfterInteractions(flushDetailDismissAction);return()=>task.cancel();},[detail,flushDetailDismissAction]);
+  useEffect(()=>{if(Platform.OS==='ios'||detail||!detailDismissAction.current)return;const task=InteractionManager.runAfterInteractions(flushDetailDismissAction);return()=>task.cancel();},[detail,flushDetailDismissAction]);
 
   const [liveActivitySettingsOpen, setLiveActivitySettingsOpen] = useState(false);
   const [widgetRefreshing, setWidgetRefreshing] = useState(false);
@@ -1012,7 +1017,7 @@ export function SettingsScreen({
         <FamilySettingsCard designMode={designMode} chicPalette={chicPalette} entryTitle="家族共有" entryLabel="家族共有を開く" entrySubtitle="招待・参加と共有の確認" />
         <FamilySettingsCard designMode={designMode} chicPalette={chicPalette} entryTitle="グループ管理" entryLabel="グループ管理を開く" />
         <Text accessibilityRole="header" testID="settings-group-サポート" style={{color:guideColors.textSecondary,fontSize:14,fontWeight:'700',marginTop:18,marginBottom:8}}>サポート</Text>
-               {onOpenIntro && <SettingsDisclosure icon="info" designMode={designMode} chicPalette={chicPalette} title="使い方" subtitle="5枚の紹介をもう一度見る" expanded={false} onPress={onOpenIntro} />}
+               {onOpenIntro && <SettingsDisclosure icon="info" designMode={designMode} chicPalette={chicPalette} title="使い方" subtitle="はじめの紹介・機能別GUIDE" expanded={false} onPress={()=>setDetail('help')} />}
        <SettingsDisclosure icon="info" designMode={designMode} chicPalette={chicPalette} title="アプリについて" subtitle="情報・プライバシー・お問い合わせ" expanded={false} onPress={() => setAboutSheetOpen(true)} />
        <AboutAppSheet visible={aboutSheetOpen} onClose={() => setAboutSheetOpen(false)} colors={{ background: isDesign && chicPalette ? chicPalette.background : baseTheme.screenBackground, surface: isDesign && chicPalette ? chicPalette.cardSurface : baseTheme.surface, border: isDesign && chicPalette ? chicPalette.border : baseTheme.border, text: isDesign && chicPalette ? chicPalette.textPrimary : baseTheme.primaryText, muted: isDesign && chicPalette ? chicPalette.textSecondary : baseTheme.secondaryText, accent: isDesign && chicPalette ? chicPalette.accent : baseTheme.primaryAccent, onAccent: isDesign && chicPalette ? chicPalette.onAccent : (isDark ? baseTheme.screenBackground : '#FFFFFF') }} />
 
@@ -1025,7 +1030,8 @@ export function SettingsScreen({
         <Pressable onPress={resetDevelopmentData} style={{ minHeight: 42, marginTop: 10, borderRadius: 11, borderWidth: 1, borderColor: isDark ? '#8F9BB0' : '#C9D0DD', alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: isDark ? '#F4F7FC' : '#33415D', fontSize: 12, fontWeight: '800' }}>初回起動状態に戻す</Text></Pressable>
       </View>}
 
-        <SettingsDetailSheet title={detail==='notifications'?'通知':detail==='travelApps'?'移動アプリ':'テンプレート'} visible={Boolean(detail)} onClose={()=>setDetail(undefined)} onDismiss={flushDetailDismissAction} designMode={designMode} chicPalette={chicPalette}>
+        <SettingsDetailSheet title={detail==='help'?'使い方':detail==='notifications'?'通知':detail==='travelApps'?'移動アプリ':'テンプレート'} visible={Boolean(detail)} onClose={()=>setDetail(undefined)} onDismiss={flushDetailDismissAction} designMode={designMode} chicPalette={chicPalette}>
+          {detail==='help'&&onOpenIntro&&<GuideLibrary designMode={designMode} chicPalette={chicPalette} onReceipt={onGuideReceipt} onIntro={()=>closeDetailsThen(onOpenIntro)} />}
           {detail==='notifications'&&<><NotificationManagerCard designMode={designMode} chicPalette={chicPalette} readOnly={previewOnly} />
         {onPremiumTrialReminderEnabled ? <View style={[styles.settingsCard, isDark && styles.darkSurface, isDesign && chicPalette && { backgroundColor: guideColors.surface, borderColor: guideColors.border }]}><View style={styles.switchRow}><View style={{ flex: 1 }}><Text style={[styles.switchTitle, isDark && styles.darkBodyText, isDesign && chicPalette && { color: guideColors.textPrimary }]}>無料期間終了前のお知らせ</Text><Text style={[styles.switchCopy, isDark && styles.darkMutedText, isDesign && chicPalette && { color: guideColors.textSecondary }]}>StoreKitで終了日時を確認できた場合、前日に通知します</Text></View><Switch accessibilityLabel="無料期間終了前のお知らせ" value={premiumTrialReminderEnabled !== false} onValueChange={onPremiumTrialReminderEnabled} trackColor={{ false: isDark ? '#40506A' : baseTheme.border, true: isDesign && chicPalette ? chicPalette.accent : baseTheme.primaryAccent }} thumbColor={premiumTrialReminderEnabled !== false ? (isDesign && chicPalette ? chicPalette.onAccent : '#FFFFFF') : (isDark ? '#8F9BB0' : '#FFFFFF')} /></View></View> : null}
        <View style={[styles.settingsCard, isDark && styles.darkSurface, isDesign && chicPalette && { backgroundColor: guideColors.surface, borderColor: guideColors.border }]}><View style={styles.switchRow}><View style={{ flex: 1 }}><Text style={[styles.switchTitle, isDark && styles.darkBodyText, isDesign && chicPalette && { color: guideColors.textPrimary }]}>触覚フィードバック</Text><Text style={[styles.switchCopy, isDark && styles.darkMutedText, isDesign && chicPalette && { color: guideColors.textSecondary }]}>完了や集中開始を振動で知らせます</Text></View><Switch accessibilityLabel="触覚フィードバック" value={hapticsEnabled} onValueChange={(value) => onHapticsEnabled(value)} trackColor={{ false: isDark ? '#40506A' : baseTheme.border, true: isDesign && chicPalette ? chicPalette.accent : baseTheme.primaryAccent }} thumbColor={hapticsEnabled ? (isDesign && chicPalette ? chicPalette.onAccent : '#FFFFFF') : (isDark ? '#8F9BB0' : '#FFFFFF')} /></View></View></>}

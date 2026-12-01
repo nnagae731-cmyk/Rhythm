@@ -1,12 +1,15 @@
 import React from 'react';
 import {
   Animated,
+  AccessibilityInfo,
   Easing,
   Modal,
   Pressable,
   StyleSheet,
   Text,
   View,
+  ScrollView,
+  SafeAreaView,
 } from 'react-native';
 import { ChicThemePalette, DesignMode, getThemeTokens } from '../../theme';
 import {
@@ -77,17 +80,25 @@ export function OnboardingHint({
   targetLabel,
 }: Props) {
   const [open, setOpen] = React.useState(visible);
+  const [reduceMotion, setReduceMotion] = React.useState(true);
   const pulse = React.useRef(new Animated.Value(0)).current;
+  React.useEffect(() => {
+    let active = true;
+    void AccessibilityInfo.isReduceMotionEnabled().then(value => { if (active) setReduceMotion(value); }).catch(() => undefined);
+    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
+    return () => { active = false; subscription.remove(); };
+  }, []);
   React.useEffect(() => setOpen(visible), [visible]);
   React.useEffect(() => {
-    if (!targetLabel) return;
+    pulse.setValue(0);
+    if (!targetLabel || reduceMotion || !visible || !open) return;
     const loop = Animated.loop(Animated.sequence([
       Animated.timing(pulse, { toValue: 1, duration: 720, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
       Animated.timing(pulse, { toValue: 0, duration: 720, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
     ]));
     loop.start();
     return () => loop.stop();
-  }, [pulse, targetLabel]);
+  }, [pulse, targetLabel, reduceMotion, visible, open]);
   if (!visible || !open) return null;
 
   const step = getOnboardingStep(featureId);
@@ -99,6 +110,7 @@ export function OnboardingHint({
     muted: chicPalette.textSecondary,
     accent: chicPalette.accent,
     soft: chicPalette.accentSoft,
+    onAccent: chicPalette.onAccent,
   } : {
     surface: theme.colors.surface,
     border: theme.colors.border,
@@ -106,6 +118,7 @@ export function OnboardingHint({
     muted: theme.colors.secondaryText,
     accent: theme.colors.primaryAccent,
     soft: theme.colors.softAccent,
+    onAccent: designMode === 'dark' ? theme.colors.screenBackground : '#FFFFFF',
   };
   const buttonLabel =
     actionLabel ?? step.actionLabel;
@@ -115,7 +128,7 @@ export function OnboardingHint({
   const next = () => { setOpen(false); onNext?.(); };
   const card = <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]} accessibilityRole="summary">
       <View style={styles.topRow}>
-        <View style={styles.badge}>
+        <View style={[styles.badge, { backgroundColor: colors.soft }]}>
           <Text style={[styles.badgeText, { color: colors.accent }]}>
             使い方ガイド
           </Text>
@@ -158,7 +171,7 @@ export function OnboardingHint({
               styles.actionButtonPressed,
           ]}
         >
-          <Text style={styles.actionText}>
+          <Text style={[styles.actionText, { color: colors.onAccent }]}>
             {buttonLabel}
           </Text>
       </Pressable>
@@ -192,9 +205,9 @@ export function OnboardingHint({
   const targetHint = targetLabel ? <Animated.View pointerEvents="none" style={[styles.targetHint, { borderColor: colors.accent, backgroundColor: colors.soft, opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.82, 1] }), transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.035] }) }] }]}><Text style={[styles.targetHintText, { color: colors.accent }]}>ここをタップ · {targetLabel}</Text></Animated.View> : null;
   if (inline) return <View style={styles.inlineWrap}>{targetHint}{card}</View>;
   return <Modal visible transparent animationType="fade" onRequestClose={dismiss}>
-    <Pressable style={styles.backdrop} onPress={dismiss}>
-      <Pressable style={styles.sheet} onPress={(event) => event.stopPropagation()}>{card}</Pressable>
-    </Pressable>
+    <SafeAreaView style={{ flex: 1 }}><Pressable style={styles.backdrop} onPress={dismiss}>
+      <Pressable style={[styles.sheet, { maxHeight: '90%' }]} onPress={(event) => event.stopPropagation()}><ScrollView>{card}</ScrollView></Pressable>
+    </Pressable></SafeAreaView>
   </Modal>;
 }
 

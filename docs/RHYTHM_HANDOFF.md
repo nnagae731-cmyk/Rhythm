@@ -1,5 +1,17 @@
 # Rhythm Full Handoff
 
+## 2026-12-01 オンボーディング・GUIDE最終調整（自動検証完了・承認待ち）
+
+初回5枚を指定の価値へ更新、本番部品を既存設定プレビューと共有。キー/既存完了日時を保持してshown/confirmed/dismissed補助記録を追加。旧自動連続ツアーを外し、必要なToDo登録/集中だけ自動、残りは設定→使い方の既存定義ライブラリで再表示。実操作は保存/開始成功、説明型は明示確認に分離。デザイン初回も本体保存後に初回フラグを確定。競合抑止/Reduce Motion/テーマを整理。全件116 suites/2131 tests PASS（今回31件追加）、全件後のGUIDE専用復元UI/親シート終了処理は関連7 suites/95 tests再確認PASS。型/最終iOS JS export1258 modules・35 assets/差分・新規空白PASS。既存settingsモードLAN8094の3テーマ/320px状態/5枚遷移/画像HTTP200確認。ブラウザ目視/iPhone QAは未確認。Vision/Premium差分は保持。詳細・全GUIDE条件・プレビュー・実機QAは docs/onboarding-guide-final.md。Native/依存/Build/commit/pushなし。承認待ちで停止。
+
+## 2026-12-01 Vision写真切り抜き・参考仕様による1画面再構成（実画像比較未完了）
+
+コード前に新添付2枚をview_imageで実読込し構図解析。cropのみナビ/中央タイトル/350×329作業台・238内枠（390×844時）/統一SVG4操作/微調整1列/固定ピルCTAへ。monoは無彩色系の既存primaryText、designは既存色/背景。geometry/photoReviewScene/motion/保存・権利・他画面は無変更、Premium差分ハッシュ一致。既存host cropモード8095にA原本/B変更前/C変更後。B/C同一写真/実ピース/サイズ、A元写真未提供で厳密な同一写真3者比較は未成立。安全制限を回避せず、PNG撮影/目視比較も未実施。関連4 suites/100 tests（新規18）・型/差分/構文確認。全件/export/Build/commit/pushなし。完成判定は保留、切り抜きだけの確認待ちで停止。他画面へ展開しない。詳細 docs/vision-crop-reference-reconstruction.md。
+
+## 2026-12-01 Premium紹介画面の最終調整（未commit・デザイン承認待ち）
+
+基準2a5e5d9/着手時clean。指定コピー＋海写真/本番PuzzleBoardの静的例、5つの価値→既存機能詳細、料金/CTA/比較/復元を整理。取得価格のみ表示、同一通貨の数値で年額比較、無条件のお得表示/未取得fallbackなし。無料Vision/演出・基本機能とPremium・買い切りを区別。既存購入ハンドラー同一、StoreKit/商品ID/権限/広告/保存/Vision/Widget/オンボーディング/GUIDE/App.tsxは無変更。既存8096プレビューにPremiumモード、実課金/サービスなし。関連7 suites/175 tests（新規42）・型/差分/構文PASS。HTTP/320px状態/写真200、目視/実機未確認。全件/export/Build省略。Native/依存/commit/pushなし。比較・照合・操作手順は docs/premium-final-presentation.md。承認待ちで停止。
+
 ## 2026-12-01 commit/push・Development Build承認
 
 ユーザーが現差分のcommit/pushおよび既存development-widgetのiOS Buildを1回承認。全件113 suites/2040 tests実行、旧monoピン期待値1件を仕様に合わせ修正し対象29件再実行PASS（本体追加修正なし、最終失敗なし）。型/本体export1253 modules・35 assets/プレビューexport736 modules・7 assets/差分PASS。CloudKit Development/テスト広告/既存Bundle ID・App Group・Widget・Live Activityを確認。ビルド前の未確認項目と統合実機QAは docs/development-checkpoint-20261201.md。Vision3画面デザイン承認はまだであり、完成セレモニー等への追加調整に進まない。ビルド失敗時は無断再実行なし。既存署名freeze、Production提出なし。

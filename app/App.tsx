@@ -72,9 +72,10 @@ import { OnboardingCarousel } from './features/onboarding/OnboardingCarousel';
 import { OnboardingCaptureStudio } from './features/onboarding/OnboardingCaptureStudio';
 import { departureCardExample } from './features/departure/departureCardExamples';
 import { OnboardingHint } from './features/onboarding/OnboardingHint';
-import { FREE_GUIDE_TOUR, PREMIUM_GUIDE_TOUR } from './features/onboarding/onboardingSteps';
 import type { IntroCardId, OnboardingFeatureId } from './features/onboarding/onboardingSteps';
 import { useOnboarding } from './features/onboarding/useOnboarding';
+import { automaticGuide, canPresentGuide, GUIDE_POLICIES } from './features/onboarding/guidePolicy';
+import { OnboardingProductionPreview } from './features/onboarding/OnboardingProductionPreview';
 import { RecoveryModal } from './components/RecoveryModal';
 import { DesignCustomizeModal } from './components/DesignCustomizeModal';
 import { TravelAppsSettingsCard } from './components/TravelAppsSettingsCard';
@@ -204,9 +205,16 @@ export default function App() {
   const [timelineInitialTab, setTimelineInitialTab] = useState<TimeTab>('departure');
   const [analysisInitialTab, setAnalysisInitialTab] = useState<'records' | 'insights' | 'routine'>('records');
   const [currentGuideFeature, setCurrentGuideFeature] = useState<Exclude<OnboardingFeatureId, 'intro'>>();
-  const [guideTransitioning, setGuideTransitioning] = useState(false);
-  const [pendingGuideFeature, setPendingGuideFeature] = useState<Exclude<OnboardingFeatureId, 'intro'>>();
-  const guideTransitioningRef = React.useRef(false);
+  const [guideNotificationUntil, setGuideNotificationUntil] = useState(0);
+  const guideVisitRef = React.useRef({ key: '', used: false });
+  const guideInteractionRef = React.useRef(0);
+  const [guidePriorityOperationCount, setGuidePriorityOperationCount] = useState(0);
+  // Observe the UI lifetime only; do not change StoreKit calls or results.
+  const runGuidePriorityOperation = React.useCallback(async <T,>(operation: () => Promise<T>): Promise<T> => {
+    setGuidePriorityOperationCount(value => value + 1);
+    try { return await operation(); }
+    finally { setGuidePriorityOperationCount(value => Math.max(0, value - 1)); }
+  }, []);
   const [openTodayReview, setOpenTodayReview] = useState(false);
 
   // UI receipt only: update from successful root writes, never optimistic edits.
@@ -575,6 +583,21 @@ export default function App() {
 
   const createPersistedSnapshot = React.useCallback((): PersistedState => ({ tasks, plan, departurePlans, widgetSize, widgetSettings, showCompleted, completionIcon, designMode, monoAppearance, monoPattern, hapticsEnabled, premiumTrialReminderEnabled, liveActivityEnabled, liveActivityDisplayOptions, liveActivityCustomization, reviewPromptedAt, readNoticeIds: [...new Set(readNoticeIds)], tomorrowPrepPromptedDate, routineRemainingNotifiedDate, taskTemplates, savedTaskTemplates, chicPattern, chicCheckColor, recoveryHistory: pruneRecoveryHistory(recoveryHistory), focusSessions: pruneFocusSessions(focusSessions), focusState, focusCustomDurationMinutes, departureCheckIns, behaviorEvents: pruneBehaviorEvents(behaviorEvents), wishMonths: normalizeWishMonthsForSave(wishMonths), visionBoard, calendarMarks, calendarImportCalendarIds, calendarImportKnownCalendarIds, sharedEvents, sharedParticipantIdsByToken, sharedParticipantPrefsByToken, departurePreparationStatuses, affirmations, affirmationCustomTexts, photoTheme, travelApps, designCustomizePurchased, routineArchives: pruneRoutineArchives(routineArchives), voiceUsage: normalizeVoiceUsage(voiceUsage, dateKey()) }), [tasks, plan, departurePlans, widgetSize, widgetSettings, showCompleted, completionIcon, designMode, monoAppearance, monoPattern, hapticsEnabled, premiumTrialReminderEnabled, liveActivityEnabled, liveActivityDisplayOptions, liveActivityCustomization, reviewPromptedAt, readNoticeIds, tomorrowPrepPromptedDate, routineRemainingNotifiedDate, taskTemplates, savedTaskTemplates, chicPattern, chicCheckColor, recoveryHistory, focusSessions, focusState, focusCustomDurationMinutes, departureCheckIns, behaviorEvents, wishMonths, visionBoard, calendarMarks, calendarImportCalendarIds, calendarImportKnownCalendarIds, sharedEvents, sharedParticipantIdsByToken, sharedParticipantPrefsByToken, departurePreparationStatuses, affirmations, affirmationCustomTexts, photoTheme, travelApps, designCustomizePurchased, routineArchives, voiceUsage]);
   const { persistenceDisabledRef, persistenceIssue, setPersistenceIssue, hydrationRetry, setHydrationRetry, setSaveRetry, persistenceRetrying, setPersistenceRetrying, pendingWishSavesRef, latestPersistedStateRef, waitForSettingsSave } = useRhythmPersistence({ hydrated, hydratedRef, createSnapshot: createPersistedSnapshot, wishMonths, setSavedJournalMonths, onCommitted: state => {departureCommitObserverRef.current(state);reviewCommitRef.current(state);void visionRewardReconcileRef.current(state.visionBoard).catch(e=>console.warn('Wish reward reconciliation pending.',e));} });
+  const completeGuideAfterSave = React.useCallback((feature: Exclude<OnboardingFeatureId, 'intro'>, matches: (state: PersistedState) => boolean) => {
+    if (persistenceDisabledRef.current || !hydratedRef.current) return;
+    const epoch = syncHydrationCompletedRef.current;
+    void waitForSettingsSave(matches).then(() => {
+      if (epoch === syncHydrationCompletedRef.current) return onboarding.complete(feature);
+    }).catch(error => console.warn('[Onboarding] Operation receipt remains incomplete.', error));
+  }, [waitForSettingsSave, onboarding.complete]);
+  const [designGuideRequest, setDesignGuideRequest] = useState(0);
+  const requestDesignGuideCompletion = () => setDesignGuideRequest(value => value + 1);
+  useEffect(() => {
+    if (!designGuideRequest) return;
+    const expected = { designMode, monoAppearance, monoPattern, chicPattern, chicCheckColor, photoTheme };
+    completeGuideAfterSave('design', state => Object.entries(expected).every(([key, value]) => JSON.stringify(state[key as keyof PersistedState]) === JSON.stringify(value)));
+    setSaveRetry(value => value + 1);
+  }, [designGuideRequest]);
   const visibleArrivalSaves = useMemo(() => Object.fromEntries(Object.entries(arrivalSaves)
     .filter(([, value]) => value.epoch === syncHydrationCompletedRef.current).map(([key, value]) => [key, value.status])), [arrivalSaves, hydrated, hydrationRetry]);
   const configuredPlanTier: PlanTier = process.env.EXPO_PUBLIC_RHYTHM_PLAN === 'premium' ? 'premium' : 'free';
@@ -1072,7 +1095,8 @@ export default function App() {
       if(next.wishes.some(w=>!previous.wishes.some(old=>old.id===w.id&&old.completed===w.completed)))throw Error('Wishの登録・達成は登録画面またはチェック操作を利用してください。');
       return { ...current, [currentWishMonthKey]: next };
     });
-    void onboarding.complete('wish');
+    // This legacy callback has no success receipt. The editor's durable
+    // commit below, not an optimistic Action edit, completes the Wish GUIDE.
   }, [currentWishMonthKey, onboarding]);
   const reconcileVisionRewards=React.useCallback(async(state:VisionState|undefined)=>{
     if(!state||!rewardedAccessHydrated)return;
@@ -1313,28 +1337,28 @@ export default function App() {
     markDesignNoticeSeen(expiry);
     setDesignTrialNoticeOpen(true);
   }, [chicPattern, designMode, designTrialNoticeOpen, hasDesignCustomizeAccess, isPremiumDesignUnlocked, markDesignNoticeSeen, now, planTier, rewardedAccess]);
+  const [initialDesignCommitRequest, setInitialDesignCommitRequest] = useState(0);
   const completeInitialDesignSelection = React.useCallback(() => {
     if (!onboardingDesignSelectionPending || completingInitialDesignSelectionRef.current) return;
-    if (__DEV__) {
-      console.log('[FirstRunDiagnostic]', {
-        ready: onboarding.ready,
-        introVisible: onboarding.introVisible,
-        introCompleted: onboarding.isCompleted('intro'),
-        firstRunStage: onboarding.state.firstRunStage,
-        onboardingDesignSelectionPending: true,
-        currentScreen: screen,
-        designSheetRequested: false,
-        event: 'design-selection-complete',
-      });
-    }
     completingInitialDesignSelectionRef.current = true;
-    void onboarding.completeInitialDesign().then(() => {
+    setInitialDesignCommitRequest(value => value + 1);
+  }, [onboardingDesignSelectionPending]);
+  useEffect(() => {
+    if (!initialDesignCommitRequest) return;
+    const expected = { designMode, monoAppearance, monoPattern, chicPattern, chicCheckColor, photoTheme };
+    const epoch = syncHydrationCompletedRef.current;
+    const saved = waitForSettingsSave(state => Object.entries(expected).every(([key, value]) =>
+      JSON.stringify(state[key as keyof PersistedState]) === JSON.stringify(value)));
+    setSaveRetry(value => value + 1);
+    void saved.then(async () => {
+      if (epoch !== syncHydrationCompletedRef.current) throw Error('保存状態が更新されました');
+      await onboarding.completeInitialDesign();
       setOnboardingDesignSelectionPending(false);
       setScreen('home');
     }).catch(() => {
-      Alert.alert('初回設定を保存できませんでした', '設定のデザインを開き、もう一度選択してください。');
+      Alert.alert('初回設定を保存できませんでした', '入力した設定は保持しています。もう一度選択してください。');
     }).finally(() => { completingInitialDesignSelectionRef.current = false; });
-  }, [onboarding.completeInitialDesign, onboarding.introVisible, onboarding.ready, onboarding.state.completed.intro, onboarding.state.firstRunStage, onboardingDesignSelectionPending, screen]);
+  }, [initialDesignCommitRequest]);
   const deferInitialDesignSelection = () => {
     setDesignMode('minimal');
     setMonoAppearance('auto');
@@ -1360,7 +1384,7 @@ export default function App() {
       setChicPattern(pattern);
       setChicCheckColor(color);
       setDesignPreviewPattern(undefined);
-      if (!onboardingDesignSelectionPending) void onboarding.complete('design');
+      if (!onboardingDesignSelectionPending) requestDesignGuideCompletion();
       completeInitialDesignSelection();
       return;
     }
@@ -1369,7 +1393,7 @@ export default function App() {
       setChicPattern(pattern);
       setChicCheckColor(color);
       setDesignPreviewPattern(undefined);
-      if (!onboardingDesignSelectionPending) void onboarding.complete('design');
+      if (!onboardingDesignSelectionPending) requestDesignGuideCompletion();
       completeInitialDesignSelection();
       return;
     }
@@ -1389,7 +1413,7 @@ export default function App() {
     setChicPattern(pattern);
     setChicCheckColor(color);
     setDesignPreviewPattern(undefined);
-    if (!onboardingDesignSelectionPending) void onboarding.complete('design');
+    if (!onboardingDesignSelectionPending) requestDesignGuideCompletion();
     completeInitialDesignSelection();
   }, [chicCheckColor, completeInitialDesignSelection, hasDesignCustomizeAccess, now, onboarding, onboardingDesignSelectionPending, rewardedAccess, rewardedAccessHydrated]);
   const startMonoDesignTrial = React.useCallback((pattern: 'looseLeaf' | 'chic', appearance: 'auto' | 'light' | 'dark' = monoAppearance) => {
@@ -1398,7 +1422,7 @@ export default function App() {
       setMonoAppearance(appearance);
       setMonoPattern(pattern);
       setDesignPreviewMonoPattern(undefined);
-      if (!onboardingDesignSelectionPending) void onboarding.complete('design');
+      if (!onboardingDesignSelectionPending) requestDesignGuideCompletion();
       completeInitialDesignSelection();
       return;
     }
@@ -1418,7 +1442,7 @@ export default function App() {
     setMonoPattern(pattern);
     setDesignPreviewMonoPattern(undefined);
     pendingDesignApplyRef.current = undefined;
-    if (!onboardingDesignSelectionPending) void onboarding.complete('design');
+    if (!onboardingDesignSelectionPending) requestDesignGuideCompletion();
     completeInitialDesignSelection();
   }, [completeInitialDesignSelection, hasDesignCustomizeAccess, monoAppearance, now, onboarding, onboardingDesignSelectionPending, planTier, rewardedAccess, rewardedAccessHydrated]);
   const requestDesignReward = React.useCallback(async () => {
@@ -1535,8 +1559,8 @@ export default function App() {
       return;
     }
     setAffirmationCustomTexts((current) => current.some((item) => item.id === draft.id) ? current.map((item) => item.id === draft.id ? draft : item) : [draft, ...current]);
-    void onboarding.complete('affirmation');
-  }, [onboarding, openPremiumFeature, planTier]);
+    completeGuideAfterSave('affirmation', state => state.affirmationCustomTexts?.some(item => item.id === draft.id && item.text === draft.text) === true);
+  }, [onboarding, openPremiumFeature, planTier, completeGuideAfterSave]);
   const deleteAffirmationCustomText = React.useCallback((id: string) => {
     setAffirmationCustomTexts((current) => current.filter((item) => item.id !== id));
   }, []);
@@ -1638,7 +1662,7 @@ export default function App() {
       setDesignPreviewPattern(undefined);
       setDesignPreviewPhotoUri(undefined);
       setDesignPreviewMonoPattern(undefined);
-      if (!onboardingDesignSelectionPending) void onboarding.complete('design');
+      if (!onboardingDesignSelectionPending) requestDesignGuideCompletion();
       completeInitialDesignSelection();
     } catch {
       Alert.alert('写真を保存できませんでした', 'もう一度選び直してください。');
@@ -1666,7 +1690,7 @@ export default function App() {
           setMonoAppearance(selection.monoAppearance);
           setMonoPattern(selection.monoPattern);
           setDesignPreviewMonoPattern(undefined);
-          if (!onboardingDesignSelectionPending) void onboarding.complete('design');
+          if (!onboardingDesignSelectionPending) requestDesignGuideCompletion();
           completeInitialDesignSelection();
         };
         pendingDesignTrialRef.current = canStartPremiumDesignTrial(rewardedAccess)
@@ -1679,7 +1703,7 @@ export default function App() {
       setMonoAppearance(selection.monoAppearance);
       setMonoPattern(selection.monoPattern);
       setDesignPreviewMonoPattern(undefined);
-      if (!onboardingDesignSelectionPending) void onboarding.complete('design');
+      if (!onboardingDesignSelectionPending) requestDesignGuideCompletion();
       completeInitialDesignSelection();
       return;
     }
@@ -1697,7 +1721,7 @@ export default function App() {
           setDesignMode('chic');
           setChicPattern(selection.pattern);
           setDesignPreviewPattern(undefined);
-          if (!onboardingDesignSelectionPending) void onboarding.complete('design');
+          if (!onboardingDesignSelectionPending) requestDesignGuideCompletion();
           completeInitialDesignSelection();
         };
         pendingDesignTrialRef.current = canStartPremiumDesignTrial(rewardedAccess)
@@ -1710,7 +1734,7 @@ export default function App() {
       setDesignMode('chic');
       setChicPattern(selection.pattern);
       setDesignPreviewMonoPattern(undefined);
-      if (!onboardingDesignSelectionPending) void onboarding.complete('design');
+      if (!onboardingDesignSelectionPending) requestDesignGuideCompletion();
       completeInitialDesignSelection();
       return;
     }
@@ -1986,6 +2010,8 @@ export default function App() {
     setTasks(result.tasks);
     setWishMonths(current => wishMonthsAfterTaskCompletion(current, result.tasks, result.newlyCompleted.map(task => task.id)));
     if (result.newlyCompleted.length === 0) return false;
+    const guideCompleted = result.newlyCompleted.map(task => ({ id: task.id, at: task.completedAt }));
+    completeGuideAfterSave('todoComplete', state => guideCompleted.every(item => state.tasks.some(task => task.id === item.id && task.done && task.completedAt === item.at)));
     if (source === 'manual') {
       const completed = result.newlyCompleted.map(task => ({ id: task.id, at: task.completedAt }));
       const epoch = syncHydrationCompletedRef.current;
@@ -2642,6 +2668,8 @@ export default function App() {
 
   useEffect(() => {
     const responseSubscription = Notifications.addNotificationResponseReceivedListener((response) => {
+      // The notification's task always wins. Do not resume queued help later.
+      setGuideNotificationUntil(Date.now() + 10_000);
       const notificationData = response.notification.request.content.data;
       if (notificationData?.kind === 'affirmation' && typeof notificationData.affirmationId === 'string') {
         const affirmation = affirmationsRef.current.find((item) => item.id === notificationData.affirmationId);
@@ -3213,7 +3241,7 @@ export default function App() {
   }, [affirmationCustomTexts, affirmations, chicCheckColor, designMode, departureCheckIns, departurePlans, effectiveChicPattern, hasDesignCustomizeAccess, hydrated, onboarding.state.firstRunStage, planTier, rewardedAccess.widgetPhotoCustomization, storeKitEntitlementsResolved, tasks, widgetPhotoSyncedUriRef, widgetCustomPhotoSyncedUrisRef, widgetSettings, wishMonths, wishTopImageUri]);
 
   const markWidgetGuideSeen = React.useCallback(() => {
-    if (!onboarding.isCompleted('widgetGuide')) void onboarding.complete('widgetGuide');
+    void onboarding.recordGuide('widgetGuide', 'shownAt');
   }, [onboarding]);
 
   const removeRoutineById = React.useCallback((taskId: string) => {
@@ -3406,8 +3434,9 @@ export default function App() {
     setTasks(nextTasks);
     setAddOpen(false);
     setVoiceTaskDraft(undefined);
-    void onboarding.complete('todo');
-    if (isRoutine) void onboarding.complete('routine');
+    const savedTask = (state: PersistedState) => state.tasks.some(item => item.id === task.id && JSON.stringify(item) === JSON.stringify(task));
+    completeGuideAfterSave('todo', savedTask);
+    if (isRoutine) completeGuideAfterSave('routine', savedTask);
     if (remindAt || (deadlineDate && deadlineTime && deadlineNotifyBefore !== undefined)) void scheduleAllTaskNotifications(task);
     void syncScheduleSwitchNotificationsForTask(task.id);
     queueScheduleConflictCheck(task, departurePlansRef.current);
@@ -3448,7 +3477,7 @@ export default function App() {
     tasksRef.current = nextTasks;
     setTasks(nextTasks);
     setEditingTask(null);
-    if (isRoutine) void onboarding.complete('routine');
+    if (isRoutine) completeGuideAfterSave('routine', state => state.tasks.some(item => item.id === updated.id && JSON.stringify(item) === JSON.stringify(updated)));
     if (latestTask.isRoutine && !isRoutine && updated.routineId && endedAt) {
       recordBehaviorEvent(createRoutineDeactivatedBehaviorEvent({ routineId: updated.routineId, routineTitle: latestTask.title, taskId: latestTask.id, occurredAt: new Date(endedAt), targetDate: dateKey(endedAt) }));
     }
@@ -3599,7 +3628,7 @@ export default function App() {
         }
         queuePlanConflictCheck(createdPlan, tasksRef.current);
       }
-      if (createdPlans.length) void onboarding.complete('planRegistration');
+      if (createdPlans.length) completeGuideAfterSave('planRegistration', state => createdPlans.every(plan => state.departurePlans?.some(saved => saved.id === plan.id && JSON.stringify(saved) === JSON.stringify(plan))));
       if (taskIdsToComplete.length) completeTaskIds(taskIdsToComplete, 'manual');
       linkedActionIds.forEach(id => appliedLinkedWidgetCompletionIdsRef.current.add(id));
       const ordinaryActionIds = handledIds.filter(id => !linkedActionIds.has(id));
@@ -5064,21 +5093,7 @@ export default function App() {
     return undefined;
   };
 
-  const renderOnboardingEmbeddedStep = (id: IntroCardId | 'customize'): React.ReactNode => {
-    if (id === 'customize') return renderEmbeddedAppearancePreview();
-    if (id === 'today') return <View pointerEvents="none" style={{ padding: 8 }}><TodayWinStrip tasks={guideDemoTasks} designMode={uiDesignMode} chicPattern={effectiveChicPattern} chicPalette={chicPalette} onRestore={() => undefined} /></View>;
-    if (id === 'voice') return <View pointerEvents="none"><VoiceInputModal visible={false} inlinePreview dateKey={dateKey} designMode={uiDesignMode} chicPalette={chicPalette} remainingUses={3} onClose={() => undefined} onRoute={() => false} hapticsEnabled={false} /></View>;
-    if (id === 'schedule') {
-      const previewDate = dateKey(now);
-      const plans: DeparturePlan[] = [
-        { id: 'intro-schedule-1', title: '朝の打ち合わせ', date: previewDate, arrival: '09:30', planMode: 'calendar_only', travelMinutes: 0, preparationMinutes: 0, bufferMinutes: 0 },
-        { id: 'intro-schedule-2', title: '自分の時間', date: previewDate, arrival: '11:00', planMode: 'calendar_only', travelMinutes: 0, preparationMinutes: 0, bufferMinutes: 0 },
-      ];
-      return <View pointerEvents="none" style={{ padding: 8 }}><DailyScheduleTimeline date={previewDate} tasks={[]} plans={plans} externalEvents={[]} now={now} designMode={uiDesignMode} chicPalette={chicPalette} planTier="premium" onEditTask={() => undefined} onEditPlan={() => undefined} visibleStartHour={9} visibleEndHour={12} /></View>;
-    }
-    if (id === 'records') return renderWishCapturePreview(false, true);
-    return renderOnboardingCaptureStep(id);
-  };
+  const renderOnboardingEmbeddedStep = (id: IntroCardId): React.ReactNode => <OnboardingProductionPreview id={id} designMode={uiDesignMode} chicPalette={chicPalette} chicPattern={effectiveChicPattern} chicCheckColor={chicCheckColor} />;
 
   const renderGuideCaptureStep = (id: Exclude<OnboardingFeatureId, 'intro'>): React.ReactNode => {
     const previewDate = dateKey(now);
@@ -5169,33 +5184,7 @@ export default function App() {
     pendingScheduleConflictRef.current = undefined;
     setScheduleConflictPrompt(pending);
   }, [focusTaskCompletionPrompt, noticeCenterOpen, scheduleConflictPrompt, tomorrowPrepOpen]);
-  const activeGuideTour: readonly Exclude<OnboardingFeatureId, 'intro'>[] = firstRunDemoActive
-    ? FREE_GUIDE_TOUR
-    : planTier === 'premium' ? PREMIUM_GUIDE_TOUR : FREE_GUIDE_TOUR;
-  // New users run the Free demo before choosing a design.  Existing users do
-  // not have firstRunStage, so the legacy Premium tour remains gated by their
-  // completed design selection and is never unexpectedly restarted.
-  // Premium does not opt a user into the old automatic multi-screen tour.
-  // Normal users receive the same contextual, dismissible help as Free users.
-  const premiumTourReady = firstRunDemoActive && planTier === 'premium' && onboarding.isCompleted('intro') && onboarding.isCompleted('design');
-  const firstIncompleteGuide = onboarding.ready && onboarding.isCompleted('intro') && (firstRunDemoActive || premiumTourReady)
-    ? activeGuideTour.find((feature) => !onboarding.isCompleted(feature))
-    : undefined;
-  // Contextual guides are intentionally one-at-a-time for regular users. They
-  // appear on the real screen when that feature is first opened, and never
-  // start the old multi-screen demo tour.
-  const contextualGuideFeature: Exclude<OnboardingFeatureId, 'intro'> | undefined = !firstRunDemoActive && !premiumTourReady && onboarding.ready && onboarding.isCompleted('intro')
-    ? screen === 'home' && !onboarding.isCompleted('todo')
-      ? 'todo'
-      : screen === 'timeline' && timelineInitialTab === 'focus' && !onboarding.isCompleted('focus')
-        ? 'focus'
-        : screen === 'analysis' && analysisInitialTab === 'routine' && !onboarding.isCompleted('routine')
-          ? 'routine'
-          : undefined
-    : undefined;
-  // The first-run tour uses an in-memory snapshot so the screens remain
-  // meaningful even for a brand-new account.  It is never passed to the
-  // persistence callbacks and is discarded when the tour reaches design.
+  // Automatic help is selected by guidePolicy, not by a sequential tour.
   const guideDemoTasks = useMemo<Task[]>(() => {
     const demoDate = dateKey();
     return [
@@ -5241,7 +5230,7 @@ export default function App() {
     review: {},
   };
   const guideDemoAffirmations: Affirmation[] = [{ id: 'guide-demo-affirmation', text: '私は自分のペースで続けられる', time: '09:00', enabled: true, createdAt: now.toISOString() }];
-  const productionGuideFeature = pendingGuideFeature ?? currentGuideFeature;
+  const productionGuideFeature = currentGuideFeature;
 
   React.useEffect(() => {
     if (!__DEV__) return;
@@ -5280,267 +5269,92 @@ export default function App() {
       }
       setOnboardingDesignSelectionPending(true);
       setCurrentGuideFeature(undefined);
-      setPendingGuideFeature(undefined);
       setScreen('settings');
     }
   }, [onboarding.introVisible, onboarding.ready, onboarding.state.completed.intro, onboarding.state.firstRunStage, onboardingDesignSelectionPending, screen, introDismissing]);
 
-  const navigateToGuideFeature = React.useCallback((feature: Exclude<OnboardingFeatureId, 'intro'>) => {
-    setAddOpen(false);
-    setEditingTask(null);
-    planRegistrationDraftRef.current={cards:[],version:planRegistrationDraftRef.current.version+1};
-    setPlanEditorOpen(false);
-    setOpenTodayReview(false);
-    if (feature === 'taskDetails') {
-      setScreen('home');
-      const taskForDetails = firstRunDemoActive
-        ? guideDemoTasksState[0] ?? guideDemoTasks[0]
-        : tasksRef.current.find((task) => !task.done) ?? tasksRef.current[0];
-      if (taskForDetails) setEditingTask(taskForDetails);
-      else setAddOpen(true);
-      return;
-    }
-    if (feature === 'schedule') {
-      setTimelineInitialTab('deadline');
-      setScreen('timeline');
-      return;
-    }
-    if (feature === 'planRegistration') {
-      setTimelineInitialTab('deadline');
-      setScreen('timeline');
-      // The first-run tour is a read-only demo.  Keep the guide on the
-      // schedule screen instead of opening the production editor, which
-      // would hide the guide without providing a demo action to complete.
-      if (!firstRunDemoActive) openNewPlanEditor();
-      return;
-    }
-    if (feature === 'focus') {
-      setTimelineInitialTab('focus');
-      setScreen('timeline');
-      return;
-    }
-    if (feature === 'calendarImport') {
-      setTimelineInitialTab('deadline');
-      setScreen('timeline');
-      return;
-    }
-    if (feature === 'analysis') {
-      setAnalysisInitialTab('records');
-      setScreen('analysis');
-      return;
-    }
-    if (feature === 'routine') {
-      setAnalysisInitialTab('routine');
-      setScreen('analysis');
-      return;
-    }
-    if (feature === 'history') {
-      setAnalysisInitialTab('records');
-      setScreen('analysis');
-      return;
-    }
-    if (feature === 'wish' || feature === 'affirmation') {
-      setScreen('wish');
-      return;
-    }
-    if (feature === 'photoLog') {
-      setScreen('home');
-      setOpenTodayReview(true);
-      return;
-    }
-    if (feature === 'voice') {
-      setScreen('home');
-      return;
-    }
-    if (feature === 'recovery') {
-      setScreen('timeline');
-      return;
-    }
-    setScreen('home');
-  }, [firstRunDemoActive, guideDemoTasks, guideDemoTasksState, openNewPlanEditor]);
-
+  const guideVisit = `${screen}:${timelineInitialTab}:${analysisInitialTab}`;
+  const guideImportantDeparture = departurePlans.some(target => {
+    if (getDeparturePlanMode(target) === 'calendar_only') return false;
+    const facts = getDepartureSupportFacts(behaviorEvents, target.id ?? '', target.date);
+    if (facts.departed || facts.arrived) return false;
+    if (facts.started || facts.prepared) return true;
+    const start = isArrivalReversePlan(target) ? getDepartureMoments(target).prepare : getPlanCountdownAt(target);
+    const end = isArrivalReversePlan(target) ? getDepartureMoments(target).arrival : getPlanCountdownAt(target);
+    return start.getTime() <= now.getTime() && end.getTime() >= now.getTime();
+  });
+  const guideSafe = canPresentGuide({
+    foreground: adForeground && AppState.currentState === 'active',
+    hydrated: hydrated && onboarding.ready && !persistenceIssue,
+    modal: Boolean(onboarding.introVisible || introDismissing || onboardingDesignSelectionPending
+      || addOpen || taskEditorPresented || editingTask || planEditorOpen || planEditorPresented || voiceOpen
+      || voiceUsageLimitOpen || premiumOpen || designCustomizeOpen || designPreviewPattern || designTrialNoticeOpen
+      || openTodayReview || sharedEventOpen || recoveryTargetPlanId || noticeCenterOpen || tomorrowPrepOpen
+      || photoEntryTarget || pendingTopPhoto || topImageProcessing || settingsBusy || visionBusy || aiShareOpen
+      || captureStudioOpen || scheduleConflictPrompt || focusTaskCompletionPrompt || batchNoticeOpen),
+    advertising: fullscreenAdActive || adConsentBusy || Boolean(rewardedPrompt) || rewardedGenericBusyRef.current || earnedRewardSaving,
+    ceremony: ceremonyActive || Boolean(achievementPulse && Date.now() - achievementPulse.at < 2000) || visionBusy,
+    purchase: purchaseDiagnosticPendingRef.current || guidePriorityOperationCount > 0,
+    importantAction: focusTimerActive || Boolean(focusState) || focusCompletionPromptOpen || guideImportantDeparture || selectionMode,
+    notificationTransition: Date.now() < guideNotificationUntil || pendingNotificationNavigationRef.current.length > 0
+      || pendingDepartureNotificationActionsRef.current.length > 0 || pendingNotificationCompletionIdsRef.current.length > 0,
+  });
+  const guideCandidate = automaticGuide(onboarding.state, screen, timelineInitialTab);
   React.useEffect(() => {
-    if (!productionGuideFeature || onboarding.introVisible || introDismissing || onboarding.state.firstRunStage === 'design' || onboardingDesignSelectionPending || guideTransitioning) return;
-    navigateToGuideFeature(productionGuideFeature);
-  }, [guideTransitioning, navigateToGuideFeature, onboarding.introVisible, onboarding.state.firstRunStage, introDismissing, onboardingDesignSelectionPending, productionGuideFeature]);
-
-  const releaseGuideTransition = React.useCallback(() => {
-    setPendingGuideFeature(undefined);
-    setGuideTransitioning(false);
-    guideTransitioningRef.current = false;
-  }, []);
-
-  const advanceGuide = React.useCallback(async (feature: Exclude<OnboardingFeatureId, 'intro'>) => {
-    if (guideTransitioningRef.current || guideTransitioning || pendingGuideFeature) return;
-    guideTransitioningRef.current = true;
-    setGuideTransitioning(true);
-    let waitingForTarget = false;
-    let completedState: typeof onboarding.state = onboarding.state;
-    try {
-      if (!onboarding.isCompleted(feature)) completedState = await onboarding.complete(feature);
-      // Contextual guides complete in place. Only the legacy first-run or
-      // Premium tour may advance to another destination.
-      if (!firstRunDemoActive && !premiumTourReady) {
-        setCurrentGuideFeature(undefined);
-        releaseGuideTransition();
-        return;
-      }
-      const next = activeGuideTour.find((item) => !completedState.completed[item]);
-      if (!next) {
-        setCurrentGuideFeature(undefined);
-        releaseGuideTransition();
-        if (onboarding.state.firstRunStage === 'demo' && onboarding.isCompleted('intro') && !onboarding.introVisible) {
-          await onboarding.setFirstRunStage('done');
-          if (__DEV__) console.log('[FirstRunDiagnostic]', { event: 'legacy-demo-complete', source: 'advanceGuide', ready: onboarding.ready, introVisible: onboarding.introVisible, introCompleted: onboarding.isCompleted('intro'), firstRunStage: onboarding.state.firstRunStage, onboardingDesignSelectionPending: false, screen, designSheetRequested: false });
-        }
-        return;
-      }
-      waitingForTarget = true;
-      setPendingGuideFeature(next);
-      navigateToGuideFeature(next);
-    } catch {
-      // A failed completion or navigation must never leave the app in a
-      // permanently locked GUIDE state.
-      waitingForTarget = false;
-      releaseGuideTransition();
-    } finally {
-      if (!waitingForTarget) releaseGuideTransition();
+    if (guideVisitRef.current.key !== guideVisit) {
+      guideVisitRef.current = { key: guideVisit, used: false };
+      setCurrentGuideFeature(undefined);
     }
-  }, [activeGuideTour, firstRunDemoActive, guideTransitioning, navigateToGuideFeature, onboarding, pendingGuideFeature, planTier, premiumTourReady, releaseGuideTransition]);
-
-  React.useEffect(() => {
-    if (!onboarding.ready || onboarding.introVisible || introDismissing || onboarding.state.firstRunStage === 'design' || onboardingDesignSelectionPending || guideTransitioning || pendingGuideFeature) return;
-    if (!currentGuideFeature) {
-      const nextGuide = firstIncompleteGuide ?? contextualGuideFeature;
-      if (nextGuide) {
-        setCurrentGuideFeature(nextGuide);
-        navigateToGuideFeature(nextGuide);
-      }
+    if (!onboarding.ready || !hydrated || onboarding.introVisible || introDismissing
+      || onboarding.state.firstRunStage === 'design' || onboardingDesignSelectionPending) return;
+    if (!guideSafe) {
+      if (currentGuideFeature || Date.now() < guideNotificationUntil) guideVisitRef.current.used = true;
+      setCurrentGuideFeature(undefined);
       return;
     }
-    if (!activeGuideTour.includes(currentGuideFeature) || onboarding.isCompleted(currentGuideFeature)) {
-      void advanceGuide(currentGuideFeature);
-    }
-  }, [activeGuideTour, advanceGuide, contextualGuideFeature, currentGuideFeature, firstIncompleteGuide, guideTransitioning, introDismissing, navigateToGuideFeature, onboarding, onboardingDesignSelectionPending, pendingGuideFeature]);
-
-  React.useEffect(() => {
-    if (!pendingGuideFeature) return;
-    const nextFeature = pendingGuideFeature;
-    let secondFrame = 0;
-    const frame = requestAnimationFrame(() => {
-      secondFrame = requestAnimationFrame(() => {
-        setCurrentGuideFeature(nextFeature);
-        releaseGuideTransition();
-      });
-    });
-    const fallback = setTimeout(() => {
-      setCurrentGuideFeature(nextFeature);
-      releaseGuideTransition();
-    }, 1200);
-    return () => {
-      cancelAnimationFrame(frame);
-      if (secondFrame) cancelAnimationFrame(secondFrame);
-      clearTimeout(fallback);
-    };
-  }, [pendingGuideFeature, releaseGuideTransition]);
-
-  const handleHeaderVoice = React.useCallback(() => {
-    // During the first-run tour the real header microphone is the GUIDE
-    // target. A tap marks that step complete without opening recognition or
-    // consuming the Free allowance; the next feature then appears normally.
-    if (firstRunDemoActive && productionGuideFeature === 'voice') {
-      void advanceGuide('voice');
+    if (currentGuideFeature && onboarding.isCompleted(currentGuideFeature)) {
+      setCurrentGuideFeature(undefined);
       return;
     }
-    openVoiceInput();
-  }, [advanceGuide, firstRunDemoActive, openVoiceInput, productionGuideFeature]);
+    if (guideVisitRef.current.used || currentGuideFeature || !guideCandidate) return;
+    // Allow the destination to settle. Cleanup consumes this visit, so no
+    // stale card is queued behind a permission sheet/notification/ceremony.
+    guideVisitRef.current.used = true;
+    const interaction = guideInteractionRef.current;
+    const timer = setTimeout(() => {
+      if (interaction !== guideInteractionRef.current || AppState.currentState !== 'active') return;
+      setCurrentGuideFeature(guideCandidate);
+      void onboarding.recordGuide(guideCandidate, 'shownAt');
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [guideVisit, guideSafe, guideCandidate, currentGuideFeature, hydrated, onboarding.ready,
+      onboarding.introVisible, introDismissing, onboarding.state.firstRunStage, onboardingDesignSelectionPending,
+      onboarding.state.completed, onboarding.recordGuide]);
 
-  /*
-   * Target readiness is advisory only.  It can help a screen position a
-   * spotlight, but it must never prevent the next GUIDE card from appearing.
-  * The two-frame handoff above guarantees that pending/transitioning cannot
-  * become a permanent interaction lock.
-  */
-  const productionGuideAction = productionGuideFeature === 'todo'
-    ? () => {
-        if (firstRunDemoActive) {
-          void advanceGuide('todo');
-          return;
-        }
-        setAddOpen(true);
-      }
-    : productionGuideFeature === 'taskDetails'
-      ? () => {
-          if (firstRunDemoActive) {
-            void advanceGuide('taskDetails');
-            return;
-          }
-          const firstTask = tasks.find((task) => !task.done) ?? tasks[0];
-          if (firstTask) setEditingTask(firstTask);
-          else setAddOpen(true);
-          void onboarding.complete('taskDetails');
-        }
-    : productionGuideFeature === 'schedule' || productionGuideFeature === 'planRegistration'
-      ? () => {
-          if (firstRunDemoActive) {
-            void advanceGuide(productionGuideFeature);
-            return;
-          }
-          openNewPlanEditor();
-        }
-    : productionGuideFeature === 'focus'
-        ? () => {
-            if (firstRunDemoActive) {
-              void advanceGuide('focus');
-              return;
-            }
-            setTimelineInitialTab('focus');
-          }
-        : productionGuideFeature === 'wish' || productionGuideFeature === 'affirmation'
-          ? () => {
-              if (firstRunDemoActive) {
-                void advanceGuide(productionGuideFeature);
-                return;
-              }
-              openWish();
-            }
-          : productionGuideFeature === 'photoLog'
-            ? () => { if (planTier === 'premium') setOpenTodayReview(true); }
-            : undefined;
-  const completeTourGuide = React.useCallback((feature: Exclude<OnboardingFeatureId, 'intro'>) => {
-    void advanceGuide(feature);
-  }, [advanceGuide]);
-  const exitGuideTour = React.useCallback(() => {
-    if (guideTransitioningRef.current) return;
-    guideTransitioningRef.current = true;
-    setGuideTransitioning(true);
-    const tour = onboarding.state.firstRunStage === 'demo'
-      ? FREE_GUIDE_TOUR
-      : planTier === 'premium' ? PREMIUM_GUIDE_TOUR : FREE_GUIDE_TOUR;
-    void (async () => {
-      try {
-        for (const feature of tour) {
-          if (!onboarding.isCompleted(feature)) await onboarding.complete(feature);
-        }
-      } finally {
-        setCurrentGuideFeature(undefined);
-        releaseGuideTransition();
-        if (onboarding.state.firstRunStage === 'demo' && onboarding.isCompleted('intro') && !onboarding.introVisible) {
-          void onboarding.setFirstRunStage('done');
-          if (__DEV__) console.log('[FirstRunDiagnostic]', { event: 'legacy-demo-complete', source: 'exitGuideTour', ready: onboarding.ready, introVisible: onboarding.introVisible, introCompleted: onboarding.isCompleted('intro'), firstRunStage: onboarding.state.firstRunStage, onboardingDesignSelectionPending: false, screen, designSheetRequested: false });
-        }
-      }
-    })();
-  }, [onboarding, planTier, releaseGuideTransition]);
-  const guideTargetLabels: Partial<Record<Exclude<OnboardingFeatureId, 'intro'>, string>> = {
-    todo: '＋追加', taskDetails: '詳しく設定', taskBuckets: '一覧', todoComplete: '完了チェック', completedTasks: '達成グラフ',
-    schedule: 'スケジュール', planRegistration: '予定を登録', focus: '集中', calendarImport: 'カレンダー', analysis: '分析', routine: 'ルーティン', history: '履歴', voice: '右上のマイク',
-    wish: '叶えたいこと', affirmation: 'アファメーション', photoLog: '今日の記録', recovery: '立て直し',
-  };
-  const productionGuideCard = productionGuideFeature && !guideTransitioning ? <OnboardingHint key={productionGuideFeature} inline featureId={productionGuideFeature} designMode={uiDesignMode} chicPalette={chicPalette} targetLabel={guideTargetLabels[productionGuideFeature]} onAction={productionGuideAction} onDismiss={() => completeTourGuide(productionGuideFeature)} onNext={() => completeTourGuide(productionGuideFeature)} onExitTour={firstRunDemoActive || premiumTourReady ? exitGuideTour : undefined} /> : null;
-  const productionGuideOverlay = productionGuideFeature && !guideTransitioning && !planEditorOpen && !openTodayReview && !addOpen && !editingTask && !recoveryTargetPlanId && productionGuideFeature !== 'recovery' ? (
-    <View pointerEvents="box-none" style={{ position: 'absolute', left: 12, right: 12, bottom: 78, zIndex: 40 }}>{productionGuideCard}</View>
-  ) : null;
+  const closeGuide = React.useCallback((confirmed = false) => {
+    const feature = currentGuideFeature;
+    setCurrentGuideFeature(undefined);
+    if (!feature) return;
+    void onboarding.recordGuide(feature, confirmed ? 'confirmedAt' : 'dismissedAt');
+    if (confirmed && GUIDE_POLICIES[feature].completion === 'explanation') void onboarding.complete(feature);
+  }, [currentGuideFeature, onboarding.recordGuide, onboarding.complete]);
+  // Retained demo callback names for read-only Capture Studio wiring only.
+  // They never mark a real operation complete or start another guide.
+  const advanceGuide = async (_feature: Exclude<OnboardingFeatureId, 'intro'>) => { closeGuide(true); };
+  const handleHeaderVoice = () => { closeGuide(false); openVoiceInput(); };
+  const productionGuideAction = productionGuideFeature === 'todo' ? () => {
+    closeGuide(true); setAddOpen(true);
+  } : productionGuideFeature === 'focus' ? () => closeGuide(true) : undefined;
+  const guideTargetLabels: Partial<Record<Exclude<OnboardingFeatureId, 'intro'>, string>> = { todo: '＋追加', focus: 'スタート' };
+  const productionGuideCard = productionGuideFeature && guideSafe ? <OnboardingHint
+    key={productionGuideFeature} inline featureId={productionGuideFeature} designMode={uiDesignMode}
+    chicPalette={chicPalette} targetLabel={guideTargetLabels[productionGuideFeature]}
+    onAction={productionGuideAction} onDismiss={() => closeGuide(false)}
+    onNext={() => closeGuide(true)} nextLabel="説明を確認しました" /> : null;
+  const productionGuideOverlay = productionGuideCard ? <View pointerEvents="box-none"
+    style={{ position: 'absolute', left: 12, right: 12, bottom: 78, maxHeight: '65%', zIndex: 40 }}>
+      <ScrollView keyboardShouldPersistTaps="handled">{productionGuideCard}</ScrollView>
+    </View> : null;
   const premiumGuideRecoveryPlan: DeparturePlan = {
     id: 'premium-guide-recovery',
     title: '予定',
@@ -5735,7 +5549,7 @@ export default function App() {
   return (
     <FocusRuntimeProvider options={focusControllerOptions}>
     <FamilySharingProvider premiumCanCreate={storePremiumAccess} entitlementsResolved={storeKitEntitlementsResolved} onPremium={() => openPremiumFeature()} enabled={hydrated && !firstRunDemoActive} headerEntryEnabled={screen === 'timeline' && !firstRunDemoActive} onImportEvent={importSharedEvent} designMode={uiDesignMode} chicPalette={chicPalette}>
-    <View onTouchStart={event => { reviewTouchRef.current(); noteSyncInteraction(); const point = event?.nativeEvent; achievementOrigin.current = point && Number.isFinite(point.pageX) && Number.isFinite(point.pageY) ? { x: point.pageX, y: point.pageY, at: Date.now() } : undefined; }} style={{ flex: 1, backgroundColor: imageDesignBackground?.background ?? (uiDesignMode === 'chic' ? getChicPatternVisual(effectiveChicPattern, chicPalette).background : theme.colors.screenBackground) }}>
+    <View onTouchStart={event => { guideInteractionRef.current += 1; reviewTouchRef.current(); noteSyncInteraction(); const point = event?.nativeEvent; achievementOrigin.current = point && Number.isFinite(point.pageX) && Number.isFinite(point.pageY) ? { x: point.pageX, y: point.pageY, at: Date.now() } : undefined; }} style={{ flex: 1, backgroundColor: imageDesignBackground?.background ?? (uiDesignMode === 'chic' ? getChicPatternVisual(effectiveChicPattern, chicPalette).background : theme.colors.screenBackground) }}>
       {imageDesignBackground && imageDesignBackgroundSize && <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, { overflow: 'hidden', backgroundColor: imageDesignBackground.background }]}><Image source={imageDesignBackground.source} style={[imageDesignBackgroundSize, { position: 'absolute', top: 0, alignSelf: 'center' }]} /></View>}
       <SafeAreaView style={[styles.safe, uiDesignMode === 'minimal' && styles.safeMinimal, uiDesignMode === 'dark' && styles.safeDark, designMode === 'photo' && styles.safePhoto, !hydrated && { opacity: 0 }, { backgroundColor: 'transparent' }]}>
       <StatusBar style={uiDesignMode === 'dark' || (designMode === 'chic' && effectiveChicPattern === 'nightSky') ? 'light' : 'dark'} />
@@ -5798,7 +5612,6 @@ export default function App() {
                 }
                 const task = tasksRef.current.find((item) => item.id === id);
                 completeTaskIds([id], 'manual', true);
-                if (task && !task.done) void onboarding.complete('todoComplete');
               }}
               onToggleSubtask={(taskId, subtaskId) => {
                 if (firstRunDemoActive) {
@@ -5824,7 +5637,7 @@ export default function App() {
               }}
               onEdit={(task) => {
                 setEditingTask(task);
-                if (!firstRunDemoActive) void onboarding.complete('taskDetails');
+                // Opening settings is not a saved task operation.
               }}
               onToggleSelection={(id) => setSelectedTaskIds((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id])}
               onClearSelection={() => setSelectedTaskIds([])}
@@ -5845,7 +5658,6 @@ export default function App() {
                 const regularIds = selected.filter((task) => !parentIds.includes(task.id)).map((task) => task.id);
                 parentIds.forEach((id) => completeParentTask(id));
                 if (regularIds.length > 0) completeTaskIds(regularIds, 'manual', true);
-                if (selectedTaskIds.some((id) => !tasksRef.current.find((task) => task.id === id)?.done)) void onboarding.complete('todoComplete');
                 setSelectionMode(false);
                 setSelectedTaskIds([]);
               }}
@@ -5930,7 +5742,7 @@ export default function App() {
                 tasksRef.current = tasksRef.current.map((item) => item.id === id ? updated : item);
                 setTasks(tasksRef.current);
                 void scheduleAllTaskNotifications(updated);
-                if (task.bucket !== bucket) void onboarding.complete('taskBuckets');
+                if (task.bucket !== bucket) completeGuideAfterSave('taskBuckets', state => state.tasks.some(item => item.id === id && item.bucket === bucket));
               }}
               styles={styles}
               renderTodayWinStrip={(todayTasks, openFocus, toggleTask, openTaskActions, isSelectionMode, selectedIds) => <TodayWinStrip ceremonyAnchor={ceremonyAnchor} ceremonyActive={ceremonyActive} completionPulse={achievementPulse} premiumVisuals={storePremiumAccess && storeKitEntitlementsResolved} visualsBlocked={firstRunDemoActive || addOpen || editingTask !== null || premiumOpen || voiceOpen || focusCompletionPromptOpen} tasks={todayTasks} designMode={uiDesignMode} chicPattern={effectiveChicPattern} chicPalette={chicPalette} onRestore={firstRunDemoActive ? () => undefined : restoreTaskById} onOpenCompleted={() => firstRunDemoActive ? void advanceGuide('completedTasks') : void onboarding.complete('completedTasks')} onOpenFocus={openFocus} onToggleTask={toggleTask} onOpenTaskActions={openTaskActions} selectionMode={isSelectionMode} selectedTaskIds={selectedIds} />}
@@ -6042,7 +5854,7 @@ export default function App() {
                   if (productionGuideFeature === 'schedule') void advanceGuide('schedule');
                   return;
                 }
-                void onboarding.complete('schedule');
+                // Merely switching tabs is not an explanation confirmation.
               }}
               onImportCalendarEvent={firstRunDemoActive ? () => false : importCalendarEventAsPlan}
               onEdit={(item: DeparturePlan) => { if (!firstRunDemoActive) openPlanEditor(item); }}
@@ -6181,13 +5993,13 @@ export default function App() {
                  } else {
                    setDesignMode(mode);
                  }
-                 if (!onboardingDesignSelectionPending) void onboarding.complete('design');
+                 if (!onboardingDesignSelectionPending) requestDesignGuideCompletion();
                  if (mode !== 'chic') completeInitialDesignSelection();
                }}
                onMonoAppearance={(appearance) => {
                  setDesignMode('minimal');
                  setMonoAppearance(appearance);
-                 if (!onboardingDesignSelectionPending) void onboarding.complete('design');
+                 if (!onboardingDesignSelectionPending) requestDesignGuideCompletion();
                  completeInitialDesignSelection();
                }}
                onMonoPattern={(pattern) => {
@@ -6197,7 +6009,7 @@ export default function App() {
                    return;
                  }
                  setMonoPattern(pattern);
-                 if (!onboardingDesignSelectionPending) void onboarding.complete('design');
+                 if (!onboardingDesignSelectionPending) requestDesignGuideCompletion();
                  completeInitialDesignSelection();
                }}
                onMonoPreview={(pattern) => {
@@ -6242,7 +6054,7 @@ export default function App() {
                   onClose={() => { setDesignPreviewMonoPattern(undefined); onBack(); }}
                   onApply={(selection) => closeSheetThen(() => applyDesignTryOn(selection))}
                 />}
-               onChicCheckColor={(color) => { setChicCheckColor(color); if (!onboardingDesignSelectionPending) void onboarding.complete('design'); completeInitialDesignSelection(); }}
+               onChicCheckColor={(color) => { setChicCheckColor(color); if (!onboardingDesignSelectionPending) requestDesignGuideCompletion(); completeInitialDesignSelection(); }}
                onSaveAffirmation={saveAffirmation}
                onDeleteAffirmation={deleteAffirmation}
                onSaveAffirmationCustomText={saveAffirmationCustomText}
@@ -6298,6 +6110,10 @@ export default function App() {
                onboardingDesignSelectionPending={onboardingDesignSelectionPending}
                onDeferInitialAppearance={deferInitialDesignSelection}
                onOpenIntro={onboarding.openIntro}
+               onGuideReceipt={(feature, kind) => {
+                 void onboarding.recordGuide(feature, kind);
+                 if (kind === 'confirmedAt' && GUIDE_POLICIES[feature].completion === 'explanation') void onboarding.complete(feature);
+               }}
                currentScreen={screen}
                           styles={styles}
               helpers={{ colors: themedColors, getThemeTokens: getThemedThemeTokens, getChicPatternVisual, getNightSkyPalette, hasPremiumAccess, getChicCheckColor, chicCheckColorChoices, countdownToClock, getUrgencyStatus, getNextBestAction, designModes, completionIcons, summarizePremiumTaskTemplate }}
@@ -6344,8 +6160,7 @@ export default function App() {
                   if (productionGuideFeature === feature) void advanceGuide(feature);
                   return;
                 }
-                if (tab === 'routine') void onboarding.complete('routine');
-                else void onboarding.complete('analysis');
+                // Looking at a tab is not a successful routine registration.
               }}
               onAIShare={firstRunDemoActive ? undefined : () => { setAiShareWishId(undefined); setAiShareOpen(true); }}
               initialTab={analysisInitialTab}
@@ -6391,7 +6206,7 @@ export default function App() {
                 setRoutineArchives((current) => pruneRoutineArchives([...current.filter((item) => item.routineId !== routineId), archive]));
                 recordBehaviorEvent(createRoutineDeactivatedBehaviorEvent({ routineId, routineTitle: target.title, taskId: target.id, occurredAt: new Date(endedAt), targetDate: dateKey(endedAt) }));
               } }]); }}
-              recordContent={<HistoryScreen openDailyReview={openTodayReview} initialDate={dateKey(now)} tasks={firstRunDemoActive ? activeGuideDemoTasks : tasks} wishMonths={firstRunDemoActive ? { [currentWishMonthKey]: guideDemoWishState } : wishMonths} calendarMarks={firstRunDemoActive ? {} : calendarMarks} onSetCalendarMark={firstRunDemoActive ? () => undefined : (date, mark) => setCalendarMarks((current) => { const next = { ...current }; if (mark) next[date] = mark; else delete next[date]; return next; })} recoveryHistory={firstRunDemoActive ? [] : recoveryHistory} focusSessions={firstRunDemoActive ? [] : focusSessions} departureCheckIns={firstRunDemoActive ? [] : departureCheckIns} departurePlans={firstRunDemoActive ? [guideDemoPlan] : departurePlans} behaviorEvents={firstRunDemoActive ? [] : behaviorEvents} completionIcon={completionIcon} designMode={uiDesignMode} chicPattern={effectiveChicPattern} chicPalette={chicPalette} planTier={planTier} onPremium={firstRunDemoActive ? () => undefined : openPremiumFeature} onSaveTemplate={firstRunDemoActive ? () => undefined : saveTaskAsTemplate} onRestore={firstRunDemoActive ? () => undefined : (id) => { void onboarding.complete('history'); restoreTaskById(id); }} onSaveDailyReview={firstRunDemoActive ? () => undefined : saveDailyReview} onSaveMonthlyReflectionCard={firstRunDemoActive ? () => undefined : saveMonthlyReflectionCard} onUpdateReview={firstRunDemoActive ? () => undefined : updateWishReview} onDeleteReview={firstRunDemoActive ? () => undefined : deleteWishReview} styles={styles} helpers={{ dateKey, formatLiveTime, getThemeTokens: getThemedThemeTokens }} components={{ AchievementVessel, CalendarMarkPicker }} />}
+              recordContent={<HistoryScreen openDailyReview={openTodayReview} initialDate={dateKey(now)} tasks={firstRunDemoActive ? activeGuideDemoTasks : tasks} wishMonths={firstRunDemoActive ? { [currentWishMonthKey]: guideDemoWishState } : wishMonths} calendarMarks={firstRunDemoActive ? {} : calendarMarks} onSetCalendarMark={firstRunDemoActive ? () => undefined : (date, mark) => setCalendarMarks((current) => { const next = { ...current }; if (mark) next[date] = mark; else delete next[date]; return next; })} recoveryHistory={firstRunDemoActive ? [] : recoveryHistory} focusSessions={firstRunDemoActive ? [] : focusSessions} departureCheckIns={firstRunDemoActive ? [] : departureCheckIns} departurePlans={firstRunDemoActive ? [guideDemoPlan] : departurePlans} behaviorEvents={firstRunDemoActive ? [] : behaviorEvents} completionIcon={completionIcon} designMode={uiDesignMode} chicPattern={effectiveChicPattern} chicPalette={chicPalette} planTier={planTier} onPremium={firstRunDemoActive ? () => undefined : openPremiumFeature} onSaveTemplate={firstRunDemoActive ? () => undefined : saveTaskAsTemplate} onRestore={firstRunDemoActive ? () => undefined : (id) => { restoreTaskById(id); }} onSaveDailyReview={firstRunDemoActive ? () => undefined : saveDailyReview} onSaveMonthlyReflectionCard={firstRunDemoActive ? () => undefined : saveMonthlyReflectionCard} onUpdateReview={firstRunDemoActive ? () => undefined : updateWishReview} onDeleteReview={firstRunDemoActive ? () => undefined : deleteWishReview} styles={styles} helpers={{ dateKey, formatLiveTime, getThemeTokens: getThemedThemeTokens }} components={{ AchievementVessel, CalendarMarkPicker }} />}
             />
           )}
           {screen==='settings'&&adPrivacyRequired&&<Pressable accessibilityRole="button" accessibilityLabel="広告のプライバシー設定" onPress={()=>{setAdConsentBusy(true);void showAdPrivacyOptions().then(info=>{if(info){setDisplayAdsReady(info.canRequestAds);setAdPrivacyRequired(info.privacyOptionsRequirementStatus==='REQUIRED');}}).catch(()=>setDisplayAdsReady(false)).finally(()=>setAdConsentBusy(false));}} style={{minHeight:48,paddingVertical:12}}><Text style={{color:theme.colors.primaryAccent}}>広告のプライバシー設定</Text></Pressable>}
@@ -6436,7 +6251,7 @@ export default function App() {
         chicPalette={chicPalette}
         onOpenTravelAppSettings={() => undefined}
         onPremium={() => undefined}
-        onClose={() => completeTourGuide('recovery')}
+        onClose={() => closeGuide(false)}
         onApply={() => undefined}
         readOnly
         guideOverlay={productionGuideCard}
@@ -6585,7 +6400,7 @@ export default function App() {
         helpers={{ getThemeTokens: getThemedThemeTokens, todayInputValue, hasPremiumAccess, dateForReminder, dateKey, formatLiveTime, colors: themedColors, summarizePremiumTaskTemplate }}
         components={{ CompactNumberSetting }}
       />}
-      <PremiumModal visible={premiumOpen} initialFeatureId={premiumTargetFeature} designMode={uiDesignMode} chicPalette={chicPalette} planTier={planTier} isDevelopment={__DEV__} onMockPlanTier={handleMockPlanTier} onClose={() => { logPremiumDiagnostic('PREMIUM_MODAL_DISMISSED', { plan: planTier, purchaseStatus: purchaseDiagnosticPendingRef.current ? 'processing' : 'idle', planTier, modalVisible: premiumOpen, entitlementsResolved: storeKitEntitlementsResolved, pending: purchaseDiagnosticPendingRef.current }); setPremiumOpen(false); if (Platform.OS !== 'ios') { noteTaskAuxiliaryDismissed(); resumeTopImageAfterAccessFlow(); } }} onDismiss={() => { if (Platform.OS !== 'ios') return; const pending = premiumAfterDismissRef.current; premiumAfterDismissRef.current = undefined; if (pending) pending(); else { noteTaskAuxiliaryDismissed(); resumeTopImageAfterAccessFlow(); } }} onOpenDesignCustomize={() => { premiumAfterDismissRef.current = () => setDesignCustomizeOpen(true); setPremiumOpen(false); if (Platform.OS !== 'ios') InteractionManager.runAfterInteractions(() => { const pending = premiumAfterDismissRef.current; premiumAfterDismissRef.current = undefined; pending?.(); }); }} styles={styles} helpers={{ getThemeTokens: getThemedThemeTokens }} renderReadOnlyPreview={renderPremiumReadOnlyPreview} products={storeKit.products} productStatus={storeKit.status} purchaseError={storeKit.errorMessage} onPurchasePlan={purchasePremiumWithDiagnostics} onRestorePurchase={() => { void restorePremiumPurchase(); }} />
+      <PremiumModal visible={premiumOpen} initialFeatureId={premiumTargetFeature} designMode={uiDesignMode} chicPalette={chicPalette} planTier={planTier} isDevelopment={__DEV__} onMockPlanTier={handleMockPlanTier} onClose={() => { logPremiumDiagnostic('PREMIUM_MODAL_DISMISSED', { plan: planTier, purchaseStatus: purchaseDiagnosticPendingRef.current ? 'processing' : 'idle', planTier, modalVisible: premiumOpen, entitlementsResolved: storeKitEntitlementsResolved, pending: purchaseDiagnosticPendingRef.current }); setPremiumOpen(false); if (Platform.OS !== 'ios') { noteTaskAuxiliaryDismissed(); resumeTopImageAfterAccessFlow(); } }} onDismiss={() => { if (Platform.OS !== 'ios') return; const pending = premiumAfterDismissRef.current; premiumAfterDismissRef.current = undefined; if (pending) pending(); else { noteTaskAuxiliaryDismissed(); resumeTopImageAfterAccessFlow(); } }} onOpenDesignCustomize={() => { premiumAfterDismissRef.current = () => setDesignCustomizeOpen(true); setPremiumOpen(false); if (Platform.OS !== 'ios') InteractionManager.runAfterInteractions(() => { const pending = premiumAfterDismissRef.current; premiumAfterDismissRef.current = undefined; pending?.(); }); }} styles={styles} helpers={{ getThemeTokens: getThemedThemeTokens }} renderReadOnlyPreview={renderPremiumReadOnlyPreview} products={storeKit.products} productStatus={storeKit.status} purchaseError={storeKit.errorMessage} onPurchasePlan={purchasePremiumWithDiagnostics} onRestorePurchase={() => { void runGuidePriorityOperation(restorePremiumPurchase); }} />
       <VoiceUsageLimitModal
         visible={voiceUsageLimitOpen}
         designMode={uiDesignMode}
@@ -6598,8 +6413,8 @@ export default function App() {
         onClose={() => setVoiceUsageLimitOpen(false)}
       />
       <VoiceInputModal visible={voiceOpen} autoStart={voiceAutoStart} designMode={uiDesignMode} chicPalette={chicPalette} dateKey={dateKey} onDismiss={noteTaskAuxiliaryDismissed} onClose={() => { setVoiceAutoStart(false); setVoiceOpen(false); if (Platform.OS !== 'ios') InteractionManager.runAfterInteractions(noteTaskAuxiliaryDismissed); }} onRoute={handleVoiceRoute} hapticsEnabled={hapticsEnabled} isPremium={planTier === 'premium'} remainingUses={remainingVoiceUses(voiceUsage, dateKey())} onRecognitionAccepted={consumeVoiceInput} />
-      <DesignCustomizeModal visible={designCustomizeOpen} designMode={uiDesignMode} chicPalette={chicPalette} purchased={storeDesignCustomizeEntitlement} premiumIncluded={storePremiumAccess} rewardedAvailable={designRewardAvailable} rewardedLabel={designRewardLabel} onRewarded={startDesignRewardForCurrent} localizedPrice={storeKit.designProduct?.displayPrice} priceStatus={storeKit.status} purchaseError={storeKit.errorMessage} onPurchase={purchaseDesignCustomize} onRestore={restoreDesignCustomizePurchase} onPremium={() => { designCustomizeAfterDismissRef.current = () => openPremiumFeature('photo_design'); setDesignCustomizeOpen(false); if (Platform.OS !== 'ios') InteractionManager.runAfterInteractions(() => { const pending = designCustomizeAfterDismissRef.current; designCustomizeAfterDismissRef.current = undefined; pending?.(); }); }} onClose={() => { setDesignCustomizeOpen(false); pendingDesignApplyRef.current = undefined; pendingDesignTrialRef.current = undefined; if (Platform.OS !== 'ios') resumeTopImageAfterAccessFlow(); }} onDismiss={() => { if (Platform.OS !== 'ios') return; const nextModal = designCustomizeAfterDismissRef.current; designCustomizeAfterDismissRef.current = undefined; if (nextModal) { nextModal(); return; } const startReward = designRewardAfterCustomizeDismissRef.current; designRewardAfterCustomizeDismissRef.current = undefined; if (startReward) startReward(); else if (!premiumOpenRef.current) { noteTaskAuxiliaryDismissed(); resumeTopImageAfterAccessFlow(); } }} />
-      {__DEV__ && <OnboardingCaptureStudio visible={captureStudioOpen} onClose={() => setCaptureStudioOpen(false)} renderStep={renderOnboardingCaptureStep} renderGuideStep={renderGuideCaptureStep} renderPremiumStep={renderPremiumReadOnlyPreview} renderDepartureState={state => <View pointerEvents="none"><DepartureCountdownCard {...departureCardExample(state)} planTier="premium" designMode={uiDesignMode} chicPalette={chicPalette} styles={styles} helpers={{ getThemeTokens: getThemedThemeTokens, planDateKey, formatLiveTime, getDepartureMoments, countdownToDate, getMapSearchTarget, openMapSearch: async () => undefined, getPlanCountdownAt }} onPrepare={() => undefined} onDepart={() => undefined} onArrive={async () => false} onStill={() => undefined} onRecover={() => undefined} onPremium={() => undefined} onEdit={() => undefined} onDelete={() => undefined} travelApps={travelApps} onOpenTravelAppSettings={() => undefined} /></View>} colors={{ background: theme.colors.screenBackground, surface: theme.colors.surface, border: theme.colors.border, text: theme.colors.primaryText, muted: theme.colors.secondaryText, accent: theme.colors.primaryAccent, onAccent: uiDesignMode === 'chic' && chicPalette ? chicPalette.onAccent : uiDesignMode === 'dark' ? theme.colors.screenBackground : '#FFFFFF' }} />}
+      <DesignCustomizeModal visible={designCustomizeOpen} designMode={uiDesignMode} chicPalette={chicPalette} purchased={storeDesignCustomizeEntitlement} premiumIncluded={storePremiumAccess} rewardedAvailable={designRewardAvailable} rewardedLabel={designRewardLabel} onRewarded={startDesignRewardForCurrent} localizedPrice={storeKit.designProduct?.displayPrice} priceStatus={storeKit.status} purchaseError={storeKit.errorMessage} onPurchase={purchaseDesignCustomize} onRestore={() => { void runGuidePriorityOperation(restoreDesignCustomizePurchase); }} onPremium={() => { designCustomizeAfterDismissRef.current = () => openPremiumFeature('photo_design'); setDesignCustomizeOpen(false); if (Platform.OS !== 'ios') InteractionManager.runAfterInteractions(() => { const pending = designCustomizeAfterDismissRef.current; designCustomizeAfterDismissRef.current = undefined; pending?.(); }); }} onClose={() => { setDesignCustomizeOpen(false); pendingDesignApplyRef.current = undefined; pendingDesignTrialRef.current = undefined; if (Platform.OS !== 'ios') resumeTopImageAfterAccessFlow(); }} onDismiss={() => { if (Platform.OS !== 'ios') return; const nextModal = designCustomizeAfterDismissRef.current; designCustomizeAfterDismissRef.current = undefined; if (nextModal) { nextModal(); return; } const startReward = designRewardAfterCustomizeDismissRef.current; designRewardAfterCustomizeDismissRef.current = undefined; if (startReward) startReward(); else if (!premiumOpenRef.current) { noteTaskAuxiliaryDismissed(); resumeTopImageAfterAccessFlow(); } }} />
+      {__DEV__ && <OnboardingCaptureStudio visible={captureStudioOpen} onClose={() => setCaptureStudioOpen(false)} renderStep={renderOnboardingEmbeddedStep} renderGuideStep={renderGuideCaptureStep} renderPremiumStep={renderPremiumReadOnlyPreview} renderDepartureState={state => <View pointerEvents="none"><DepartureCountdownCard {...departureCardExample(state)} planTier="premium" designMode={uiDesignMode} chicPalette={chicPalette} styles={styles} helpers={{ getThemeTokens: getThemedThemeTokens, planDateKey, formatLiveTime, getDepartureMoments, countdownToDate, getMapSearchTarget, openMapSearch: async () => undefined, getPlanCountdownAt }} onPrepare={() => undefined} onDepart={() => undefined} onArrive={async () => false} onStill={() => undefined} onRecover={() => undefined} onPremium={() => undefined} onEdit={() => undefined} onDelete={() => undefined} travelApps={travelApps} onOpenTravelAppSettings={() => undefined} /></View>} colors={{ background: theme.colors.screenBackground, surface: theme.colors.surface, border: theme.colors.border, text: theme.colors.primaryText, muted: theme.colors.secondaryText, accent: theme.colors.primaryAccent, onAccent: uiDesignMode === 'chic' && chicPalette ? chicPalette.onAccent : uiDesignMode === 'dark' ? theme.colors.screenBackground : '#FFFFFF' }} />}
        {false && <DesignPreviewModal visible={Boolean(designPreviewPattern)} initialPattern={designPreviewPattern} initialMode={designPreviewMode} chicCheckColor={chicCheckColor} planTier={planTier} designCustomizePurchased={hasDesignCustomizeAccess || isPremiumDesignUnlocked(rewardedAccess, now) || isPremiumDesignTrialActive(rewardedAccess, now)} photoUri={designPreviewPhotoUri} onPickPhoto={() => void pickPhotoForDesignPreview()} onClose={() => { pendingDesignApplyRef.current = undefined; pendingDesignTrialRef.current = undefined; setDesignPreviewPattern(undefined); setDesignPreviewPhotoUri(undefined); setDesignPreviewMonoPattern(undefined); setDesignPreviewMode('chic'); }} onUse={(mode, pattern) => {
         if (mode === 'photo') {
           if (!designPreviewPhotoUri) { void pickPhotoForDesignPreview(); return; }
@@ -6623,7 +6438,7 @@ export default function App() {
           setDesignMode('minimal');
           setMonoAppearance(mode === 'dark' ? 'dark' : 'light');
           setDesignPreviewPattern(undefined);
-          if (!onboardingDesignSelectionPending) void onboarding.complete('design');
+          if (!onboardingDesignSelectionPending) requestDesignGuideCompletion();
           completeInitialDesignSelection();
           return;
         }
@@ -6631,7 +6446,7 @@ export default function App() {
           setDesignMode('chic');
           setChicPattern('plain');
           setDesignPreviewPattern(undefined);
-          if (!onboardingDesignSelectionPending) void onboarding.complete('design');
+          if (!onboardingDesignSelectionPending) requestDesignGuideCompletion();
           completeInitialDesignSelection();
           return;
         }
@@ -6643,7 +6458,7 @@ export default function App() {
             setChicPattern(pattern);
             setChicCheckColor(chicCheckColor);
             setDesignPreviewPattern(undefined);
-              if (!onboardingDesignSelectionPending) void onboarding.complete('design');
+              if (!onboardingDesignSelectionPending) requestDesignGuideCompletion();
               completeInitialDesignSelection();
             };
           pendingDesignTrialRef.current = canStartPremiumDesignTrial(rewardedAccess)
@@ -6656,7 +6471,7 @@ export default function App() {
           setDesignMode('chic');
           setChicPattern(pattern);
           setDesignPreviewPattern(undefined);
-          if (!onboardingDesignSelectionPending) void onboarding.complete('design');
+          if (!onboardingDesignSelectionPending) requestDesignGuideCompletion();
           completeInitialDesignSelection();
         }
       }} />}

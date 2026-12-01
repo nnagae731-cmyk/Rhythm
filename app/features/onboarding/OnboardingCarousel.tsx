@@ -255,10 +255,10 @@ export function OnboardingCarousel({
                 </Text>
 
                 {item.premiumNote ? (
-                  <View style={styles.premiumNote}>
+                  <View style={[styles.premiumNote, { backgroundColor: appearance.secondarySurface, borderColor: appearance.border }]}>
                     <Text
                       style={
-                        styles.premiumNoteText
+                        [styles.premiumNoteText, { color: appearance.secondaryText }]
                       }
                     >
                       {item.premiumNote}

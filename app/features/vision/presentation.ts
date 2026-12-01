@@ -7,6 +7,11 @@ export const VisionPresentationContext = createContext(true);
 /** Three-screen approval comparison only. Does not change work/gallery/completion presentation. */
 export const VisionCardLayoutContext = createContext(true);
 export const useVisionCardLayout = () => useContext(VisionCardLayoutContext);
+/** Only the photo crop screen. Other Vision presentation does not read this switch. */
+export const VisionCropLayoutContext = createContext(true);
+export const useVisionCropLayout = () => useContext(VisionCropLayoutContext);
+/** Isolated comparison panels use their own actual canvas dimensions; production leaves this empty. */
+export const VisionCropViewportContext = createContext<{width:number;height:number}|undefined>(undefined);
 /** Empty in production. Allows the inert preview to switch themes inside native Modal windows too. */
 export const VisionPreviewToolsContext = createContext<ReactNode>(null);
 export const usePolishedVision = () => useContext(VisionPresentationContext);

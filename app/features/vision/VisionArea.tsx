@@ -6,7 +6,7 @@ import type {PlanTier} from '../../premiumAccess';
 import {FIXED_IDS,type Piece} from './geometry';
 import {PuzzleBoard,PuzzlePlayback} from './PuzzleStage';
 import {VisionPhotoCrop,VisionPhotoView} from './VisionPhotoCrop';
-import {usePolishedVision,useVisionCardLayout,VisionPreviewToolsContext,presentedBoardSlotAt,visionWorkProgress} from './presentation';
+import {usePolishedVision,useVisionCardLayout,useVisionCropLayout,VisionPreviewToolsContext,presentedBoardSlotAt,visionWorkProgress} from './presentation';
 import type {SceneInput} from './scene';
 import {achieveVisionWish,completeInfiniteWork,createVisionWork,deleteVisionWork,templateForWork,updateVisionWork,visionWishKey,type VisionPhoto,type VisionShape,type VisionWork} from './visionState';
 import type {VisionHost} from './visionHost';
@@ -20,6 +20,7 @@ type Dialog='choice'|'create'|'crop'|'detail'|'playback'|undefined;
 export function VisionArea({host,showWorks,requestWish,onRequestClose,onShowWorks,tier,designMode,chicPalette,designPattern='plain',onPremium}:{host:VisionHost;showWorks:boolean;requestWish?:Wish;onRequestClose:()=>void;onShowWorks?:()=>void;tier:PlanTier;designMode:DesignMode;chicPalette?:ChicThemePalette;designPattern?:ChicPattern;onPremium:()=>void}){
  const colors=getThemeTokens(designMode,chicPalette?.id??'cool').colors;
  const revised=useVisionCardLayout(),polished=usePolishedVision(),mono=designMode==='minimal'||designMode==='dark',{width}=useWindowDimensions();
+ const referenceCrop=useVisionCropLayout()&&revised&&polished,CropContainer=referenceCrop?View:ScrollView;
  const onAccent=getPremiumFeatureCardTheme(designMode,chicPalette).onAccent;
  const previewTools=React.useContext(VisionPreviewToolsContext);
  const [section,setSection]=useState<'active'|'gallery'>('active'),[dialog,setDialog]=useState<Dialog>(),[workId,setWorkId]=useState<string>(),[name,setName]=useState(''),[shape,setShape]=useState<VisionShape>('heart-5'),[photo,setPhoto]=useState<VisionPhoto>(),[piece,setPiece]=useState<Piece>(),[detailPiece,setDetailPiece]=useState<string>(),[playback,setPlayback]=useState<SceneInput>(),[notice,setNotice]=useState(''),[working,setWorking]=useState(false),[zoom,setZoom]=useState(1);
@@ -105,7 +106,7 @@ export function VisionArea({host,showWorks,requestWish,onRequestClose,onShowWork
   <SafeAreaView accessibilityViewIsModal style={{flex:1,backgroundColor:colors.screenBackground}}>
   {previewTools}
   {dialog==='playback'&&playback?<PuzzlePlayback {...playback} designMode={designMode} palette={chicPalette?.id} designPattern={designPattern} onClose={close} onViewGallery={openGallery}/>:
-   dialog==='crop'&&photo&&piece?<><ScrollView contentContainerStyle={{flexGrow:1}}><VisionPhotoCrop key={piece.id} photo={photo} piece={piece} designMode={designMode} chicPalette={chicPalette} onCancel={()=>{setDialog('choice');setNotice('');}} onConfirm={crop=>{setPhoto(crop);void saveAchievement(crop);}}/></ScrollView>{!!notice&&<Text accessibilityLiveRegion="polite" style={{padding:12,color:colors.danger}}>{notice}</Text>}{working&&<Text style={{padding:12,color:colors.secondaryText}}>保存中…</Text>}</>:
+   dialog==='crop'&&photo&&piece?<><CropContainer {...(referenceCrop?{style:{flex:1}}:{contentContainerStyle:{flexGrow:1}})}><VisionPhotoCrop key={piece.id} photo={photo} piece={piece} designMode={designMode} chicPalette={chicPalette} designPattern={designPattern} onCancel={()=>{setDialog('choice');setNotice('');}} onConfirm={crop=>{setPhoto(crop);void saveAchievement(crop);}}/></CropContainer>{!!notice&&<Text accessibilityLiveRegion="polite" style={{padding:12,color:colors.danger}}>{notice}</Text>}{working&&<Text style={{padding:12,color:colors.secondaryText}}>保存中…</Text>}</>:
   <ScrollView contentContainerStyle={{padding:16,gap:dialog==='choice'&&revised?0:12,paddingBottom:32}} keyboardShouldPersistTaps="handled">
    <View style={polished?{alignItems:'flex-end'}:undefined}>{button('閉じる',close,false,polished?'quiet':'secondary')}</View>
    {!!notice&&<Text accessibilityLiveRegion="polite" style={{color:colors.danger}}>{notice}</Text>}

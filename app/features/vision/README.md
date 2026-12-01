@@ -1,5 +1,9 @@
 # Vision puzzle — Phase A / B + Phase C integration
 
+## 2026-12-01：写真切り抜きだけを参考仕様から再構成（実画像比較未完了）
+
+添付2枚を実読込して解析後、切り抜きのナビ/中央見出し/余白付き作業台/統一4操作/固定確定を再構成。他画面へ展開しない。幾何/photoTransform/保存/権利は維持し、表示倍率に対応した同じ座標換算を使用。既存hostのcropモード8095でA参考原本/B直前/C新構図を比較。B/Cは同一写真/実ピース/サイズだがAの元写真未提供、PNG撮影・目視比較も未実施なので完成判定しない。関連4 suites/100 tests（追加18）・型/差分/構文を確認。全件/export/Build/commit/pushなし。Premium等既存差分保持。詳細 docs/vision-crop-reference-reconstruction.md。切り抜き1画面の確認待ちで停止。
+
 ## 2026-12-01：3画面再調整・デザイン承認待ち
 
 前回最終UI案は実機で非承認。達成カード/切り抜き/通常配置後の構図を再構成し、表示専用Contextで直前版と比較。designの通常4演出のみ視認性を調整。完成セレモニー/制作中/ギャラリーは承認後まで追加変更しない。幾何/motion/保存/写真/利用権は維持。関連5 suites/121 tests（追加13）、型/差分/構文PASS。全件/export省略、目視/実機未確認。手順・制約は docs/vision-three-screen-redesign.md。既存8099を再起動し配信200確認。Native/依存/Build/commit/pushなし。

@@ -53,7 +53,7 @@ test('写真が既にあるユーザーには出さない。起動準備中にre
 });
 
 test('紹介スライドの枚数・順序はそのまま、デザイン紹介に静的カメラと一文のみ追加', () => {
-  expect(INTRO_CARDS.map(card => card.id)).toEqual(['today', 'voice', 'schedule', 'records', 'customize']);
+  expect(INTRO_CARDS.map(card => card.id)).toEqual(['today', 'schedule', 'vision', 'records', 'customize']);
   const card = INTRO_CARDS.find(item => item.id === 'customize');
   expect(card.description).toContain('カメラのボタンから、いつでも好きな写真に変えられます');
   const view = render(<OnboardingCarousel visible cards={[card]} onDismiss={jest.fn()} renderStep={() => <Text>既存の本番プレビュー</Text>} />);

@@ -22,6 +22,7 @@ import {DEFAULT_TRAVEL_APP_SETTINGS} from '../features/travel/travelApps';
 import {FamilySharingProvider} from '../features/sharing/FamilySettingsCard';
 import {createSettingsPreviewSharingApi} from '../features/sharing/settingsPreviewApi';
 import {OnboardingCarousel} from '../features/onboarding/OnboardingCarousel';
+import {OnboardingProductionPreview} from '../features/onboarding/OnboardingProductionPreview';
 import {ContentAdFooter} from './ContentAdFooter';
 import type {PremiumGuideFeatureId} from '../premiumGuide';
 
@@ -51,7 +52,7 @@ export function SettingsPreview(){
     <ContentAdFooter eligible={tier!=='premium'&&!settingsBusy&&!guide&&!premium}/>
    </ScrollView>
   </FamilySharingProvider>
-  <OnboardingCarousel visible={guide} onDismiss={()=>setGuide(false)} onFinalAction={()=>setGuide(false)} finalActionLabel="閉じる" designMode={mode} chicPalette={palette}/>
+  <OnboardingCarousel visible={guide} onDismiss={()=>setGuide(false)} onFinalAction={()=>setGuide(false)} finalActionLabel="閉じる" designMode={mode} chicPalette={palette} renderStep={id=><OnboardingProductionPreview id={id} designMode={mode} chicPalette={palette} chicPattern={pattern}/>}/>
   <PremiumModal visible={Boolean(premium)} initialFeatureId={premium??'calendar'} onClose={()=>setPremium(undefined)} planTier={tier} designMode={mode} chicPalette={palette} styles={styles} helpers={settingsPreviewHelpers} onPurchasePlan={async()=>{setNotice('プレビュー：購入は行いません。');return false;}} onRestorePurchase={()=>setNotice('プレビュー：購入復元は行いません。')}/>
  </SafeAreaView>;
 }

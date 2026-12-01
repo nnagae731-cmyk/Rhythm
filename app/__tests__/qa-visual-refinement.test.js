@@ -286,7 +286,7 @@ test('初回プレビューは一定幅の本番canvas全体を計測して収�
  view.unmount();
  jest.spyOn(require('react-native'),'useWindowDimensions').mockReturnValue({width:320,height:568,scale:2,fontScale:1.3});
  const intro=render(<OnboardingCarousel visible cards={[INTRO_CARDS[2]]} renderStep={()=> <View style={{height:300}}/>} onDismiss={()=>{}}/>);
- expect(intro.getByText(INTRO_CARDS[2].title)).toBeTruthy();expect(INTRO_CARDS[2].title).toContain('\n自分のペースで。');
+ expect(intro.getByText(INTRO_CARDS[2].title)).toBeTruthy();expect(INTRO_CARDS[2].title).toContain('\n少しずつ現実に');
  expect(intro.UNSAFE_getAllByType(ScrollView).some(v=>StyleSheet.flatten(v.props.contentContainerStyle)?.flexGrow===1)).toBe(true);
 });
 
