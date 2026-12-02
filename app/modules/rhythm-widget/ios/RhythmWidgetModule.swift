@@ -14,9 +14,54 @@ public final class RhythmWidgetModule: Module {
   private let affirmationPhotoPrefix = "rhythm-affirmation-photo-"
   private let pendingActionsKey = "rhythmWidgetPendingActions"
   private let pendingActionsLockFile = ".rhythmWidgetPendingActions.lock"
+  // Only the app module writes photos; the extension is a lock-free reader.
+  // Share this lock across module instances and snapshot file cleanup as well.
+  private static let photoFileLock = NSLock()
+  private static let photoStagePrefix = ".rhythm-widget-photo-stage-"
   private let widgetPhotoKinds: Set<String> = [
     "current", "next", "combined", "monthly", "weekly", "today", "checklist", "goal", "voice", "affirmation",
   ]
+
+  private func publishPhotoAtomically(from source: URL, to destination: URL) throws {
+    Self.photoFileLock.lock()
+    defer { Self.photoFileLock.unlock() }
+    let manager = FileManager.default
+    let directory = destination.deletingLastPathComponent()
+    // A terminated process may leave a staging file. No current app writer can
+    // own one while this process-wide lock is held. Never scan the source folder.
+    if let previousStages = try? manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) {
+      for candidate in previousStages {
+        let name = candidate.lastPathComponent
+        guard name.hasPrefix(Self.photoStagePrefix), name.hasSuffix(".tmp"),
+              UUID(uuidString: String(name.dropFirst(Self.photoStagePrefix.count).dropLast(4))) != nil,
+              candidate.standardizedFileURL != source.standardizedFileURL else { continue }
+        try? manager.removeItem(at: candidate)
+      }
+    }
+    let temporary = directory.appendingPathComponent("\(Self.photoStagePrefix)\(UUID().uuidString).tmp")
+    defer { try? manager.removeItem(at: temporary) }
+    try manager.copyItem(at: source, to: temporary)
+    let writer = try FileHandle(forWritingTo: temporary)
+    do {
+      try writer.synchronize()
+      try writer.close()
+    } catch {
+      try? writer.close()
+      throw error
+    }
+    // Same-directory POSIX rename publishes the completed bytes atomically:
+    // readers see the old or new file, never an unlink/copy gap. Works when the
+    // destination does not exist too. A failed rename leaves it untouched.
+    let (result, errorCode) = temporary.path.withCString { oldPath in
+      destination.path.withCString { newPath in
+        let result = Darwin.rename(oldPath, newPath)
+        return (result, errno)
+      }
+    }
+    guard result == 0 else {
+      throw NSError(domain: NSPOSIXErrorDomain, code: Int(errorCode), userInfo: [NSLocalizedDescriptionKey: "Widget photo could not be published"])
+    }
+  }
 
   public func definition() -> ModuleDefinition {
     Name("RhythmWidget")
@@ -25,6 +70,8 @@ public final class RhythmWidgetModule: Module {
       guard let defaults = UserDefaults(suiteName: self.appGroup) else {
         throw NSError(domain: "RhythmWidget", code: 1, userInfo: [NSLocalizedDescriptionKey: "App Group is unavailable"])
       }
+      Self.photoFileLock.lock()
+      defer { Self.photoFileLock.unlock() }
       defaults.set(snapshot, forKey: self.snapshotKey)
       if let data = snapshot.data(using: .utf8), let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: self.appGroup) {
         let names = object["affirmationPhotoFileNames"] as? [String] ?? []
@@ -74,11 +121,7 @@ public final class RhythmWidgetModule: Module {
         throw NSError(domain: "RhythmWidget", code: 3, userInfo: [NSLocalizedDescriptionKey: "Photo file is unavailable"])
       }
       let destination = container.appendingPathComponent(self.photoFileName)
-      let temporary = destination.appendingPathExtension("tmp")
-      try? FileManager.default.removeItem(at: temporary)
-      try FileManager.default.copyItem(at: sourceURL, to: temporary)
-      try? FileManager.default.removeItem(at: destination)
-      try FileManager.default.moveItem(at: temporary, to: destination)
+      try self.publishPhotoAtomically(from: sourceURL, to: destination)
       return true
     }
 
@@ -96,11 +139,7 @@ public final class RhythmWidgetModule: Module {
         throw NSError(domain: "RhythmWidget", code: 7, userInfo: [NSLocalizedDescriptionKey: "Widget photo file is unavailable"])
       }
       let destination = container.appendingPathComponent("\(self.widgetPhotoPrefix)\(widgetType).jpg")
-      let temporary = destination.appendingPathExtension("tmp")
-      try? FileManager.default.removeItem(at: temporary)
-      try FileManager.default.copyItem(at: sourceURL, to: temporary)
-      try? FileManager.default.removeItem(at: destination)
-      try FileManager.default.moveItem(at: temporary, to: destination)
+      try self.publishPhotoAtomically(from: sourceURL, to: destination)
       return true
     }
 
@@ -118,11 +157,7 @@ public final class RhythmWidgetModule: Module {
         throw NSError(domain: "RhythmWidget", code: 5, userInfo: [NSLocalizedDescriptionKey: "Affirmation photo file is unavailable"])
       }
       let destination = container.appendingPathComponent("\(self.affirmationPhotoPrefix)\(slot).jpg")
-      let temporary = destination.appendingPathExtension("tmp")
-      try? FileManager.default.removeItem(at: temporary)
-      try FileManager.default.copyItem(at: sourceURL, to: temporary)
-      try? FileManager.default.removeItem(at: destination)
-      try FileManager.default.moveItem(at: temporary, to: destination)
+      try self.publishPhotoAtomically(from: sourceURL, to: destination)
       return true
     }
 

@@ -3,7 +3,7 @@ export type Point = { x: number; y: number };
 export type Bounds = { x: number; y: number; width: number; height: number };
 export type Edge = { id: string; points: Point[]; exterior: boolean };
 export type Piece = { id: string; closedPath: string; points: Point[]; bounds: Bounds; anchor: Point; neighborIds: string[]; sharedEdgeIds: string[]; edges: { id: string; reversed: boolean }[]; area: number };
-export type PuzzleTemplate = { id: string; version: 1 | 2; shape: 'heart' | 'moon' | 'flower' | 'infinite'; count: number; viewBox: Bounds; outlinePath: string; outlineLength: number; referenceOutlinePath?: string; pieces: Piece[]; placementOrder: string[]; edges: Edge[] };
+export type PuzzleTemplate = { id: string; version: 1 | 2; shape: 'heart' | 'moon' | 'flower' | 'infinite' | 'diamond' | 'wreath'; count: number; viewBox: Bounds; outlinePath: string; outlineLength: number; referenceOutlinePath?: string; pieces: Piece[]; placementOrder: string[]; edges: Edge[] };
 export const FIXED_IDS = ['heart-5', 'heart-10', 'heart-20', 'moon-5', 'moon-10', 'moon-15', 'flower-6', 'flower-12', 'flower-18'] as const;
 export const TEMPLATE_VERSION = 1;
 const TAU = Math.PI * 2, STEPS = 72;

@@ -13,6 +13,11 @@ const { styles } = require('../styles/appStyles');
 const theme = require('../theme');
 const dates = require('../features/schedule/dateTimeUtils');
 const noop = () => {};
+test.each(['minimal','dark'])('B-1: 写真上の可読性バンドは%sのサーフェスを使う',mode=>{
+ const color=theme.getThemeTokens(mode).colors.surface;
+ const view=render(<PhotoReadableBand enabled color={color} testID="basic-band"><Text>写真上の文字</Text></PhotoReadableBand>);
+ expect(view.UNSAFE_getByType(SurfaceFade).props.color).toBe(color);
+});
 const palette = theme.getDesignCheckThemeTokens('cool');
 const now = new Date();
 const day = dates.dateKey(now);
@@ -117,8 +122,8 @@ test('横スクロールは続きがある時だけ右端をフェードし、�
 test('月表紙は月と件数、目標タイトルは目標カードに一度だけ。達成の瓶にも既存の実件数を表示', () => {
   const props = { designMode: 'chic', chicPalette: palette, chicPattern: 'plain', monthLabel: '2026年11月', state: { wishes: [{ id: 'w', title: 'アプリ完成', completed: false }], actions: [], review: {} }, onSaveState: noop, affirmations: [], affirmationCustomTexts: [], planTier: 'premium', onSaveAffirmation: noop, onDeleteAffirmation: noop, onSaveAffirmationCustomText: noop, onDeleteAffirmationCustomText: noop, onPremium: noop };
   const view = render(<WishScreen {...props} />);
-  const cover = within(view.getByTestId('wish-cover'));
-  expect(cover.getByText('2026年11月')).toBeTruthy(); expect(cover.getByText('叶えたいこと 1件　行動 0件')).toBeTruthy(); expect(cover.queryByText('アプリ完成')).toBeNull(); expect(view.getAllByText('アプリ完成')).toHaveLength(1);
+  const cover = within(view.getByTestId('wish-management-card'));
+  expect(cover.getByText('夢 1件　行動 0件')).toBeTruthy(); expect(cover.queryByText('アプリ完成')).toBeNull(); expect(view.getAllByText('アプリ完成')).toHaveLength(1);
   view.unmount();
   const vessel = render(<AchievementVessel tasks={[{ ...task, done: true, completedAt: now.toISOString() }]} designMode="chic" chicPalette={palette} />);
   expect(vessel.getByText('1個のできた！')).toBeTruthy();

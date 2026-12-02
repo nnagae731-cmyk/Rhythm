@@ -101,7 +101,7 @@ export const INTRO_CARDS: IntroCard[] = [
     id: 'vision',
     title: '叶えたいことを、\n少しずつ現実に',
     description: '理想を写真で眺めて、今日できる一歩へ。叶えた瞬間が、自分だけの作品になります。',
-    premiumNote: '無料でも写真とハート5の作品を楽しめます。表示はサンプルです。',
+    premiumNote: '無料でも写真とハート14枚の作品を楽しめます。表示はサンプルです。',
   },
   {
     id: 'records',
@@ -239,7 +239,7 @@ export const ONBOARDING_STEPS: Record<
   wish: {
     id: 'wish',
     title: '叶えたいことを、行動へ',
-    description: '叶えたいことは月5件まで広告なし。6件目からは広告1回で1件登録できます。一歩は無料で追加でき、叶えた写真は作品のピースになります。無料でもハート5の1作品を楽しめます。',
+    description: '叶えたいことは月5件まで広告なし。6件目からは広告1回で1件登録できます。一歩は無料で追加でき、叶えた写真は作品のピースになります。無料でもハート14枚の1作品を楽しめます。',
     actionLabel: '叶えたいことを見る',
   },
 
@@ -255,7 +255,7 @@ export const ONBOARDING_STEPS: Record<
     id: 'design',
     title: 'Rhythmを、自分らしく',
     description:
-      `Mono・Design・Photoから見た目を選べます。Premium対象には${PREMIUM_SUBSCRIPTION_LABEL}と表示します。`,
+      `基本デザインはMono・Design。写真はどちらにも添えられます。Premium対象には${PREMIUM_SUBSCRIPTION_LABEL}と表示します。`,
     actionLabel: 'デザインを見る',
   },
 

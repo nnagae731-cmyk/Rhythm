@@ -1,7 +1,7 @@
 jest.mock('@react-native-async-storage/async-storage',()=>require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
 jest.mock('expo-av',()=>({Audio:{}}));
 jest.mock('expo-notifications',()=>({...jest.requireActual('expo-notifications'),addNotificationResponseReceivedListener:jest.fn(()=>({remove:jest.fn()})),getPermissionsAsync:jest.fn(async()=>({status:'granted'})),getAllScheduledNotificationsAsync:jest.fn(async()=>[]),cancelScheduledNotificationAsync:jest.fn(async()=>{}),scheduleNotificationAsync:jest.fn(async()=> 'qa-notification'),setNotificationCategoryAsync:jest.fn(async()=>{}),setNotificationChannelAsync:jest.fn(async()=>{})}));
-jest.mock('react-native-google-mobile-ads',()=>({__esModule:true,default:()=>({initialize:jest.fn(async()=>{})}),BannerAd:()=>null,BannerAdSize:{BANNER:'banner'},TestIds:{BANNER:'test',REWARDED:'test'},AdEventType:{CLOSED:'closed',ERROR:'error'},RewardedAdEventType:{LOADED:'loaded',EARNED_REWARD:'earned'},RewardedAd:{createForAdRequest:jest.fn()}}));
+jest.mock('react-native-google-mobile-ads',()=>({__esModule:true,default:()=>({initialize:jest.fn(async()=>{})}),AdsConsent:{requestInfoUpdate:jest.fn(async()=>({canRequestAds:true,privacyOptionsRequirementStatus:'NOT_REQUIRED'})),loadAndShowConsentFormIfRequired:jest.fn(async()=>({canRequestAds:true,privacyOptionsRequirementStatus:'NOT_REQUIRED'})),getConsentInfo:jest.fn(async()=>({canRequestAds:true,privacyOptionsRequirementStatus:'NOT_REQUIRED'})),showPrivacyOptionsForm:jest.fn(async()=>{})},BannerAd:()=>null,BannerAdSize:{BANNER:'banner'},TestIds:{BANNER:'test',REWARDED:'test'},AdEventType:{CLOSED:'closed',ERROR:'error'},RewardedAdEventType:{LOADED:'loaded',EARNED_REWARD:'earned'},RewardedAd:{createForAdRequest:jest.fn()}}));
 jest.mock('expo-iap',()=>{const result={connected:false,products:[],subscriptions:[],availablePurchases:[],activeSubscriptions:[],fetchProducts:jest.fn(),requestPurchase:jest.fn(),finishTransaction:jest.fn(),getAvailablePurchases:jest.fn(),getActiveSubscriptions:jest.fn()};return {ErrorCode:{UserCancelled:'cancelled'},useIAP:()=>result};});
 const React=require('react');
 const {render,fireEvent,waitFor,act,cleanup}=require('@testing-library/react-native');
@@ -20,7 +20,9 @@ const App=require('../App').default;
 const oldPlan=process.env.EXPO_PUBLIC_RHYTHM_PLAN;
 const originalWrite=storage.setItem.getMockImplementation();
 beforeEach(async()=>{
+ AppState.currentState='active';
  process.env.EXPO_PUBLIC_RHYTHM_PLAN='free';await storage.clear();ads.RewardedAd.createForAdRequest.mockClear();
+ await storage.setItem('rhythm-store-entitlements-v1',JSON.stringify({version:1,premium:{checkedAt:Date.now(),grants:[]},design:{checkedAt:Date.now(),active:false}}));
  await saveRhythmState({tasks:[{id:'earned-save',title:'報酬保存の読込目印',done:false,category:'その他',priority:'中',bucket:'now'}],designMode:'chic',chicPattern:'dot'});
  await saveRewardedAccessState({...DEFAULT_REWARDED_ACCESS_STATE,premiumDesignTrial:{used:true,designId:null,expiresAt:null}});
  await storage.setItem(ONBOARDING_STORAGE_KEY,JSON.stringify({version:1,completed:{intro:'2026-01-01',todo:'2026-01-01'},firstRunStage:'done'}));

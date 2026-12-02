@@ -80,7 +80,7 @@ test('no ideal photo needs no placeholder/photo and retains no-photo achievement
  expect(v.queryByTestId('vision-celebration-photo')).toBeNull();expect(v.queryByRole('button',{name:'理想写真を使う'})).toBeNull();expect(v.getByRole('button',{name:'写真なしで達成する'})).toBeTruthy();
 });
 test('active and completed work use same large renderer; empty states do not invent records',()=>{
- let state=createVisionWork(emptyVisionState(),{id:'w',shape:'heart-5',name:'自分の作品',at:'2026-11-30T03:00:00Z'},'free');
+ let state=createVisionWork(emptyVisionState(),{id:'w',shape:'heart-5',name:'自分の作品',at:'2026-11-30T03:00:00Z'},'premium');
  const host={state,monthKey:'2026-11',commit:jest.fn(),pickPhoto:async()=>undefined};
  const v=render(<VisionArea host={host} showWorks onRequestClose={()=>{}} tier="free" designMode="minimal" onPremium={()=>{}}/>);
  expect(v.getByRole('progressbar',{name:'作品の進捗'}).props.accessibilityValue).toEqual({min:0,max:5,now:0});

@@ -20,9 +20,16 @@ type Props = {
   localizedPrice?: string;
   priceStatus?: 'loading' | 'ready' | 'unavailable';
   purchaseError?: string;
+  purchaseBusy?: boolean;
+  purchasePending?: boolean;
+  canMakePurchases?: boolean;
+  entitlementStatus?: string;
+  purchaseNotice?: string;
 };
 
-export function DesignCustomizeModal({ visible, designMode, chicPalette, purchased, premiumIncluded = false, onPurchase, onRestore, onPremium, onClose, onDismiss, onRewarded, rewardedAvailable = false, rewardedLabel = '広告を見て3日間使う', localizedPrice, priceStatus = localizedPrice ? 'ready' : 'unavailable', purchaseError }: Props) {
+export function DesignCustomizeModal({ visible, designMode, chicPalette, purchased, premiumIncluded = false, onPurchase, onRestore, onPremium, onClose, onDismiss, onRewarded, rewardedAvailable = false, rewardedLabel = '広告を見て3日間使う', localizedPrice, priceStatus = localizedPrice ? 'ready' : 'unavailable', purchaseError, purchaseBusy = false, purchasePending = false, canMakePurchases = true, entitlementStatus, purchaseNotice }: Props) {
+  const disabled = purchaseBusy || purchasePending || !canMakePurchases || priceStatus !== 'ready' || !localizedPrice;
+  const uncertain = entitlementStatus === 'failed' || entitlementStatus === 'checking' || entitlementStatus === 'not_checked';
   const theme = getThemeTokens(designMode, chicPalette?.id ?? 'cool');
   const colors = designMode === 'chic' && chicPalette
     ? { background: chicPalette.cardSurface, surface: chicPalette.surfaceSubtle, text: chicPalette.textPrimary, muted: chicPalette.textSecondary, border: chicPalette.border, accent: chicPalette.accent, accentSoft: chicPalette.accentSoft, onAccent: chicPalette.onAccent }
@@ -52,12 +59,13 @@ export function DesignCustomizeModal({ visible, designMode, chicPalette, purchas
             </View>
             <Text style={[styles.description, { color: colors.muted }]}>トップ画像・集中画面背景などのカスタマイズも利用できます。</Text>
             <Text style={[styles.price, { color: colors.accent }]}>{priceStatus === 'loading' ? '価格を取得中…' : localizedPrice ? `買い切り ${localizedPrice}` : '価格は購入画面で確認'}</Text>
+            {(purchaseNotice || uncertain) ? <Text accessibilityLiveRegion="polite" style={[styles.note, { color: colors.muted }]}>{purchaseNotice ?? '購入状態を確認できていません。未購入とは判定していません。購入の復元から再確認できます。'}</Text> : null}
             {purchaseError ? <Text style={[styles.note, { color: colors.muted }]}>App Storeの商品情報を取得できませんでした。時間をおいてもう一度お試しください。</Text> : null}
-            {!purchased && premiumIncluded ? <Text style={[styles.note, { color: colors.accent }]}>プレミアムで利用中。デザインカスタマイズは未購入です。</Text> : null}
+            {!purchased && premiumIncluded ? <Text style={[styles.note, { color: colors.accent }]}>{uncertain ? 'プレミアムで利用中。買い切りの購入状態は確認中です。' : 'プレミアムで利用中。デザインカスタマイズは未購入です。'}</Text> : null}
             {!purchased && rewardedAvailable && onRewarded ? <Pressable accessibilityRole="button" onPress={onRewarded} style={[styles.secondaryButton, { borderColor: colors.accent }]}><Text style={[styles.secondaryText, { color: colors.accent }]}>{rewardedLabel}</Text></Pressable> : null}
             {purchased ? <View style={[styles.purchased, { borderColor: colors.border, backgroundColor: colors.surface }]}><Text style={[styles.purchasedText, { color: colors.accent }]}>購入済み</Text></View> : <>
-              <Pressable accessibilityRole="button" onPress={onPurchase} style={[styles.primaryButton, { backgroundColor: colors.accent }]}><Text style={[styles.primaryText, { color: colors.onAccent }]}>{priceStatus === 'loading' ? '価格を取得中…' : localizedPrice ? `${localizedPrice}で買い切る` : '価格を確認して購入'}</Text></Pressable>
-              <Pressable accessibilityRole="button" onPress={onRestore} style={[styles.secondaryButton, { borderColor: colors.border }]}><Text style={[styles.secondaryText, { color: colors.accent }]}>購入を復元</Text></Pressable>
+              <Pressable accessibilityRole="button" disabled={Boolean(disabled)} accessibilityState={{disabled:Boolean(disabled),busy:purchaseBusy}} onPress={() => { if (!disabled) onPurchase(); }} style={[styles.primaryButton, { backgroundColor: colors.accent }]}><Text style={[styles.primaryText, { color: colors.onAccent }]}>{purchasePending ? '承認待ち' : purchaseBusy ? '確認中…' : !canMakePurchases ? '購入状態を確認中' : priceStatus === 'loading' ? '価格を取得中…' : localizedPrice ? `${localizedPrice}で買い切る` : '価格を確認して購入'}</Text></Pressable>
+              <Pressable accessibilityRole="button" disabled={purchaseBusy} accessibilityState={{disabled:purchaseBusy}} onPress={() => { if (!purchaseBusy) onRestore(); }} style={[styles.secondaryButton, { borderColor: colors.border }]}><Text style={[styles.secondaryText, { color: colors.accent }]}>購入を復元</Text></Pressable>
             </>}
             <Text style={[styles.premiumNote, { color: colors.accent }]}>プレミアムにはデザインカスタマイズの全機能が含まれます</Text>
             <Pressable accessibilityRole="button" onPress={onPremium} style={styles.linkButton}><Text style={[styles.linkText, { color: colors.accent }]}>プレミアムを見る</Text></Pressable>

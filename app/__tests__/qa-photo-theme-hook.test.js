@@ -29,11 +29,12 @@ beforeEach(()=>{
 });
 afterEach(()=>{cleanup();jest.restoreAllMocks();});
 
-test.each(['minimal','dark','chic'])('背景設定の成功時だけPhotoへ。元の色柄のsetterには触れない: %s', async mode => {
+test.each(['minimal','dark','chic'])('背景設定は背景だけ有効化し基本デザインを維持: %s', async mode => {
  const view=mount({initialDesignMode:mode});
  picker.launchImageLibraryAsync.mockResolvedValue({canceled:false,assets:[{uri:'file:///new.jpg',width:1000,height:600}]});
  await act(async()=>view.result.current.pickPhotoTheme('background'));
- expect(view.result.current.designMode).toBe('photo');
+ expect(view.result.current.designMode).toBe(mode);
+ expect(view.result.current.photoTheme.backgroundEnabled).toBe(true);
  expect(view.result.current.photoTheme.imageUri).toBe('file:///managed-background.jpg');
 });
 
@@ -60,13 +61,14 @@ test('トップ・集中の設定はモードを変えず、広告後の古いca
  expect(view.result.current.photoTheme.topImageUris.home).toBe('file:///managed-top-home.jpg');expect(view.result.current.designMode).toBe('minimal');
 });
 
-test('サンプルはライブラリ権限も管理ファイルコピーも不要、背景だけPhotoへ切り替える', async()=>{
+test('サンプルはライブラリ権限も管理ファイルコピーも不要、背景だけ有効化する', async()=>{
  jest.spyOn(Image,'resolveAssetSource').mockReturnValue({uri:'file:///bundle/texture.jpg',width:1280,height:640});
  const view=mount({planTier:'free',rewardedAccess:{...access(),...slotGrants(['home','background'],{sampleUnlocked:true,personalProgress:1,personalUnlockedUntil:null})}});
  await act(async()=>view.result.current.pickPhotoTheme('home',{sampleId:'flowers'}));
  expect(view.result.current.designMode).toBe('minimal');expect(view.result.current.photoTheme.samplePhotoIds.home).toBe('flowers');
  await act(async()=>view.result.current.pickPhotoTheme('background',{sampleId:'texture'}));
- expect(view.result.current.designMode).toBe('photo');expect(view.result.current.photoTheme.samplePhotoIds.background).toBe('texture');
+ expect(view.result.current.designMode).toBe('minimal');
+ expect(view.result.current.photoTheme.backgroundEnabled).toBe(true);expect(view.result.current.photoTheme.samplePhotoIds.background).toBe('texture');
  expect(picker.requestMediaLibraryPermissionsAsync).not.toHaveBeenCalled();expect(files.persistPhotoUri).not.toHaveBeenCalled();
 });
 

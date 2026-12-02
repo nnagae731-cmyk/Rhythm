@@ -101,7 +101,7 @@ async function guideReadyApp(){
  AppState.currentState='active';
  await saveRhythmState({tasks:[]});
  await storage.setItem(ONBOARDING_STORAGE_KEY,JSON.stringify({version:1,completed:{intro:'2026-01-01',design:'2026-01-02'},firstRunStage:'done'}));
- const view=render(<App/>);await waitFor(()=>expect(view.getByLabelText('タスクを追加')).toBeTruthy(),{timeout:10000});return view;
+ const view=render(<App/>);await waitFor(()=>expect(view.getByLabelText('タスクを追加')).toBeTruthy(),{timeout:10000});await waitFor(async()=>expect((await loadRhythmState()).widgetSize).toBeTruthy(),{timeout:10000});return view;
 }
 test('自動ToDo GUIDEを閉じても実操作完了にはせず、再起動でも繰り返さない',async()=>{
  let view=await guideReadyApp();const {OnboardingHint}=require('../features/onboarding/OnboardingHint');
@@ -113,13 +113,13 @@ test('自動ToDo GUIDEを閉じても実操作完了にはせず、再起動で�
 },60000);
 test('ToDoの保存確認後にだけGUIDE完了を記録する',async()=>{
  const view=await guideReadyApp();fireEvent.press(view.getByLabelText('タスクを追加'));
- act(()=>view.UNSAFE_getAllByType(TaskModal).find(m=>m.props.visible).props.onSave('保存成功の確認','その他','中'));
+ act(()=>{void view.UNSAFE_getAllByType(TaskModal).find(m=>m.props.visible).props.onSave('保存成功の確認','その他','中');});
  await waitFor(async()=>expect((await loadRhythmState()).tasks.some(t=>t.title==='保存成功の確認')).toBe(true),{timeout:10000});
  await waitFor(async()=>expect((await savedIntro()).completed.todo).toBeTruthy());expect((await savedIntro()).completed.design).toBe('2026-01-02');
 },60000);
 test('ToDoの本体保存失敗はGUIDE完了にせず、他の完了日時も保持する',async()=>{
  const view=await guideReadyApp();const save=jest.spyOn(require('../storage/rhythmStorage'),'saveRhythmState').mockRejectedValue(Error('root write failed'));
- fireEvent.press(view.getByLabelText('タスクを追加'));act(()=>view.UNSAFE_getAllByType(TaskModal).find(m=>m.props.visible).props.onSave('保存失敗の確認','その他','中'));
+ fireEvent.press(view.getByLabelText('タスクを追加'));act(()=>{void view.UNSAFE_getAllByType(TaskModal).find(m=>m.props.visible).props.onSave('保存失敗の確認','その他','中');});
  await waitFor(()=>expect(save).toHaveBeenCalled(),{timeout:10000});await act(async()=>{await Promise.resolve();});
  expect((await savedIntro()).completed.todo).toBeUndefined();expect((await savedIntro()).completed.design).toBe('2026-01-02');
 },60000);

@@ -6,6 +6,29 @@ const { getDesignCheckThemeTokens } = require('../theme');
 const { styles } = require('../styles/appStyles');
 afterEach(() => { cleanup(); jest.restoreAllMocks(); });
 
+test.each(['minimal', 'dark', 'chic'])('背景解除は有効時のみ・適用先によらず表示しdismiss後に一度だけOFFにする: %s', designMode => {
+  jest.replaceProperty(Platform, 'OS', 'ios');
+  const onBackgroundEnabled = jest.fn(), onRemove = jest.fn(), onClose = jest.fn();
+  const photoTheme = { backgroundEnabled: true, imageUri: 'file:///background.jpg', topImageUris: { home: 'file:///home.jpg' } };
+  const props = { visible: true, initialTarget: 'home', photoTheme, designMode, onClose, onPick: jest.fn(), onAdjust: jest.fn(), onRemove, onBackgroundEnabled, canChooseWithoutReward: () => true };
+  const view = render(<PhotoEntrySheet {...props} />);
+  expect(view.getByText('写真を変更する')).toBeTruthy();
+  expect(view.getByLabelText('トップ画像を外す')).toBeTruthy();
+  const remove = view.getByLabelText('背景写真を外す');
+  fireEvent.press(remove); fireEvent.press(remove);
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(onBackgroundEnabled).not.toHaveBeenCalled();
+  act(() => view.UNSAFE_getByType(Modal).props.onDismiss());
+  act(() => view.UNSAFE_getByType(Modal).props.onDismiss());
+  expect(onBackgroundEnabled).toHaveBeenCalledTimes(1);
+  expect(onBackgroundEnabled).toHaveBeenCalledWith(false);
+  expect(onRemove).not.toHaveBeenCalled();
+  view.rerender(<PhotoEntrySheet {...props} photoTheme={{ ...photoTheme, backgroundEnabled: false }} />);
+  expect(view.queryByLabelText('背景写真を外す')).toBeNull();
+  expect(view.getByText('写真を変更する')).toBeTruthy();
+  expect(view.getByLabelText('トップ画像を外す')).toBeTruthy();
+});
+
 test('設定中の写真の操作はサンプル一覧より前にまとまり、再調整はdismiss後に選択枠へ進む', () => {
   jest.replaceProperty(Platform, 'OS', 'ios');
   const onAdjust = jest.fn(), onClose = jest.fn();

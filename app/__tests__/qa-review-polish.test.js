@@ -9,9 +9,9 @@ afterEach(cleanup);
 
 test.each(['00:00', '00:30', '12:00', '23:45'])('通知時刻%sを編集しても時・分を変更せず表示する', time => {
   const view = render(<AffirmationSettingsCard compact affirmations={[{ id: 'a', text: '好きな言葉', time, enabled: true }]} customTexts={[]} designMode="minimal" planTier="premium" onPremium={() => {}} onSave={() => {}} onDelete={() => {}} onSaveCustomText={() => {}} onDeleteCustomText={() => {}} styles={{}} />);
-  fireEvent.press(view.getByText('管理する ›'));
-  fireEvent.press(view.getByLabelText('「好きな言葉」を編集'));
-  fireEvent.press(view.getByText(`通知時刻 ${time}`));
+  fireEvent.press(view.getByLabelText('アファメーションを管理'));
+  fireEvent.press(view.getByLabelText('「好きな言葉」のメニュー')); fireEvent.press(view.getByText('編集'));
+  fireEvent.press(view.getByLabelText(`通知時刻 ${time}`));
   const selected = view.UNSAFE_getByType(DateTimePicker).props.value;
   expect([selected.getHours(), selected.getMinutes()]).toEqual(time.split(':').map(Number));
 });

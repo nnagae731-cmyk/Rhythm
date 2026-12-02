@@ -1,5 +1,93 @@
 # Rhythm Full Handoff
 
+## 2026-12-02 訂正: 背景6種類は無料のみ・Premium17種類を復元
+
+直前に両プランを6種類へ絞ったのは解釈違い。creationDesignの抽選候補をPlanTierで分離し、無料はdesign4＋mono2=6、Premiumはdesign15＋mono2=17。本体VisionAreaと保存なし統合プレビューから必須tierを渡す。保存側でも新規Freeは6候補に検証するが、読込/既存作品/更新/写真追加の背景は変更しない。無料ハート14/1枠・Premium形状・写真・モーション・額サムネイル・瓶はそのまま。保存形式/復元/移行/StoreKit/共通状態の変更なし。
+
+関連5 suites/156 tests、型/diff PASS。Premium15候補到達・mono無抽選・各プランの本体呼出し・既存Premium背景の降格/復元保持を追加検証。全件/JS exportは候補修正のみ・保存形式不変のため直前の完走結果を保持し再実行しない。本体Metro8086の最新JS200（Free/Premium別候補と保存検証マーカー確認）、プレビュー8109再起動。ブラウザ目視/実機は未確認。Native/依存/Build/commit/push/初期化なし。既存差分保持、実機承認待ち。
+
+## 2026-12-02 最新: Vision作成UI・無料ハート14・背景6種類（実機承認待ち）
+
+最新指示は docs/vision-creation-final.md。作成画面は任意の名前・実配置から描くカラフルな空の額サムネイル・固定作成ボタンに整理。写真サンプル/背景選択/演出選択は本体作成UIにない。無料は新規ハート14枚のみ/計1作品、Premiumは新3固定形状＋無限。無料にも自動背景を適用。背景は星屑/花束/クラシックサテン/クリスタルの4点からdesignで1回抽選、mono Light/Darkは専用各1点。保存失敗再試行でもID/背景/開始日時を維持。背景ID/既存保存形式は同じ、写真保護・旧作品・無限・モーション・メッセージは維持。旧ハート5は新規無料作成不可、既存の場合のみ従来の閲覧/制作継続可。古い17背景IDは読取用に保持。ユーザーはリセット可としたが実機データの初期化は実施していない。
+
+確定仕様で全件137 suites/2550 tests PASS、関連5 suites/192 tests PASS、型・iOS JS export・diff/host構文PASS。本体Metro8086 iOS JS200（額/無料14/自動背景マーカー確認）、保存なし本体プレビュー8109起動/320px応答200。ブラウザ目視/実機デザイン・Safe Area・指操作・拡大文字・FPS/メモリは未確認。Premium紹介とGUIDEの旧ハート5/全10方式は文言のみ更新。瓶の全件完了セレモニー/通常瓶/中断差分・他の既存改修は変更せず保持。Native/依存/Build/commit/push/公開なし。実機承認待ちで停止。過去の無料5・手動17背景の記述は履歴。
+
+## 2026-12-02 Vision承認14背景・新形状の本体統合（花3種再制作）
+
+本体VisionAreaに新IDのハート14/ダイヤ9/リース12と背景選択、既存Crop、保存成功後の共通Native Driver演出、作品閲覧を接続。14 SVG定義は原本一致、花3点のみボタニカル/押し花/透過花弁へ変更。旧9 ID/v1/v2・無限座標・写真保存/参照・取り消し・KVS除外・Freeハート5/1枠/同時1作品を保持。backgroundId任意追加、旧作品への自動書換えなし。新背景/形状は既存Premium判定、Free提供拡大は未承認。monoは光のみ、カードリボン廃止と瓶の小リボンは維持。Wish写真背景の不採用案は実装しない。
+
+新規62 tests、最終関連6 suites/164 tests PASS。全体136 suites/2521 testsを1回実行し135 suites/2520 tests PASS、既存の画像0件にgetAllを使うテスト1件をqueryAllへ修正して上記関連実行で再PASS。重複全件実行なし。型・最終iOS JS export・差分/host構文PASS。Metro8086本体iOS JS200、保存なし本体統合プレビュー8109起動。ブラウザゲート回避なし、ブラウザ目視/実機の花審美性・Safe Area・性能は確認待ち。詳細docs/vision-artwork-integration.md。Native/依存/Build/commit/pushなし。実機承認待ちで停止。
+
+## 2026-12-02 ギンガム1/2カード装飾を全廃（最新指示）
+
+実機確認後の方針変更でB/C Decorationをnull化、カード右上/左下とも描画なし。既存呼出し口・カード/柄/配色/瓶配置は不変。SatinRibbonは型importのみで本体実行時に読み込まず、SVG/PNG/比較素材は復旧用保持。瓶/宝石/瓶の小リボン・Vision Ribbon6背景を維持。Preload撤去状態を維持。関連8 suites/179 tests・型/差分PASS。Metro8086本体iOS JS200、カードSVGなし/jar-ribbonあり/旧bowPNG・Preloadなし確認。新しい本体iPhone表示は再確認待ち。全件/export/Build/commit/pushなし。詳細docs/gingham-satin-ribbon-integration.mdの最新節を優先。ここで停止。
+
+## 2026-12-02 ギンガム1/2・承認済み右上SVGの本体反映
+
+経営者が比較プレビュー実機で右上SVGを承認。B/C本体を共通SatinRibbonDecorationへ接続、承認寸法、左下帯全廃、Appの両PNG Preload import/mount停止。PNG4原本は残し旧比較をpreview専用Legacyへ隔離。瓶82×78/宝石/瓶の小リボン/テーマ/柄/カード/写真Glass/権利/セレモニー無変更。関連8 suites/178 tests（新規31）/型/差分PASS、Metro8086のiOS JS bundle200で本体SVG有・Preload/旧bowPNG/DraftPreviewなし確認。本体iPhone再確認・性能は未確認。全件/export/Build/commit/push/依存/Nativeなし。詳細docs/gingham-satin-ribbon-integration.md。Vision刷新は未着手、本体実機QA待ち停止。
+
+## 2026-12-02 Vision刷新・ギンガムSVG調査/独立比較（Step1/2で停止）
+
+添付ZIP21SVG/17PNG/README/HTML確認、原本はworkspace design-draft-review。PNG4点alpha/contain実測・寸法提案、瓶82×78不変。preview専用app/previews/designDraftと既存host/client接続のみ、PNG/SVG同枠/調整案、17背景/新3形状/既存heart5・無限の実部品比較をLAN8108で配信。NativeDriver候補・静的memo・skip/background/reduced/cleanup、個別34演出の完成ではない。関連1 suite/10 tests・型/diff/構文PASS。ブラウザゲートで目視拒否、回避なし、性能/実機/最終寸法未確認。App/リボン本体/preload/瓶/セレモニー/Vision幾何・保存・課金は未変更。無料新範囲/背景保存/新shape IDは提案のみ。詳細docs/vision-ribbon-design-draft-review.md。Build/commit/pushなし。承認前の本番置換禁止、ここで停止。
+
+## 2026-12-02 Wish・アファメーション最終UI試作（実機承認待ち）
+
+言葉最大1件/管理アイコン、3画面縮小、AI共有を追加隣/履歴月右/小件数、Free compact固定/Premium一体アイコン。両形式横ページングを実測幅・gap0・snap・44pt前後ボタンで試作、compact旧縦一覧との比較を既存host8107へ。保存/controller handler/通知/課金/写真/ToDo/B-2共通Header/Nav/演出は不変。ブラウザは承認処理の利用制限で未目視、回避/繰返しなし。HTTP200・Metro8086 running。関連検証結果は最終報告参照。詳細docs/wish-affirmation-final-ui.md。Build/commit/push/依存/Nativeなし、実機承認待ち停止。
+
+## 2026-12-02 Wish・アファメーションUI（実機承認待ち）
+
+Wishトップ写真表示を実登録の言葉最大2件へ（写真データ保持）、件数/AI共有/履歴/表示切替を再配置。管理は既存Modal内list/editor/choose、既存controller保存handler不変。B-2共通surface使用、App保存/通知/20件/重複時刻/権利/テンプレート/ヘッダー/nav不変。関連15 suites/302実行tests PASS（新規58、Rootの無関係52はskip）、型/diff/host構文PASS。全件/export省略。実コンポーネントの既存host LAN8106、6テーマ/背景/件数/320px/失敗/Free-Premium比較、ブラウザ確認済み。実機/実通知/VO/拡大文字/性能は未確認。現Settingsに専用入口は元から無し、新設していない。既存差分保持、Native/依存/Build/commit/pushなし。詳細 `docs/wish-affirmation-ui.md`。ここで承認待ち停止。
+
+## 2026-12-02 Phase B-2 Step 2・3（全画面展開・実機承認待ち）
+
+Step1は経営者実機7項目OKで正式承認。承認済みHeader/20pt fade/Light95%+6%veil/Dark・design/Nav/カメラ値を保持し、表示contextを全5タブのメインスクロールへ。予定4サブタブ、分析3サブタブ・履歴、Wish/作品、設定見出し/Disclosure、主要確認面の可読性。RootのPremium/写真処理/演出を一括変更せず、保存/権利/通知/同期不変。Photo ON時だけScrollView表示領域を既存Navのbottom+height（82/88pt）手前で止めて背後と下端の文字流入を防止、Nav形/色/位置は不変、末尾padding24ptへ。Wishのmono不透明画面背景と二重末尾余白もPhoto ONだけ解除。18 suites/368 tests（追加12）PASS、最後のWish背景補正後App/Vision32件再確認、型/diff/host構文PASS。全件/export省略。既存host photo-glassを全タブへ拡張、LAN8105、起動session30693、Metro8086応答。390px 6系統×海/夜景/花×8画面144描画、最終版320px48状態+OFF8状態、代表目視、作品サンプル/予定編集/設定通知/末尾スクロール確認。実OS Safe Area/時計/指操作/拡大文字/性能/実メンバーフィルター等は実機QA。設定の課金確認失敗は隠さず別QA。既存差分/Native/承認済みToDo等保持、依存/Build/commit/push/公開なし。詳細docs/photo-glass-full-rollout-b2.md。実機承認待ち、B3以降へ進まない。
+
+## 2026-12-02 Phase B-2最終統合 Step 1（ToDoデザイン承認待ち）
+
+実機承認のDark/designカード・Nav/カメラを保持。共通PhotoFixedHeader/BackdropでSafeArea上端から固定ヘッダーまで背面連続、下端20ptのみSurfaceFade。Root/appとheaderのonLayout値だけで範囲算出、スクロール連動なし。旧レイアウト辺を透明にし高さ/位置/44pt維持、角丸/可視枠/影なし。StatusBarの既存styleを背面色へ接続、OS実表示は未確認。Lightは無彩色#F3F4F6のcard95%/quiet94%/control96%と薄い6%veil、Blueインジケーター/グラフ維持、文字Blue濃色補助。全テーマのチェック/グラフ/外側説明可読性、共有ToDoの補助面のみ。共有動作や保存/権利/通知/写真/瓶/Visionは無変更。関連8 suites/183 tests（追加35）・型/diff/host構文PASS。比較host8104、実機確認版tokensをpreview専用固定、本番部品・同一データ/写真/サイズで6系統×4写真の描画確認、代表スクショ目視、320px、内側scroll固定/同じheader高を確認。ブラウザSafeArea44ptは空の検証枠でOS時計等は描画しない。外部CC0森林参照はworkspaceのみ、app素材追加なし。Metro8086応答、全件/export省略。設定のプラン確認失敗は別課金QAとして記録し隠さない。既存103差分の欠損0、対象外を保持。依存/Native/Build/commit/push/公開/課金なし。詳細docs/photo-glass-final-step1.md。Step1承認待ちで停止、他4タブ・Step2/3・B3/C/Dは未着手。
+
+## 2026-12-02 Phase B-2本体：共通面・ToDo先行（デザイン承認待ち）
+
+カメラ追加修正はユーザー実機3項目OKで正式承認。今回はカメラ/写真メニューを変更せず、PhotoGlassの6面（header/card/quiet/control/nav/modal）をToDoの実背景表示中にのみ接続。写真全体ベール/見出しfadeの二重適用を解消、日付/タブ/カード/外側の文字/操作/ナビ/ToDo入力の面を統一、OFFは従来へ。Header/Nav/TaskModalは明示prop、Home以下は表示専用contextなので他タブ・Premium/Guide/Visionへ漏らさない。保存/権利/写真/瓶/演出不変。関連9 suites/132 tests（追加19）PASS、最終色整理後専用16件再確認、型/diff/host構文PASS。ブラウザ9組（3系統×海/夜景/花）、寒色320px、カード/ナビ/入力/OFF目視。既存host photo-glass・LAN8103、本番部品・架空ToDo・同梱写真＋外部CC0夜景参照（app素材追加なし）。Metro8086応答確認。全件/export省略、依存/Native/Build/commit/pushなし。既存96差分の欠損0、承認済みPhotoEntry/PhotoCameraSurfaceを含む対象外は保持。全画面接続計画と残タブの未適用をdocs/photo-glass-todo-phase-b2.mdへ明記。実機SafeArea/指操作/性能/B1 OFF→ON crop未確認。ToDo承認前は他タブへ展開しない。
+
+## 2026-12-02 Photo B-2追加：カメラの半透明サーフェス（確認待ち）
+
+Appの実表示背景URIを表示専用PhotoCameraSurfaceProviderへ。既存PhotoTopEntry/PhotoEntryButtonのみ90%テーマsurface＋高コントラストicon/境界、44pt以上。OFFは元style、操作/位置アンカー/メニュー/保存/権利不変。既存host photo-cameraモード、LAN8102に本番HomeScreen/TodayWinStrip/Header/カメラの同一写真・データ左右比較、320/390px・3系統/暖寒色・海/カフェ/花・top有無。hostのabsoluteFillObject/SVG stop属性漏れも補正。本体の他サーフェス調整は未着手。関連4 suites/49 tests（追加12）、型/差分/スクリプト構文PASS、Metro8086 HTTP200。ブラウザ目視Light/Dark/design暖色/320px/top有確認、実機・暗い夜景・SafeArea/指操作・B1 OFF→ON crop未確認。全件/export省略。既存差分保持、依存/Native/Build/commit/pushなし。詳細docs/photo-camera-surface-b2.md。カメラ追加修正の確認待ち。
+
+## 2026-12-02 Photo B-1追加：カメラメニューから背景解除（実機確認待ち）
+
+PhotoEntrySheetに背景が明示ONのときだけ「背景写真を外す」を表示。適用先の選択にかかわらず利用可能。既存dismiss排他経路を経て、設定画面と共通のbackgroundEnabled更新callbackへ接続。URI/crop/適用先/配色/基本デザイン/権利は無変更。トップ画像の既存「写真を変更する」「トップ画像を外す」は重複追加せず維持。関連3 suites/54 tests PASS（追加6件）、型/diff PASS。Metro8086応答確認。実機で解除→再起動→既存設定から再適用し切り抜き位置保持を確認する。B-2ガラス風は未着手。既存差分保持、依存/Native/Build/commit/pushなし。今回変更はApp.tsx、PhotoEntry.tsx、関連テスト3ファイルと本節のみ。実機確認待ちで停止。
+
+## 2026-12-02 Photo基本デザイン分離 Phase B-1（実機・承認待ち）
+
+基本stateをBasicDesignMode（mono/design）へ。Photoは旧読込/試着intentだけに残し、背景設定・広告/試着後適用で基本デザインを変更しない。photoTheme.backgroundEnabledの明示ON/OFF、URI/crop/適用先/色/権利は保持。共通parse境界で旧Photo→chic＋従来placement由来の背景状態、ローカル/iCloud同規則。旧外観専用profileなし。設定の基本2択と写真カスタマイズを分離、mono Darkの既存可読性バンドと試着外枠にmono色。GUIDEは説明だけ変更。保存queue/参照保護/期限/Widget独自style/Live Activity/StoreKit/Nativeは維持。
+
+追加33件。全件127 suites/2283 testsを1回実行、旧UI期待値2件を更新し該当2 suites/84件再実行PASS、未解消失敗0。最終試着配色は関連2 suites/55件/型PASS、最新iOS JS export1266 modules/35 assets・diff PASS。既存72差分のうち今回対象6ファイル以外66はhandoff追記前にハッシュ一致・欠損0を確認。操作プレビュー既存settings host LAN8101（320/390px×3基本デザインの操作、旧Photo復元、画像/HTML200確認）、本体Metro8086 Development広告/CloudKit Developmentで起動。ブラウザ目視/iPhone・実同期/権利期限/性能は未確認。ガラス風最終調整/瓶/Vision品質/Premiumビジュアル/性別/新素材/TelemetryDeckは未着手。依存/Native/Build/commit/push/deployなし。詳細 `docs/photo-basic-design-phase-b1.md`。承認待ち停止。
+
+## 2026-12-02 実機QA改善 Phase A（承認待ち）
+
+A-1〜4のみ。実取り込みModal本文をCalendarImportPanelに表示抽出しPremium/安全サンプルと共用、旧出発プレビュー/fallbackを解消。Free集中に11pt鍵/簡潔説明/既存案内hint、controller不変。カレンダーは月内最大帯段/超過行で全週高を統一、記録/割当/集計不変。設定共有は同一openSettingsの2入口をグループ管理1つへ、人数/同期を表示、基盤不変。既存host qa-aの本番部品操作プレビューLAN8097、実機用Metro8086起動。関連13 suites/323 tests（追加13）、最終表示部分3 suites/81 tests再確認、型/差分/構文PASS。4テーマ/320px render-state確認、ブラウザ接続不可で目視/iPhone未検証。サブタブ切れは通常ScrollView構造を確認したが実機再現不明、修正せず保留。既存56差分を保持（対象3ファイル以外53ハッシュ一致・欠損なし、handoff追記前）。全件/export省略、Native/依存/SDK/Build/commit/push/deployなし。原因/全変更ファイル/比較手順/未確認はdocs/device-qa-phase-a.md。承認待ち停止。
+
+## 2026-12-02 最新working treeのDevelopment Build成功（実機QA待ち）
+
+ユーザーが未commit最新差分のiOS Build1回を承認。全件125 suites/2238 tests・型・Development iOS JS export1263 modules/35 assets/4,995,602 bytes・差分PASS。development-widget/internal、freeze-credentials、Build 320bb098-b0db-40d4-b703-10334ff736c5はFINISHED、再Buildなし。完成IPAを直接検査しGADDelayAppMeasurementInit=true/GoogleテストApp ID、atomic stage/methodシンボル収録、Xcode Widget/Module SwiftCompileとARCHIVE SUCCEEDEDを確認。前回IPAとProfile/証明書/実機2台/実署名Entitlementsが一致、CloudKit Developmentを維持（AdHocのAPNs productionとは別）。既存Live Activity周辺の非阻害警告は残し無断修正なし。既存55差分はBuild後ハッシュ全一致、機能コード変更なし。インストール/故障注入/実通知/Sandbox/性能は実機未確認。Metro本体LAN8086起動。URL/IPA/QR用途/接続手順/Phase1〜4・UIの実機QAは docs/development-checkpoint-20261202.md。commit/push/依存SDK更新/Production公開なし。実機確認待ちで停止。
+
+## 2026-12-02 Premium予定価格500/4000円の整合性確認（承認待ち）
+
+Phase3/4はユーザー承認済み。新価格は月500/年4000円、月換算約333.33円/約33%。本番は既存StoreKit実価格/動的計算で対応済みのため無変更。プレビュー・3関連テストfixture・既存資料だけ更新、旧価格実取得を新価格へ上書きしない回帰と標準プレビュー2件追加。関連7 suites/137 tests、型/差分PASS。全件/exportは表示サンプルのみのため省略。掲載下書き/ホームページ/GUIDEに旧価格固定値なし、価格以外の古い説明は別件として報告。App Store Connect/配信版/実機価格は未確認・未変更。既存差分・買い切り価格・商品ID/期間/課金権限/広告/デザインを保持。Native/依存/Build/commit/push/deployなし。手動価格変更手順/変更ファイル/未確認事項は docs/premium-price-consistency-20261202.md。承認待ち停止。
+
+## 2026-12-02 Phase 3残項目・Phase 4（承認待ち）
+
+ユーザー承認の2項目のみ。広告SDK16.4.0のExpo pluginスキーマに従い、app.config.jsのdev/prod両分岐へdelayAppMeasurementInit:true。実introspectionのDevelopment/明示Production/EAS production profileの3条件でGADDelayAppMeasurementInit=true・既存ID等を確認。新Productionバナー/全画面は無効のまま。Widgetの共有/種類別/affirmation画像は同一ディレクトリUUID stageへcopy→sync/close→Darwin.rename、宛先事前削除なし。writer/snapshot cleanup間のlock、stage整理。関連App連携でcopy失敗時も旧画像名を参照してcleanupから保護し、他のmetadata/権限は最新へ更新、失敗画像URIは未同期・結果unavailableとして再試行可能。最終125 suites/2236 tests PASS（追加17：config4/Swift source contract10/App+Native mock3）、型/iOS JS export1263 modules・35 assets・4,995,604 bytes/差分PASS。Swiftコンパイル、APFS実書込/故障注入/読込競合、実IPA反映/計測開始は未確認。既存46差分を保持、元写真/保存形式/App Group/Small・Medium仕様は維持。ATT/SDK更新/依存/他Native/Build/commit/push/privacy deployなし。詳細・変更ファイル・失敗挙動・実機QAは docs/release-quality-phase4.md。次へ進まず承認待ち停止。
+
+## 2026-12-01 リリース前品質改善 Phase 3（JS/公開元検証完了・Native設定承認待ち）
+
+Phase 2の自動検証はユーザー承認済み、Sandbox実機は最終Build後。Phase 3はP1-2/P1-6のみ。広告SDK16.4.0/宣言GMA iOS13.5.0・UMP3.1.0の実ソース/APIとGoogle/Apple公式資料を照合。共通adConsentの5状態/single-flight、Productionリワードの取得・JS初期化前canRequestAds、必要フォーム/失敗理由/再試行/設定見直し/背景・Modal・購入・GUIDE競合抑止を接続。設定離脱後のフォーム抑止も本番Appテスト。NPAを同意やATTの代替にしない。EARNED/receipt・Premium・頻度・Production新バナー/全画面無効を維持。privacy.html元ファイルをKVS/CloudKit/個人共有/写真Vision/削除/広告/購入/外部送信へ整合、公開URL取得不可・未デプロイ。最終124 suites/2219 tests全PASS（追加23）、型/JS export1263 modules・35 assets/4,995,506 bytes/差分・新規末尾空白PASS。Native自動計測遅延は動的configのdelayAppMeasurementInit未設定（plugin既定false）で、JSのみでは保証不可。Native設定1点の変更は未承認のため未実施、P1-2全体を完全完了とは扱わない。ATT/AdMob管理画面・App Privacy申告・地域別同意/広告/背景/実IPAは未確認。全既存差分を保持、Native/SDK更新/依存/Build/commit/push/deployなし。詳細・全変更ファイル・公式参照・必要承認・QAは docs/release-quality-phase3.md。承認待ちで停止しWidget Native等へ進まない。
+
+## 2026-12-01 リリース前品質改善 Phase 2（承認待ち）
+
+P1-4/P1-5のみ。現行expo-iap3.3.1/OpenIAP Apple1.3.5のインストール済み公開API/内部catch/Native wrapperを照合。hookのvoid正常終了を取得成功とせず、直接取得と5状態/実期限/猶予期限/独立小容量cacheへ。起動/復帰/購入/復元/期限/foreground定期照合、single-flight/世代ガード。Premium/買い切り/復元共通mutex、SKU/要求自身の取引ID、保留/未確認、90秒caller決着と未終了Native lock保持、finish重複防止。紹介デザイン/価格・制限を維持し状態表示のみ接続。最終123 suites/2196 tests全PASS（追加45）、型/本体iOS JS export1262 modules・35 assets・4,986,030 bytes/差分・新規末尾空白PASS。初回旧価格未取得fixture1件の失敗は条件修正後に全件再実行して解消。Phase 1/Vision/Premium/onboarding/GUIDE等保持、Native/SDK更新/依存/Build/commit/pushなし。実決済/更新失効/猶予/返金/承認待ち/Apple ID/オフライン復帰はSandbox実機未確認。詳細・全変更ファイル・制約は docs/release-quality-phase2.md。次フェーズへ進まず承認待ち停止。
+
 ## 2026-12-01 オンボーディング・GUIDE最終調整（自動検証完了・承認待ち）
 
 初回5枚を指定の価値へ更新、本番部品を既存設定プレビューと共有。キー/既存完了日時を保持してshown/confirmed/dismissed補助記録を追加。旧自動連続ツアーを外し、必要なToDo登録/集中だけ自動、残りは設定→使い方の既存定義ライブラリで再表示。実操作は保存/開始成功、説明型は明示確認に分離。デザイン初回も本体保存後に初回フラグを確定。競合抑止/Reduce Motion/テーマを整理。全件116 suites/2131 tests PASS（今回31件追加）、全件後のGUIDE専用復元UI/親シート終了処理は関連7 suites/95 tests再確認PASS。型/最終iOS JS export1258 modules・35 assets/差分・新規空白PASS。既存settingsモードLAN8094の3テーマ/320px状態/5枚遷移/画像HTTP200確認。ブラウザ目視/iPhone QAは未確認。Vision/Premium差分は保持。詳細・全GUIDE条件・プレビュー・実機QAは docs/onboarding-guide-final.md。Native/依存/Build/commit/pushなし。承認待ちで停止。

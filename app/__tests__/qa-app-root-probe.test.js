@@ -1,7 +1,7 @@
 jest.mock('@react-native-async-storage/async-storage',()=>require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
 jest.mock('expo-av',()=>({Audio:{}}));
 jest.mock('expo-notifications',()=>({...jest.requireActual('expo-notifications'),addNotificationResponseReceivedListener:jest.fn(()=>({remove:jest.fn()})),getPermissionsAsync:jest.fn(async()=>({status:'granted'})),getAllScheduledNotificationsAsync:jest.fn(async()=>[]),cancelScheduledNotificationAsync:jest.fn(async()=>{}),scheduleNotificationAsync:jest.fn(async()=> 'qa-notification'),setNotificationCategoryAsync:jest.fn(async()=>{}),setNotificationChannelAsync:jest.fn(async()=>{})}));
-jest.mock('react-native-google-mobile-ads',()=>({__esModule:true,default:()=>({initialize:jest.fn(async()=>{})}),BannerAd:()=>null,BannerAdSize:{BANNER:'banner'},TestIds:{BANNER:'test',REWARDED:'test'},AdEventType:{CLOSED:'closed',ERROR:'error'},RewardedAdEventType:{LOADED:'loaded',EARNED_REWARD:'earned'},RewardedAd:{createForAdRequest:jest.fn()}}));
+jest.mock('react-native-google-mobile-ads',()=>({__esModule:true,default:()=>({initialize:jest.fn(async()=>{})}),AdsConsent:{requestInfoUpdate:jest.fn(async()=>({canRequestAds:true,privacyOptionsRequirementStatus:'NOT_REQUIRED'})),loadAndShowConsentFormIfRequired:jest.fn(async()=>({canRequestAds:true,privacyOptionsRequirementStatus:'NOT_REQUIRED'})),getConsentInfo:jest.fn(async()=>({canRequestAds:true,privacyOptionsRequirementStatus:'NOT_REQUIRED'})),showPrivacyOptionsForm:jest.fn(async()=>{})},BannerAd:()=>null,BannerAdSize:{BANNER:'banner'},TestIds:{BANNER:'test',REWARDED:'test'},AdEventType:{CLOSED:'closed',ERROR:'error'},RewardedAdEventType:{LOADED:'loaded',EARNED_REWARD:'earned'},RewardedAd:{createForAdRequest:jest.fn()}}));
 jest.mock('expo-iap',()=>{const result={connected:false,products:[],subscriptions:[],availablePurchases:[],activeSubscriptions:[],fetchProducts:jest.fn(),requestPurchase:jest.fn(),finishTransaction:jest.fn(),getAvailablePurchases:jest.fn(),getActiveSubscriptions:jest.fn()};return {ErrorCode:{UserCancelled:'cancelled'},useIAP:()=>result};});
 const React=require('react');
 const {render,cleanup,waitFor,fireEvent,act}=require('@testing-library/react-native');
@@ -14,6 +14,19 @@ const Notifications=require('expo-notifications');
 // Load/transpile the production dependency tree during suite setup, not
 // inside the first UI scenario's timeout (especially on a cold Windows run).
 require('../App');
+
+test.each([['登録上限',20,'22:00','登録上限に達しています'],['重複時刻',1,'00:00','別の通知時刻を選択してください']])('アファメーションの保存境界：%sをUI再構成後も維持',async(_name,count,time,message)=>{
+ const previous=process.env.EXPO_PUBLIC_RHYTHM_PLAN;process.env.EXPO_PUBLIC_RHYTHM_PLAN='premium';
+ try {
+  await storage.clear();const records=Array.from({length:count},(_,i)=>({id:'cap-'+i,text:'保持する言葉 '+i,time:String(i).padStart(2,'0')+':00',enabled:false,createdAt:'2026-12-01T00:00:00.000Z'}));
+  await saveRhythmState({tasks:[{id:'cap-task',title:'上限確認の読込目印',done:false,category:'その他',priority:'中',bucket:'now'}],affirmations:records});
+  await storage.setItem(ONBOARDING_STORAGE_KEY,JSON.stringify({version:1,completed:{intro:'2026-01-01',todo:'2026-01-01',wish:'2026-01-01',affirmation:'2026-01-01'},firstRunStage:'done'}));
+  const App=require('../App').default,view=render(<App/>);await waitFor(()=>expect(view.getAllByText('上限確認の読込目印').length).toBeGreaterThan(0),{timeout:7000});dismissTomorrowPrompt(view);fireEvent.press(view.getByRole('tab',{name:'叶えたいこと'}));
+  const before=Notifications.scheduleNotificationAsync.mock.calls.length;
+  await expect(view.UNSAFE_getByType(require('../WishScreen').WishScreen).props.onSaveAffirmation({id:'cap-new',text:'新規の言葉',time,enabled:true,createdAt:'2026-12-02T00:00:00.000Z'})).rejects.toThrow(message);
+  expect(Notifications.scheduleNotificationAsync.mock.calls.length).toBe(before);expect((await loadRhythmState()).affirmations).toEqual(records);
+ }finally{if(previous===undefined)delete process.env.EXPO_PUBLIC_RHYTHM_PLAN;else process.env.EXPO_PUBLIC_RHYTHM_PLAN=previous;}
+},60000);
 
 test('本番出発通知のネイティブIDと予定時刻を操作履歴に関連付け、反応と行動を分離する',async()=>{
  const previous=process.env.EXPO_PUBLIC_RHYTHM_PLAN;process.env.EXPO_PUBLIC_RHYTHM_PLAN='premium';
@@ -305,11 +318,11 @@ test('読込失敗中は編集を開かず、既存データを上書きせず�
 },30000);
 test('書込失敗を未保存表示で知らせ、保存の再試行で最新TODOを保持する',async()=>{
  await storage.clear();await saveRhythmState({tasks:[{id:'write-retry',title:'書込復帰の読込目印',done:false,category:'その他',priority:'中',bucket:'now'}]});await storage.setItem(ONBOARDING_STORAGE_KEY,JSON.stringify({version:1,completed:{intro:'2026-01-01',todo:'2026-01-01'},firstRunStage:'done'}));
- let fail=true;const original=storage.setItem.getMockImplementation();jest.spyOn(storage,'setItem').mockImplementation((key,value)=>key===STORAGE_KEY&&value.includes('未保存を復帰するTODO')&&fail?Promise.reject(Error('write failed')):original(key,value));const alert=jest.spyOn(Alert,'alert').mockImplementation(()=>{});
+ let fail=true,failingTitle='未保存を復帰するTODO';const original=storage.setItem.getMockImplementation();jest.spyOn(storage,'setItem').mockImplementation((key,value)=>key===STORAGE_KEY&&value.includes(failingTitle)&&fail?Promise.reject(Error('write failed')):original(key,value));const alert=jest.spyOn(Alert,'alert').mockImplementation(()=>{});
  const App=require('../App').default;let view=render(<App/>);await waitFor(()=>expect(view.getAllByText('書込復帰の読込目印').length).toBeGreaterThan(0),{timeout:7000});dismissTomorrowPrompt(view);fireEvent.press(view.getByLabelText('タスクを追加'));fireEvent.changeText(view.getByPlaceholderText('例：資料をバッグに入れる'),'未保存を復帰するTODO');fireEvent.press(view.getByText('ToDoを登録する'));
- await waitFor(()=>expect(view.getByText('保存を再試行')).toBeTruthy(),{timeout:7000});expect((await loadRhythmState()).tasks.some(t=>t.title==='未保存を復帰するTODO')).toBe(false);
- fail=false;fireEvent.press(view.getByText('保存を再試行'));await waitFor(async()=>expect((await loadRhythmState()).tasks.map(t=>t.title)).toEqual(expect.arrayContaining(['書込復帰の読込目印','未保存を復帰するTODO'])),{timeout:7000});await waitFor(()=>expect(view.queryByText('保存を再試行')).toBeNull(),{timeout:7000});
- fail=true;fireEvent.press(view.getByLabelText('タスクを追加'));fireEvent.changeText(view.getByPlaceholderText('例：資料をバッグに入れる'),'二度目の失敗も通知');fireEvent.press(view.getByText('ToDoを登録する'));await waitFor(()=>expect(alert.mock.calls.filter(a=>a[0]==='保存できませんでした').length).toBeGreaterThanOrEqual(2),{timeout:7000});fail=false;fireEvent.press(view.getByText('保存を再試行'));await waitFor(async()=>expect((await loadRhythmState()).tasks.some(t=>t.title==='二度目の失敗も通知')).toBe(true),{timeout:7000});
+ await waitFor(()=>expect(alert).toHaveBeenCalledWith('保存できませんでした',expect.any(String)),{timeout:7000});await waitFor(()=>expect(view.getByText('ToDoを登録する')).toBeTruthy());expect(view.getByPlaceholderText('例：資料をバッグに入れる').props.value).toBe('未保存を復帰するTODO');expect((await loadRhythmState()).tasks.some(t=>t.title==='未保存を復帰するTODO')).toBe(false);
+ fail=false;await waitFor(()=>expect(view.getByText('ToDoを登録する')).toBeTruthy());fireEvent.press(view.getByText('ToDoを登録する'));await waitFor(async()=>expect((await loadRhythmState()).tasks.map(t=>t.title)).toEqual(expect.arrayContaining(['書込復帰の読込目印','未保存を復帰するTODO'])),{timeout:7000});await waitFor(()=>expect(view.queryByText('保存を再試行')).toBeNull(),{timeout:7000});
+ const failuresBefore=alert.mock.calls.filter(a=>a[0]==='保存できませんでした').length;failingTitle='二度目の失敗も通知';fail=true;fireEvent.press(view.getByLabelText('タスクを追加'));fireEvent.changeText(view.getByPlaceholderText('例：資料をバッグに入れる'),'二度目の失敗も通知');fireEvent.press(view.getByText('ToDoを登録する'));await waitFor(()=>expect(alert.mock.calls.filter(a=>a[0]==='保存できませんでした').length).toBeGreaterThan(failuresBefore),{timeout:7000});fail=false;await waitFor(()=>expect(view.getByText('ToDoを登録する')).toBeTruthy());fireEvent.press(view.getByText('ToDoを登録する'));await waitFor(async()=>expect((await loadRhythmState()).tasks.some(t=>t.title==='二度目の失敗も通知')).toBe(true),{timeout:7000});
  view.unmount();view=render(<App/>);await waitFor(()=>expect(view.getAllByText('未保存を復帰するTODO').length).toBeGreaterThan(0),{timeout:7000});
 },60000);
 test('日記削除は永続化完了を待ち、失敗時に文章と写真参照を復元して再試行できる',async()=>{
@@ -340,7 +353,7 @@ test('アファメーションは実ストレージの完了まで保存中の�
  try{
   await storage.clear();await saveRhythmState({tasks:[{id:'affirm-pending',title:'言葉保留の読込目印',done:false,category:'その他',priority:'中',bucket:'now'}],affirmations:[]});await storage.setItem(ONBOARDING_STORAGE_KEY,JSON.stringify({version:1,completed:{intro:'2026-01-01',todo:'2026-01-01',wish:'2026-01-01',affirmation:'2026-01-01'},firstRunStage:'done'}));
   const original=storage.setItem.getMockImplementation();jest.spyOn(storage,'setItem').mockImplementation((key,value)=>{if(key===STORAGE_KEY&&value.includes('永続化を待つ言葉QA')){writing=true;return gate.then(()=>original(key,value));}return original(key,value)});
-  const App=require('../App').default;const view=render(<App/>);await waitFor(()=>expect(view.getAllByText('言葉保留の読込目印').length).toBeGreaterThan(0),{timeout:7000});dismissTomorrowPrompt(view);fireEvent.press(view.getByText('叶えたいこと'));fireEvent.press(view.getByText('管理する ›'));fireEvent.changeText(view.getByPlaceholderText('文章を選ぶか、自分で入力'),'永続化を待つ言葉QA');fireEvent.press(view.getByText('通知を追加'));
+  const App=require('../App').default;const view=render(<App/>);await waitFor(()=>expect(view.getAllByText('言葉保留の読込目印').length).toBeGreaterThan(0),{timeout:7000});dismissTomorrowPrompt(view);fireEvent.press(view.getByText('叶えたいこと'));fireEvent.press(view.getByLabelText('言葉を登録する'));fireEvent.changeText(view.getByPlaceholderText('文章を選ぶか、自分で入力'),'永続化を待つ言葉QA');fireEvent.press(view.getByText('通知を追加'));
   await waitFor(()=>expect(writing).toBe(true),{timeout:7000});expect(view.getByText('保存中…')).toBeTruthy();expect(view.getByPlaceholderText('文章を選ぶか、自分で入力').props.editable).toBe(false);expect((await loadRhythmState()).affirmations||[]).toHaveLength(0);
   release();await waitFor(async()=>expect((await loadRhythmState()).affirmations.filter(a=>a.text==='永続化を待つ言葉QA')).toHaveLength(1),{timeout:7000});await waitFor(()=>expect(view.queryByPlaceholderText('文章を選ぶか、自分で入力')).toBeNull(),{timeout:7000});
  }finally{release();if(previous===undefined)delete process.env.EXPO_PUBLIC_RHYTHM_PLAN;else process.env.EXPO_PUBLIC_RHYTHM_PLAN=previous;}
@@ -364,7 +377,7 @@ test('アファメーションは永続化失敗後も入力を保持し、再�
   await storage.clear();await saveRhythmState({tasks:[{id:'affirm-retry',title:'言葉再試行の読込目印',done:false,category:'その他',priority:'中',bucket:'now'}],affirmations:[]});
   await storage.setItem(ONBOARDING_STORAGE_KEY,JSON.stringify({version:1,completed:{intro:'2026-01-01',todo:'2026-01-01',wish:'2026-01-01',affirmation:'2026-01-01'},firstRunStage:'done'}));
   let failing=true;const original=storage.setItem.getMockImplementation();jest.spyOn(storage,'setItem').mockImplementation((key,value)=>key===STORAGE_KEY&&value.includes('再試行する言葉QA')&&failing?Promise.reject(Error('disk full')):original(key,value));jest.spyOn(Alert,'alert').mockImplementation(()=>{});
-  const App=require('../App').default;let view=render(<App/>);await waitFor(()=>expect(view.getAllByText('言葉再試行の読込目印').length).toBeGreaterThan(0),{timeout:7000});dismissTomorrowPrompt(view);fireEvent.press(view.getByText('叶えたいこと'));fireEvent.press(view.getByText('管理する ›'));fireEvent.changeText(view.getByPlaceholderText('文章を選ぶか、自分で入力'),'再試行する言葉QA');fireEvent.press(view.getByText('通知を追加'));
+  const App=require('../App').default;let view=render(<App/>);await waitFor(()=>expect(view.getAllByText('言葉再試行の読込目印').length).toBeGreaterThan(0),{timeout:7000});dismissTomorrowPrompt(view);fireEvent.press(view.getByText('叶えたいこと'));fireEvent.press(view.getByLabelText('言葉を登録する'));fireEvent.changeText(view.getByPlaceholderText('文章を選ぶか、自分で入力'),'再試行する言葉QA');fireEvent.press(view.getByText('通知を追加'));
   await waitFor(()=>expect(view.getByRole('alert')).toBeTruthy(),{timeout:7000});expect(view.getByPlaceholderText('文章を選ぶか、自分で入力').props.value).toBe('再試行する言葉QA');expect((await loadRhythmState()).affirmations||[]).toHaveLength(0);
   failing=false;fireEvent.press(view.getByText('通知を追加'));await waitFor(async()=>expect((await loadRhythmState()).affirmations.filter(a=>a.text==='再試行する言葉QA')).toHaveLength(1),{timeout:7000});
   await waitFor(()=>expect(view.queryByPlaceholderText('文章を選ぶか、自分で入力')).toBeNull(),{timeout:7000});
@@ -386,7 +399,7 @@ test('アファメーション通知の取消失敗時は編集文章を保持�
  try {
   await storage.clear();await saveRhythmState({tasks:[{id:'affirm-audit',title:'言葉監査QA',done:false,category:'その他',priority:'中',bucket:'now'}],affirmations:[]});
   await storage.setItem(ONBOARDING_STORAGE_KEY,JSON.stringify({version:1,completed:{intro:'2026-01-01',todo:'2026-01-01',wish:'2026-01-01',affirmation:'2026-01-01'},firstRunStage:'done'}));
-  const App=require('../App').default;const view=render(<App/>);await waitFor(()=>expect(view.getAllByText('言葉監査QA').length).toBeGreaterThan(0),{timeout:7000});dismissTomorrowPrompt(view);fireEvent.press(view.getByText('叶えたいこと'));fireEvent.press(view.getByText('管理する ›'));
+  const App=require('../App').default;const view=render(<App/>);await waitFor(()=>expect(view.getAllByText('言葉監査QA').length).toBeGreaterThan(0),{timeout:7000});dismissTomorrowPrompt(view);fireEvent.press(view.getByText('叶えたいこと'));fireEvent.press(view.getByLabelText('言葉を登録する'));
   fireEvent.changeText(view.getByPlaceholderText('文章を選ぶか、自分で入力'),'失敗しても保持する言葉');Notifications.getAllScheduledNotificationsAsync.mockRejectedValue(Error('API unavailable'));fireEvent.press(view.getByText('通知を追加'));
   await waitFor(()=>expect(Notifications.getAllScheduledNotificationsAsync).toHaveBeenCalled(),{timeout:7000});await act(async()=>{await Promise.resolve();await Promise.resolve();});
   expect(view.getByPlaceholderText('文章を選ぶか、自分で入力').props.value).toBe('失敗しても保持する言葉');expect((await loadRhythmState()).affirmations||[]).toHaveLength(0);
@@ -397,9 +410,9 @@ test('無料の記録画面は重複見出しなしで振り返りを残し、�
  await storage.setItem(ONBOARDING_STORAGE_KEY,JSON.stringify({version:1,completed:{intro:'2026-01-01',todo:'2026-01-01',analysis:'2026-01-01'},firstRunStage:'done'}));
  const App=require('../App').default;const view=render(<App/>);await waitFor(()=>expect(view.getAllByText('表示QA準備').length).toBeGreaterThan(0),{timeout:7000});dismissTomorrowPrompt(view);fireEvent.press(view.getByText('分析'));
  await waitFor(()=>expect(view.getByText('この月を振り返る')).toBeTruthy(),{timeout:7000});expect(view.queryByText('1か月を振り返ろう')).toBeNull();
- fireEvent.press(view.getByText('設定'));fireEvent.press(view.getByLabelText('デザイン設定を開く'));fireEvent.press(view.getByRole('tab',{name:'写真'}));expect(view.queryByText('写真を選ぶとここに表示されます')).toBeNull();expect(view.getByText('写真を選ぶとプレビューに反映されます')).toBeTruthy();
+ fireEvent.press(view.getByText('設定'));fireEvent.press(view.getByLabelText('デザイン設定を開く'));fireEvent.press(view.getByRole('tab',{name:'写真カスタマイズ'}));expect(view.queryByText('写真を選ぶとここに表示されます')).toBeNull();expect(view.getByText('写真を選ぶとプレビューに反映されます')).toBeTruthy();
  const preview=view.getByLabelText('デザイン適用イメージ');expect(preview.findAll(node=>node.props.children==='写真を選ぶとプレビューに反映されます')).toHaveLength(0);
- expect(view.getByLabelText('全画面でプレビュー（無料）')).toBeTruthy();expect(view.getByText('タスクを確認')).toBeTruthy();
+ expect(view.getByLabelText('全画面でプレビュー（無料）')).toBeTruthy();expect(view.getByText('今日のタスクを確認')).toBeTruthy();
  expect(view.getByLabelText('写真を選んでプレビュー')).toBeTruthy();expect(view.queryByText(/写真デザインを適用/)).toBeNull();expect(view.queryByText('背景写真を選ぶ')).toBeNull();expect(view.getByText(/正式適用はプレビュー内から/)).toBeTruthy();
  const selector=view.UNSAFE_root.findAll(n=>typeof n.type==='function'&&n.type.name==='ThemeColorSelector'&&n.props.surfaceMode==='dark')[0];expect(selector).toBeTruthy();const rn=require('react-native');expect(rn.StyleSheet.flatten(selector.findAllByType(rn.View)[0].props.style).backgroundColor).toBe('#181F2E');
 },90000);
@@ -458,9 +471,27 @@ test.each([['free','plain'],['premium','dot']])('広告期限切れ後の %s 画
   await waitFor(()=>expect(view.UNSAFE_root.findAll(node=>typeof node.type==='function'&&node.type.name==='TodayWinStrip')[0].props.chicPattern).toBe(expected),{timeout:7000});expect((await loadRhythmState()).chicPattern).toBe('dot');
  } finally {if(previous===undefined)delete process.env.EXPO_PUBLIC_RHYTHM_PLAN;else process.env.EXPO_PUBLIC_RHYTHM_PLAN=previous;}
 },90000);
+test('広告プライバシー設定の取得中に画面を離れたらNativeフォームを開かない',async()=>{
+ const previous=process.env.EXPO_PUBLIC_RHYTHM_PLAN;process.env.EXPO_PUBLIC_RHYTHM_PLAN='premium';require('react-native').AppState.currentState='active';
+ const sdk=require('react-native-google-mobile-ads');
+ try{
+  await storage.clear();await saveRhythmState({tasks:[{id:'privacy-navigation',title:'プライバシー遷移QA',done:false,category:'その他',priority:'中',bucket:'now'}]});
+  await storage.setItem(ONBOARDING_STORAGE_KEY,JSON.stringify({version:1,completed:{intro:'2026-01-01',todo:'2026-01-01'},firstRunStage:'done'}));
+  const App=require('../App').default,view=render(<App/>);await waitFor(()=>expect(view.getAllByText('プライバシー遷移QA').length).toBeGreaterThan(0));dismissTomorrowPrompt(view);
+  fireEvent.press(view.getByRole('tab',{name:'設定'}));let release;const pending=new Promise(resolve=>{release=resolve;});sdk.AdsConsent.getConsentInfo.mockReturnValueOnce(pending);
+  const before=sdk.AdsConsent.showPrivacyOptionsForm.mock.calls.length;fireEvent.press(view.getByRole('button',{name:'広告のプライバシー設定'}));
+  await act(async()=>{await Promise.resolve();});fireEvent.press(view.getByRole('tab',{name:'ToDo'}));
+  await act(async()=>release({canRequestAds:true,privacyOptionsRequirementStatus:'REQUIRED'}));
+  await waitFor(()=>expect(require('../services/adConsent').getAdConsentState().busy).toBe(false));
+  expect(sdk.AdsConsent.showPrivacyOptionsForm).toHaveBeenCalledTimes(before);expect(require('../services/adConsent').adConsentCanRequest()).toBe(false);
+ }finally{if(previous===undefined)delete process.env.EXPO_PUBLIC_RHYTHM_PLAN;else process.env.EXPO_PUBLIC_RHYTHM_PLAN=previous;}
+});
+
 test.each([['earned',true],['cancelled',false]])('本番Appで広告 %s 後の利用権を保存する',async(result,earned)=>{
  const {saveRewardedAccessState,loadRewardedAccessState,DEFAULT_REWARDED_ACCESS_STATE}=require('../features/ads/rewardedAccessStorage');const ads=require('react-native-google-mobile-ads');
+ require('react-native').AppState.currentState='active';
  await storage.clear();await saveRhythmState({tasks:[{id:'ad-grant',title:'広告確認準備',done:false,category:'その他',priority:'中',bucket:'now'}],designMode:'chic',chicPattern:'dot'});
+ await storage.setItem('rhythm-store-entitlements-v1',JSON.stringify({version:1,premium:{checkedAt:Date.now(),grants:[]},design:{checkedAt:Date.now(),active:false}}));
  await saveRewardedAccessState({...DEFAULT_REWARDED_ACCESS_STATE,premiumDesignTrial:{used:true,designId:null,expiresAt:null}});
  await storage.setItem(ONBOARDING_STORAGE_KEY,JSON.stringify({version:1,completed:{intro:'2026-01-01',todo:'2026-01-01'},firstRunStage:'done'}));
  ads.RewardedAd.createForAdRequest.mockImplementation(()=>{const listeners={};return {addAdEventListener:(event,cb)=>{listeners[event]=cb;return ()=>{}},load:()=>Promise.resolve().then(()=>listeners.loaded()),show:()=>{if(earned)listeners.earned();listeners.closed();return Promise.resolve()}}});
@@ -546,6 +577,7 @@ test('本番Appで保存失敗を通知し、その後の操作で再保存で�
  fireEvent.press(view.getByLabelText('タスクを追加'));fireEvent.changeText(view.getByPlaceholderText('例：資料をバッグに入れる'),'失敗後のQA');fireEvent.press(view.getByText('ToDoを登録する'));
  await waitFor(()=>expect(alert).toHaveBeenCalledWith('保存できませんでした',expect.any(String)),{timeout:7000});
  expect((await loadRhythmState()).tasks.some(t=>t.title==='失敗後のQA')).toBe(false);
+ await waitFor(()=>expect(view.getByText('ToDoを登録する')).toBeTruthy());expect(view.getByPlaceholderText('例：資料をバッグに入れる').props.value).toBe('失敗後のQA');fireEvent.press(view.getByText('ToDoを登録する'));await waitFor(async()=>expect((await loadRhythmState()).tasks.some(t=>t.title==='失敗後のQA')).toBe(true),{timeout:7000});await waitFor(()=>expect(view.queryByText('ToDoを登録する')).toBeNull());
  fireEvent.press(view.getByLabelText('タスクを追加'));fireEvent.changeText(view.getByPlaceholderText('例：資料をバッグに入れる'),'再試行QA');fireEvent.press(view.getByText('ToDoを登録する'));
  await waitFor(async()=>expect((await loadRhythmState()).tasks.map(t=>t.title)).toEqual(expect.arrayContaining(['失敗後のQA','再試行QA'])),{timeout:7000});
  jest.restoreAllMocks();

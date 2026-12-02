@@ -3,7 +3,7 @@ jest.mock('expo',()=>({...jest.requireActual('expo'),requireOptionalNativeModule
 jest.mock('expo-av',()=>({Audio:{}}));
 jest.mock('expo-notifications',()=>({...jest.requireActual('expo-notifications'),addNotificationResponseReceivedListener:jest.fn(()=>({remove:jest.fn()})),getPermissionsAsync:jest.fn(async()=>({status:'granted'})),getAllScheduledNotificationsAsync:jest.fn(async()=>[]),cancelScheduledNotificationAsync:jest.fn(async()=>{}),scheduleNotificationAsync:jest.fn(async()=> 'qa-notification'),setNotificationCategoryAsync:jest.fn(async()=>{}),setNotificationChannelAsync:jest.fn(async()=>{})}));
 jest.mock('react-native-google-mobile-ads',()=>({BannerAd:()=>null,BannerAdSize:{BANNER:'banner'},TestIds:{BANNER:'test',REWARDED:'test'},RewardedAd:{createForAdRequest:jest.fn()}}));
-jest.mock('expo-iap',()=>{const result={connected:true,products:[],subscriptions:[],availablePurchases:[],activeSubscriptions:[],fetchProducts:jest.fn(async()=>[]),requestPurchase:jest.fn(),finishTransaction:jest.fn(),getAvailablePurchases:jest.fn(async()=>[]),getActiveSubscriptions:jest.fn(async()=>[])};return {ErrorCode:{UserCancelled:'cancelled'},getStorefront:jest.fn(async()=>''),useIAP:()=>result};});
+jest.mock('expo-iap',()=>{const result={connected:true,products:[],subscriptions:[],availablePurchases:[],activeSubscriptions:[],fetchProducts:jest.fn(async()=>[]),requestPurchase:jest.fn(),finishTransaction:jest.fn(),getAvailablePurchases:jest.fn(async()=>[]),getActiveSubscriptions:jest.fn(async()=>[])};return {ErrorCode:{UserCancelled:'cancelled'},getStorefront:jest.fn(async()=>''),fetchProducts:jest.fn(async({type})=>type==='subs'?result.subscriptions:result.products),getAvailablePurchases:jest.fn(async()=>result.availablePurchases),getActiveSubscriptions:jest.fn(async()=>result.activeSubscriptions),subscriptionStatusIOS:jest.fn(async()=>[]),syncIOS:jest.fn(async()=>true),useIAP:()=>result};});
 
 const React=require('react');
 const {render,fireEvent,act,cleanup}=require('@testing-library/react-native');
@@ -152,21 +152,21 @@ test('Wishのページ位置は0・1件では非表示、複数件では件数�
  view.rerender(<WishScreen {...props} state={state(1)}/>);
  expect(view.queryByTestId('wish-page-indicators')).toBeNull();
  view.rerender(<WishScreen {...props} state={state(2)}/>);
- expect(view.getByTestId('wish-page-indicators').children).toHaveLength(2);
+ expect(view.getByLabelText('前の夢')).toBeTruthy(); expect(view.getByLabelText('次の夢')).toBeTruthy();
  view.rerender(<WishScreen {...props} state={state(1)}/>);
  expect(view.queryByTestId('wish-page-indicators')).toBeNull();
 });
 
 test.each(['minimal','dark','chic','photo'])('Wish未登録でも表紙と追加欄・言葉カードを整え、登録操作は維持する：%s',designMode=>{
  const view=render(<WishScreen designMode={designMode} chicPattern="plain" monthLabel="2026年11月" state={{wishes:[],actions:[],review:{}}} onSaveState={jest.fn()} affirmations={[]} affirmationCustomTexts={[]} planTier="free" onPremium={jest.fn()}/>);
- expect(view.getByText('ここから、一歩ずつ。')).toBeTruthy();
+ expect(view.getByText('言葉で、毎日の自分を整える。')).toBeTruthy();
  let empty=view.getByText('叶えたいことを追加しよう').parent;
  while(empty && StyleSheet.flatten(empty.props.style)?.borderRadius===undefined)empty=empty.parent;
  expect(StyleSheet.flatten(empty.props.style).borderRadius).toBe(20);
  expect(StyleSheet.flatten(empty.props.style).borderWidth).toBe(1);
- expect(StyleSheet.flatten(view.getByTestId('wish-affirmation-card').props.style).borderRadius).toBe(20);
- expect(StyleSheet.flatten(view.getByTestId('wish-management-card').props.style).borderRadius).toBe(22);
- expect(StyleSheet.flatten(view.getByTestId('wish-history-card').props.style).borderRadius).toBe(20);
+ expect(StyleSheet.flatten(view.getByTestId('affirmation-premium-entry').props.style).borderRadius).toBe(14);
+ expect(StyleSheet.flatten(view.getByTestId('wish-management-card').props.style).borderWidth).toBeUndefined();
+ expect(view.getByTestId('wish-history-card').props.accessibilityRole).toBe('button');
  expect(view.queryByText('好きな言葉を、選んだ時間に届けられます。')).toBeNull();
  fireEvent.press(view.getByText('＋ 追加する'));
  expect(view.getByPlaceholderText('叶えたいこと')).toBeTruthy();
@@ -209,7 +209,7 @@ test('Darkの本番Appで空予定・非選択フィルタ・目印・ルーテ�
   expect(StyleSheet.flatten(view.getByText('チェックした日が増えると、継続率や連続日数をここで確認できます。まずは今日のルーティンをひとつチェックしてみましょう。').props.style).fontSize).toBe(14);
   fireEvent.press(view.getByRole('tab',{name:'叶えたいこと'}));
   const wish=within(view.UNSAFE_getByType(WishScreen));expect(StyleSheet.flatten(wish.getByText('叶えたいことを追加しよう').props.style).fontSize).toBe(14);
-  expect(StyleSheet.flatten(wish.getByText('自分に届ける言葉').props.style).fontSize).toBe(12);
+  expect(StyleSheet.flatten(wish.getByText('言葉で、毎日の自分を整える。').props.style).fontSize).toBe(18);
   expect((await loadRhythmState()).tasks[0].done).toBe(false);
  }finally{if(previous===undefined)delete process.env.EXPO_PUBLIC_RHYTHM_PLAN;else process.env.EXPO_PUBLIC_RHYTHM_PLAN=previous;}
 },90000);
@@ -255,7 +255,7 @@ test('小画面の試着は選択欄の高さを制限し、適用ボタンを�
  const view=render(<DesignTryOnModal {...tryOnProps()}/>);
  expect(StyleSheet.flatten(view.getByTestId('design-tryon-controls').props.style).maxHeight).toBe(Math.round(568*0.36));
  expect(view.getByTestId('design-tryon-options').findAll(n=>n.props.accessibilityLabel==='このデザインを使う')).toHaveLength(0);
- for(const label of ['シンプル','デザイン','写真'])expect(view.getByText(label)).toBeTruthy();
+ for(const label of ['mono','design','写真カスタマイズ'])expect(view.getByText(label)).toBeTruthy();
 });
 
 test('Darkのカレンダー取り込み空表示は白いカードにならずテーマのsurfaceを使う',async()=>{
@@ -293,11 +293,11 @@ test('初回プレビューは一定幅の本番canvas全体を計測して収�
 test('Wishは写真未設定の表紙をコンパクトにし、画像の調整は明示操作で開く',()=>{
  const props={designMode:'dark',chicPattern:'plain',monthLabel:'2026年11月',state:{wishes:[{id:'w',title:'目標',completed:false}],actions:[],review:{}},onSaveState:jest.fn(),onPickTopImage:jest.fn(),affirmations:[],affirmationCustomTexts:[],planTier:'premium',onSaveAffirmation:jest.fn(),onDeleteAffirmation:jest.fn(),onSaveAffirmationCustomText:jest.fn(),onDeleteAffirmationCustomText:jest.fn(),onPremium:jest.fn()};
  const view=render(<WishScreen {...props}/>);
- expect(StyleSheet.flatten(view.getByTestId('wish-cover').props.style).minHeight).toBe(96);
+ expect(view.queryByTestId('wish-cover')).toBeNull(); expect(view.getByText('大切にしたい言葉を登録する')).toBeTruthy();
  expect(StyleSheet.flatten(view.getByTestId('wish-actions-w').props.style).borderTopWidth).toBe(1);
  expect(StyleSheet.flatten(view.getByTestId('wish-actions-w').props.style).borderRadius).toBeUndefined();
  // Mono keeps the existing cover pin, but not a decorative pin in every Wish card.
- const pins=view.getAllByTestId('wish-pin');expect(pins).toHaveLength(1);
+ const pins=view.queryAllByTestId('wish-pin');expect(pins).toHaveLength(0);
  for(const pin of pins){
   expect(pin.props.pointerEvents).toBe('none');expect(pin.props.accessible).toBe(false);
   expect(StyleSheet.flatten(pin.props.style).width).toBe(30);
@@ -306,9 +306,9 @@ test('Wishは写真未設定の表紙をコンパクトにし、画像の調整�
  const pager=view.UNSAFE_getAllByType(ScrollView).find(v=>v.props.horizontal&&v.props.onMomentumScrollEnd);
  expect(pager.props.contentContainerStyle.paddingTop).toBeGreaterThanOrEqual(11);
  expect(view.queryByText('文字位置')).toBeNull();
- fireEvent.press(view.getByLabelText('画像と文字位置を設定'));
- expect(view.getByText('文字位置')).toBeTruthy();
- fireEvent.press(view.getByText('トップ画像を設定'));expect(props.onPickTopImage).toHaveBeenCalledTimes(1);
+ expect(view.queryByLabelText('画像と文字位置を設定')).toBeNull();
+ expect(view.queryByText('文字位置')).toBeNull();
+ expect(view.queryByText('トップ画像を設定')).toBeNull();expect(props.onPickTopImage).not.toHaveBeenCalled();
  view.rerender(<WishScreen {...props} topImageUri="file:///cover.jpg"/>);
- expect(StyleSheet.flatten(view.getByTestId('wish-cover').props.style).minHeight).toBe(190);
+ expect(view.queryByTestId('wish-cover')).toBeNull();
 });

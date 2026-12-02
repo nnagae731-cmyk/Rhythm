@@ -1,5 +1,15 @@
 # Rhythm Rewarded Ads
 
+## 2026-12-02 Phase 3残項目：Native生成設定変更承認済み
+
+既存SDKの`delayAppMeasurementInit: true`を動的`app.config.js`のDevelopment/Production両分岐へ追加。iOSのGADDelayAppMeasurementInit=trueをExpo introspectionで確認。広告ID/同意JS/報酬/Premium/Production新広告無効は維持。既存IPAへの反映と実計測開始時刻は次回承認Build後の実機QAであり、Buildは未実施。ATT/SDK/依存の追加なし。以下の12/1時点の承認待ちは過去の記録。詳細 `docs/release-quality-phase4.md`。
+
+## 2026-12-01 Phase 3：同意共通化・Native設定承認待ち
+
+`services/adConsent.ts`でUMP情報更新/必要フォーム/SDK canRequestAdsを共通管理。Productionリワードも広告生成・JS初期化より前に通し、失敗/要求不可/背景/重要操作は見送る。共通single-flightと既存全画面ロック、EARNEDだけの付与・receipt・再試行を維持。設定に見直し/再確認導線。新バナー/全画面広告はProduction無効のまま、頻度/利用権無変更。
+
+現SDK16.4.0、iOS依存宣言GMA13.5.0/UMP3.1.0。`delayAppMeasurementInit`が動的config未設定（plugin既定false）であり、同意前のNative自動計測遅延はJSだけでは保証できない。Native設定変更の承認待ち。ATTをNPA/UMPで代替した扱いにはしない。公開元privacy.htmlを現データ境界に更新、配信版は取得不可・未デプロイ。申告/実機QA/公式資料/残事項は `docs/release-quality-phase3.md`。以下は過去段階の記録であり最新の利用条件は現在のコードを正とする。
+
 ## 個人一括登録と共通表示広告（2026-11-29・実SDK未確認）
 
 contentAdPolicy.ts/services/contentAds.ts/ContentAdFooter.tsxで共通管理。横長バナー11画面は通常フロー末尾＋短いコンテンツのauto余白で下部へ、固定しない。Premium/確認中・集中/準備/演出/Modal/GUIDE/背景/ロード失敗は広告専用余白なし。旧Settings単独Bannerを統合。新しい表示広告はテストIDのみ、productionでの新経路は抑止する。

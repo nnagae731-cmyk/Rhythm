@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, AppState } from 'react-native';
-import type { PersistedState, WishMonthMap } from '../types';
+import type { PersistedState, Task, WishMonthMap } from '../types';
 import { saveRhythmState } from './rhythmStorage';
 
 export type RhythmPersistenceDeps = {
@@ -22,6 +22,8 @@ export function useRhythmPersistence(deps: RhythmPersistenceDeps) {
   const renderVersion = ++renderVersionRef.current;
   const onCommittedRef = React.useRef(deps.onCommitted);
   onCommittedRef.current = deps.onCommitted;
+  const snapshotFactoryRef = React.useRef(createSnapshot);
+  snapshotFactoryRef.current = createSnapshot;
   const mountedRef = React.useRef(true);
   useEffect(() => { mountedRef.current = true; return () => { mountedRef.current = false; }; }, []);
 
@@ -40,6 +42,14 @@ export function useRhythmPersistence(deps: RhythmPersistenceDeps) {
   const persistenceTimerRef = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const latestPersistedStateRef = React.useRef<PersistedState | undefined>(undefined);
+  // Editor-only staging: an uncommitted single ToDo never enters the live task
+  // list, Widget projection or notification callbacks. Use the existing root
+  // snapshot/queue/receipt rather than introducing another writer.
+  const stagedTaskMutationRef = React.useRef<((tasks: Task[]) => Task[]) | undefined>(undefined);
+  const snapshot = () => {
+    const state = createSnapshot();
+    return stagedTaskMutationRef.current ? { ...state, tasks: stagedTaskMutationRef.current(state.tasks) } : state;
+  };
 
   const latestPersistedWishMonthsRef = React.useRef<WishMonthMap | undefined>(undefined);
 
@@ -63,9 +73,24 @@ export function useRhythmPersistence(deps: RhythmPersistenceDeps) {
     pending.forEach((item) => error ? item.reject(error instanceof Error ? error : new Error('保存に失敗しました')) : item.resolve());
   };
 
+  const persistTaskMutation = async (apply: (tasks: Task[]) => Task[], publish: () => void) => {
+    if (stagedTaskMutationRef.current) throw Error('ToDoの保存処理中です');
+    stagedTaskMutationRef.current = apply;
+    const saved = waitForSettingsSave(state => JSON.stringify(apply(state.tasks)) === JSON.stringify(state.tasks));
+    setSaveRetry(value => value + 1);
+    let committed = false;
+    try { await saved; committed = true; publish(); }
+    finally {
+      stagedTaskMutationRef.current = undefined;
+      // Do not let a background flush reuse a failed staged snapshot.
+      if (!committed) latestPersistedStateRef.current = snapshotFactoryRef.current();
+      setSaveRetry(value => value + 1);
+    }
+  };
+
   useEffect(() => {
     if (!hydrated) return;
-    const state = createSnapshot();
+    const state = snapshot();
     latestPersistedStateRef.current = state;
     latestPersistedWishMonthsRef.current = wishMonths;
     if (persistenceDisabledRef.current) return;
@@ -98,7 +123,9 @@ export function useRhythmPersistence(deps: RhythmPersistenceDeps) {
         console.warn('Rhythm state save failed.', error);
         if (!saveFailureNotifiedRef.current) {
           saveFailureNotifiedRef.current = true;
-          Alert.alert('保存できませんでした', '空き容量や端末の設定を確認して、もう一度お試しください。');
+          // The staged editor reports its retained-input/retry message. Do not
+          // present a second native Alert for the same failed root write.
+          if (!stagedTaskMutationRef.current) Alert.alert('保存できませんでした', '空き容量や端末の設定を確認して、もう一度お試しください。');
         }
       });
     }, 80);
@@ -141,5 +168,5 @@ export function useRhythmPersistence(deps: RhythmPersistenceDeps) {
     return () => subscription.remove();
   }, [hydrated]);
 
-  return { persistenceDisabledRef, persistenceIssue, setPersistenceIssue, hydrationRetry, setHydrationRetry, setSaveRetry, persistenceRetrying, setPersistenceRetrying, pendingWishSavesRef, latestPersistedStateRef, waitForSettingsSave };
+  return { persistenceDisabledRef, persistenceIssue, setPersistenceIssue, hydrationRetry, setHydrationRetry, setSaveRetry, persistenceRetrying, setPersistenceRetrying, pendingWishSavesRef, latestPersistedStateRef, waitForSettingsSave, persistTaskMutation };
 }

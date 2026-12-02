@@ -127,7 +127,7 @@ test('アファメーションの失敗は入力を残し、同じIDで再試行
   let finish;
   const save = jest.fn().mockImplementationOnce(() => new Promise((resolve, reject) => { finish = reject; })).mockResolvedValue(undefined);
   const view = render(<AffirmationSettingsCard affirmations={[]} customTexts={[]} designMode="dark" planTier="premium" onPremium={jest.fn()} onSave={save} onDelete={jest.fn()} onSaveCustomText={jest.fn()} onDeleteCustomText={jest.fn()} styles={{}} compact />);
-  fireEvent.press(view.getByText('管理する ›'));
+  fireEvent.press(view.getByLabelText('言葉を登録する'));
   fireEvent.changeText(view.getByPlaceholderText('文章を選ぶか、自分で入力'), '入力を残す');
   const button = view.getByText('通知を追加');
   fireEvent.press(button, { stopPropagation() {} }); fireEvent.press(button, { stopPropagation() {} });

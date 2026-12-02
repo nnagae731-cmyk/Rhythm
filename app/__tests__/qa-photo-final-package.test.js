@@ -14,6 +14,12 @@ const { STORAGE_KEY } = require('../storage/rhythmState');
 const { saveRhythmState, loadRhythmState } = require('../storage/rhythmStorage');
 const { canUsePhotoKind, photoRewardProgress, photoAccessLabel } = require('../features/photo/photoAccess');
 const { withoutTopPhoto, visiblePhotoSettings, PHOTO_SAMPLES, restoreSamplePhotoUris, editableSamplePhotoUri } = require('../features/photo/photoSamples');
+test('B-1: 写真の権利失効は表示用URIだけを隠し明示ONと保存写真を保持する',()=>{
+ const raw={placement:'background',backgroundEnabled:true,imageUri:'file:///retained.jpg',samplePhotoIds:{background:'sea'}};
+ const hidden=visiblePhotoSettings(raw,()=>false);
+ expect(hidden.imageUri).toBeUndefined();expect(hidden.backgroundEnabled).toBe(true);
+ expect(raw.imageUri).toBe('file:///retained.jpg');expect(raw.backgroundEnabled).toBe(true);
+});
 const { PhotoEntrySheet } = require('../components/PhotoEntry');
 const now = new Date('2026-11-27T00:00:00Z');
 const receipt = (id, featureId = 'photoTop', earnedAt = now.toISOString()) => ({ id, featureId, earnedAt, widgetType: null, ...(featureId === 'photoTop' ? { photoTarget: 'home' } : {}) });
@@ -106,10 +112,10 @@ test('解除の保存失敗では旧データが残り、既存保存キュー�
   expect((await loadRhythmState()).photoTheme.topImageUris.home).toBe('file:///home');
   await saveRhythmState(next);
   expect((await loadRhythmState()).photoTheme.topImageUris.home).toBeUndefined();
-  expect((await loadRhythmState()).designMode).toBe('photo');
+  expect((await loadRhythmState()).designMode).toBe('chic');
 });
 
-test.each(['background', 'focus'])('背景には解除ボタンがなく、純粋関数も解除を受け付けない: %s', target => {
+test.each(['background', 'focus'])('背景・集中にはトップ画像の解除操作を表示せず、トップ専用関数も解除を受け付けない: %s', target => {
   const raw = photos(); expect(withoutTopPhoto(raw, target)).toBe(raw);
   const view = render(<PhotoEntrySheet visible initialTarget={target} photoTheme={raw} designMode="minimal" onClose={jest.fn()} onPick={jest.fn()} onAdjust={jest.fn()} onRemove={jest.fn()} canChooseWithoutReward={() => true} />);
   expect(view.queryByLabelText('トップ画像を外す')).toBeNull();

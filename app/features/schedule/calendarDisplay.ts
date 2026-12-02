@@ -19,3 +19,12 @@ export function calendarWeekDisplay(keys:string[],items:(day:string)=>CalendarDo
  const overflowTop=baseHeight+lanes*lanePitch,hasOverflow=days.some(d=>d.overflow>0),overflowHeight=Math.ceil(13*scale),height=overflowTop+(hasOverflow?overflowHeight+2:0);
  return{...layout,days,diameter,gap,dateTop,dateHeight,dateMaxFontScale,dotTop,baseHeight,bandTop,laneHeight,lanePitch,overflowTop,overflowHeight,height,lanes};
 }
+
+/** Layout only. Keep all records/lanes/counts; align every week to this month's largest slots. */
+export function uniformCalendarWeeks<T extends ReturnType<typeof calendarWeekDisplay>>(weeks:T[]):T[]{
+ if(!weeks.length)return weeks;
+ const lanes=Math.max(...weeks.map(w=>w.lanes)),hasOverflow=weeks.some(w=>w.days.some(d=>d.overflow>0));
+ const overflowTop=Math.max(...weeks.map(w=>w.baseHeight+lanes*w.lanePitch));
+ const height=overflowTop+(hasOverflow?Math.max(...weeks.map(w=>w.overflowHeight))+2:0);
+ return weeks.map(week=>({...week,overflowTop,height}));
+}

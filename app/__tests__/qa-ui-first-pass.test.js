@@ -20,13 +20,13 @@ test('ガイドの閉じる操作は呼び出し元へ届く',()=>{
  fireEvent.press(view.getByLabelText('案内を閉じる'));expect(dismiss).toHaveBeenCalledTimes(1);
 });
 test('デザインカスタマイズ未購入時は広告・購入・復元を選択できる',()=>{
- const purchase=jest.fn(),reward=jest.fn(),restore=jest.fn();const view=render(<DesignCustomizeModal visible designMode="minimal" purchased={false} rewardedAvailable onRewarded={reward} onPurchase={purchase} onRestore={restore} onPremium={()=>{}} onClose={()=>{}}/>);
- fireEvent.press(view.getByText('広告を見て3日間使う'));fireEvent.press(view.getByText('価格を確認して購入'));fireEvent.press(view.getByText('購入を復元'));
+ const purchase=jest.fn(),reward=jest.fn(),restore=jest.fn();const view=render(<DesignCustomizeModal visible designMode="minimal" purchased={false} rewardedAvailable localizedPrice="￥1,000" priceStatus="ready" canMakePurchases entitlementStatus="inactive" onRewarded={reward} onPurchase={purchase} onRestore={restore} onPremium={()=>{}} onClose={()=>{}}/>);
+ fireEvent.press(view.getByText('広告を見て3日間使う'));fireEvent.press(view.getByText('￥1,000で買い切る'));fireEvent.press(view.getByText('購入を復元'));
  expect(reward).toHaveBeenCalledTimes(1);expect(purchase).toHaveBeenCalledTimes(1);expect(restore).toHaveBeenCalledTimes(1);
 });
 test('アファメーション画面で入力し通知追加を呼び出す',async()=>{
  const save=jest.fn().mockResolvedValue();const view=render(<AffirmationSettingsCard affirmations={[]} customTexts={[]} designMode="minimal" planTier="premium" compact onPremium={()=>{}} onSave={save} onDelete={()=>{}} onSaveCustomText={()=>{}} onDeleteCustomText={()=>{}} styles={{}}/>);
- fireEvent.press(view.getByText('管理する ›'));fireEvent.changeText(view.getByPlaceholderText('文章を選ぶか、自分で入力'),'今日も進む');fireEvent.press(view.getByText('通知を追加'));
+ fireEvent.press(view.getByLabelText('言葉を登録する'));fireEvent.changeText(view.getByPlaceholderText('文章を選ぶか、自分で入力'),'今日も進む');fireEvent.press(view.getByText('通知を追加'));
  await waitFor(()=>expect(save).toHaveBeenCalledWith(expect.objectContaining({text:'今日も進む',time:'09:00',enabled:true})));
 });
 test('無料Widgetの選択画面が開き有料Widgetはロック案内へ進む',()=>{

@@ -4,7 +4,7 @@ import {monthCells} from '../features/schedule/monthCalendar';
 import {formatJapaneseDateKey} from '../features/schedule/dateDisplay';
 import {ChicThemePalette,DesignMode,getThemeTokens} from '../theme';
 import {measureCalendarAnchor,type CalendarAnchor,type CalendarRange} from '../features/schedule/calendarRanges';
-import {calendarWeekDisplay,type CalendarDot} from '../features/schedule/calendarDisplay';
+import {calendarWeekDisplay,uniformCalendarWeeks,type CalendarDot} from '../features/schedule/calendarDisplay';
 type Props={year:number;month:number;selectedDate:string;today:string;designMode:DesignMode;chicPalette?:ChicThemePalette;marks:Record<string,string|undefined>;personalCount?:(date:string)=>number;sharedMarkers?:(date:string)=>Array<{color:string}>;dotItems?:(date:string)=>CalendarDot[];onSelect:(date:string)=>void;onLongPress?:(date:string,anchor:CalendarAnchor)=>void;onLongPressFeedback?:()=>void;ranges?:CalendarRange[]};
 /** Presentation only: three single-day dots, two fixed weekly lanes, one combined overflow. */
 export function CompactMonthGrid(props:Props){
@@ -15,7 +15,7 @@ export function CompactMonthGrid(props:Props){
  const items=(day:string):CalendarDot[]=>props.dotItems?.(day)??[
   ...Array.from({length:props.personalCount?.(day)??0},(_,i)=>({id:'personal-'+day+'-'+i,color:accent})),
   ...(props.sharedMarkers?.(day)??[]).map((item,i)=>({id:'shared-'+day+'-'+i,color:item.color,shared:true}))];
- const weeks=Array.from({length:cells.length/7},(_,i)=>{const days=cells.slice(i*7,i*7+7);return{...calendarWeekDisplay(days.map(d=>d.key),items,props.ranges??[],fontScale,(measuredWidth||width-56)/7),cells:days};});
+ const weeks=uniformCalendarWeeks(Array.from({length:cells.length/7},(_,i)=>{const days=cells.slice(i*7,i*7+7);return{...calendarWeekDisplay(days.map(d=>d.key),items,props.ranges??[],fontScale,(measuredWidth||width-56)/7),cells:days};}));
  const [flash,setFlash]=useState<string>(),timer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined),long=useRef<string|undefined>(undefined);
  useEffect(()=>()=>{if(timer.current)clearTimeout(timer.current);},[]);
  const openMark=(day:string,event:unknown,feedback:boolean)=>{

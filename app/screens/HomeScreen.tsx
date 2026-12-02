@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { GuidanceCard } from '../components/GuidanceCard';
+import { PhotoGlassSurface, usePhotoGlass } from '../components/PhotoGlass';
 import { PhotoReadableBand } from '../components/SurfaceFade';
 import { InteractionManager, Modal, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
@@ -126,6 +127,7 @@ export function HomeScreen({
   showTaskDetailsOnboarding?: boolean;
   helpers: any;
 }) {
+  const glass = usePhotoGlass();
   const { dateKey } = helpers;
   const priorityOrder: Record<Priority, number> = { 高: 0, 中: 1, 低: 2 };
   const isDark = designMode === 'dark';
@@ -180,21 +182,21 @@ export function HomeScreen({
     if (sortOrder === 'recommended' && dateResult !== 0) return dateResult;
     return priorityOrder[a.priority] - priorityOrder[b.priority] || tasks.indexOf(a) - tasks.indexOf(b);
   });
-  const focusShortcutBackground = designMode === 'chic' ? chicPalette.cardSurface : theme?.colors?.surface ?? '#FFFFFF';
-  const focusShortcutBorder = designMode === 'chic' ? chicPalette.border : theme?.colors?.border ?? '#DCE2EC';
-  const focusShortcutAccent = designMode === 'chic' ? chicPalette.accent : theme?.colors?.primaryAccent ?? '#4F6FED';
-  const focusShortcutText = designMode === 'chic' ? chicPalette.textPrimary : theme?.colors?.primaryText ?? '#182235';
-  const focusShortcutMuted = designMode === 'chic' ? chicPalette.textSecondary : theme?.colors?.secondaryText ?? '#68748A';
-  const selectionSurface = designMode === 'chic' ? chicPalette.cardSurface : theme?.colors?.surface ?? '#FFFFFF';
-  const selectionBorder = designMode === 'chic' ? chicPalette.border : theme?.colors?.border ?? '#DCE2EC';
-  const selectionAccent = designMode === 'chic' ? chicPalette.accent : theme?.colors?.primaryAccent ?? '#4F6FED';
+  const focusShortcutBackground = glass ? String(glass.surfaces.control.backgroundColor) : designMode === 'chic' ? chicPalette.cardSurface : theme?.colors?.surface ?? '#FFFFFF';
+  const focusShortcutBorder = glass?.border ?? (designMode === 'chic' ? chicPalette.border : theme?.colors?.border ?? '#DCE2EC');
+  const focusShortcutAccent = glass?.contentAccent ?? glass?.accent ?? (designMode === 'chic' ? chicPalette.accent : theme?.colors?.primaryAccent ?? '#4F6FED');
+  const focusShortcutText = glass?.text ?? (designMode === 'chic' ? chicPalette.textPrimary : theme?.colors?.primaryText ?? '#182235');
+  const focusShortcutMuted = glass?.muted ?? (designMode === 'chic' ? chicPalette.textSecondary : theme?.colors?.secondaryText ?? '#68748A');
+  const selectionSurface = glass ? String(glass.surfaces.control.backgroundColor) : designMode === 'chic' ? chicPalette.cardSurface : theme?.colors?.surface ?? '#FFFFFF';
+  const selectionBorder = glass?.border ?? (designMode === 'chic' ? chicPalette.border : theme?.colors?.border ?? '#DCE2EC');
+  const selectionAccent = glass?.accent ?? (designMode === 'chic' ? chicPalette.accent : theme?.colors?.primaryAccent ?? '#4F6FED');
   const selectionDanger = theme?.colors?.danger ?? '#C65E67';
   const selectionOnAccent = designMode === 'chic' ? chicPalette.onAccent : designMode === 'dark' ? theme?.colors?.screenBackground ?? '#FFFFFF' : '#FFFFFF';
-  const popupSurface = designMode === 'chic' ? chicPalette.cardSurface : theme?.colors?.surface ?? '#FFFFFF';
-  const popupBorder = designMode === 'chic' ? chicPalette.border : theme?.colors?.border ?? '#DCE2EC';
-  const popupText = designMode === 'chic' ? chicPalette.textPrimary : theme?.colors?.primaryText ?? '#182235';
-  const popupMuted = designMode === 'chic' ? chicPalette.textSecondary : theme?.colors?.secondaryText ?? '#68748A';
-  const popupAccent = designMode === 'chic' ? chicPalette.accent : theme?.colors?.primaryAccent ?? '#4F6FED';
+  const popupSurface = glass ? String(glass.surfaces.modal.backgroundColor) : designMode === 'chic' ? chicPalette.cardSurface : theme?.colors?.surface ?? '#FFFFFF';
+  const popupBorder = glass?.border ?? (designMode === 'chic' ? chicPalette.border : theme?.colors?.border ?? '#DCE2EC');
+  const popupText = glass?.text ?? (designMode === 'chic' ? chicPalette.textPrimary : theme?.colors?.primaryText ?? '#182235');
+  const popupMuted = glass?.muted ?? (designMode === 'chic' ? chicPalette.textSecondary : theme?.colors?.secondaryText ?? '#68748A');
+  const popupAccent = glass?.accent ?? (designMode === 'chic' ? chicPalette.accent : theme?.colors?.primaryAccent ?? '#4F6FED');
   const popupSoft = designMode === 'chic' ? chicPalette.accentSoft : theme?.colors?.softAccent ?? '#E8EEFF';
   const popupDanger = theme?.colors?.danger ?? '#C65E67';
   const selectionBar = selectionMode ? <View style={[styles.batchBar, { backgroundColor: selectionSurface, borderColor: selectionBorder }]}>
@@ -263,8 +265,8 @@ export function HomeScreen({
   const weekdayLabels = ['日', '月', '火', '水', '木', '金', '土'];
   return (
     <>
-      <PhotoReadableBand enabled={photoBackgroundVisible} testID="photo-home-date-band">
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+      <PhotoReadableBand enabled={photoBackgroundVisible} testID="photo-home-date-band" color={theme?.colors.surface}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10, ...(glass && { flexWrap: 'wrap' as const, gap: 8 }) }}>
         <Text style={{ color: designMode === 'chic' ? chicPalette.textPrimary : theme?.colors?.primaryText ?? '#182235', fontSize: 18, fontWeight: '900' }}>{now.getMonth() + 1}月{now.getDate()}日（{weekdayLabels[now.getDay()]}）</Text>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <Pressable accessibilityRole="button" accessibilityLabel="タスクを追加" onPress={() => onAdd(homeTab === 'routine')} style={{ minHeight: 40, paddingHorizontal: 13, borderRadius: 12, borderWidth: 1, borderColor: focusShortcutBorder, backgroundColor: designMode === 'chic' ? chicPalette.accentSoft : theme?.colors?.softAccent ?? '#E8EEFF', justifyContent: 'center' }}><Text style={{ color: focusShortcutAccent, fontSize: 13, fontWeight: '900' }}>＋追加</Text></Pressable>
@@ -272,31 +274,31 @@ export function HomeScreen({
         </View>
       </View>
       </PhotoReadableBand>
-       <Pressable testID="home-journal-card" accessibilityRole="button" accessibilityLabel={todayReviewExists ? '今日の日記を見る' : '今日の日記を書く'} accessibilityValue={{ text: todayReviewSaveStatus === 'error' ? '変更は未保存です。保存を再試行してください' : todayReviewSaveStatus === 'saving' ? '日記を保存中…' : todayReviewSummary || (todayReviewExists ? '保存済み' : 'ひと言日記') }} disabled={!onOpenTodayRecord} onPress={onOpenTodayRecord} style={{ minHeight: 48, marginBottom: 14, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 16, borderWidth: 1, borderColor: focusShortcutBorder, backgroundColor: designMode === 'chic' ? chicPalette.cardSurface : theme?.colors?.surface ?? (isDark ? '#181F2E' : '#FFFFFF'), flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+       <Pressable testID="home-journal-card" accessibilityRole="button" accessibilityLabel={todayReviewExists ? '今日の日記を見る' : '今日の日記を書く'} accessibilityValue={{ text: todayReviewSaveStatus === 'error' ? '変更は未保存です。保存を再試行してください' : todayReviewSaveStatus === 'saving' ? '日記を保存中…' : todayReviewSummary || (todayReviewExists ? '保存済み' : 'ひと言日記') }} disabled={!onOpenTodayRecord} onPress={onOpenTodayRecord} style={{ minHeight: 48, marginBottom: 14, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 16, borderWidth: 1, borderColor: focusShortcutBorder, backgroundColor: glass ? String(glass.surfaces.card.backgroundColor) : designMode === 'chic' ? chicPalette.cardSurface : theme?.colors?.surface ?? (isDark ? '#181F2E' : '#FFFFFF'), flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         <Text numberOfLines={1} style={{ color: focusShortcutText, fontSize: 16, lineHeight: 22, fontWeight: '800' }}>ひと言日記</Text>
         <Text numberOfLines={1} ellipsizeMode="tail" accessibilityLiveRegion="polite" style={{ flex: 1, minWidth: 0, color: todayReviewSaveStatus ? focusShortcutAccent : focusShortcutMuted, fontSize: 13, lineHeight: 20 }}>{todayReviewSaveStatus === 'error' ? '変更は未保存です。保存を再試行してください' : todayReviewSaveStatus === 'saving' ? '日記を保存中…' : todayReviewSummary || (todayReviewExists ? '今日の日記を見る' : '今日の日記を書く')}</Text>
         {todayReviewExists && !todayReviewSaveStatus && <Text style={{ color: focusShortcutAccent, fontSize: 11, lineHeight: 18, fontWeight: '700' }}>保存済み</Text>}
         <Text style={{ color: focusShortcutAccent, fontSize: 20 }}>›</Text>
       </Pressable>
-      <PhotoReadableBand enabled={photoBackgroundVisible} testID="photo-home-tabs-band">
+      <PhotoReadableBand enabled={photoBackgroundVisible} testID="photo-home-tabs-band" color={theme?.colors.surface}>
       <View style={{ flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: focusShortcutBorder, marginBottom: 14 }}>
-        {(['now', 'list', 'routine'] as const).map((tab) => <Pressable key={tab} onPress={() => { clearSelectionForViewChange(); setHomeTab(tab); if (tab === 'now') setBucketFilter('now'); else if (tab === 'list') setBucketFilter('all'); }} style={{ flex: 1, minHeight: 40, alignItems: 'center', justifyContent: 'center', borderBottomWidth: homeTab === tab ? 2 : 0, borderBottomColor: focusShortcutAccent }}><Text style={{ color: homeTab === tab ? focusShortcutAccent : focusShortcutMuted, fontSize: 13, fontWeight: homeTab === tab ? '900' : '700' }}>{tab === 'now' ? '今' : tab === 'list' ? '一覧' : 'ルーティン'}</Text></Pressable>)}
+        {(['now', 'list', 'routine'] as const).map((tab) => <Pressable key={tab} onPress={() => { clearSelectionForViewChange(); setHomeTab(tab); if (tab === 'now') setBucketFilter('now'); else if (tab === 'list') setBucketFilter('all'); }} style={{ flex: 1, minHeight: 40, alignItems: 'center', justifyContent: 'center', borderBottomWidth: homeTab === tab ? 2 : 0, borderBottomColor: glass?.indicatorAccent ?? focusShortcutAccent }}><Text style={{ color: homeTab === tab ? focusShortcutAccent : focusShortcutMuted, fontSize: 13, fontWeight: homeTab === tab ? '900' : '700' }}>{tab === 'now' ? '今' : tab === 'list' ? '一覧' : 'ルーティン'}</Text></Pressable>)}
        </View>
       </PhotoReadableBand>
        {homeTab !== 'routine' && selectionBar}
       {homeTab === 'now' && <>
       {renderTodayWinStrip(allTasks.filter((task) => task.isRoutine !== true), onOpenFocus, handleTaskCheck, (task) => selectionMode ? onToggleSelection(task.id) : setActionTask(task), selectionMode, selectedTaskIds)}
-      {remainingNowTasks.length > 0 && <View style={{ marginTop: 12, paddingHorizontal: 4 }}><Text style={{ color: focusShortcutMuted, fontSize: 11, fontWeight: '800', marginBottom: 4 }}>今やる</Text>{remainingNowTasks.map((task) => <TodoTaskRow key={`now-task-${task.id}`} task={task} styles={styles} designMode={designMode} chicPalette={chicPalette} isDark={isDark} selected={selectedTaskIds.includes(task.id)} selectionMode={selectionMode} completionIcon={completionIcon} textColor={focusShortcutText} accentColor={focusShortcutAccent} borderColor={focusShortcutBorder} onPress={() => selectionMode ? onToggleSelection(task.id) : setActionTask(task)} onCheck={() => handleTaskCheck(task.id)} />)}</View>}
+      {remainingNowTasks.length > 0 && <View style={{ marginTop: 12, paddingHorizontal: 4 }}><Text style={{ color: focusShortcutMuted, fontSize: 11, fontWeight: '800', marginBottom: 4, ...(glass && { backgroundColor: glass.surfaces.quiet.backgroundColor, borderRadius: 6, padding: 6, alignSelf: 'flex-start' as const }) }}>今やる</Text>{remainingNowTasks.map((task) => <TodoTaskRow key={`now-task-${task.id}`} task={task} styles={styles} designMode={designMode} chicPalette={chicPalette} isDark={isDark} selected={selectedTaskIds.includes(task.id)} selectionMode={selectionMode} completionIcon={completionIcon} textColor={focusShortcutText} accentColor={focusShortcutAccent} borderColor={focusShortcutBorder} onPress={() => selectionMode ? onToggleSelection(task.id) : setActionTask(task)} onCheck={() => handleTaskCheck(task.id)} />)}</View>}
       <TaskListItemsSection groups={nowMemoTasks} completedGroups={completedNowMemoTasks} textColor={focusShortcutText} mutedColor={focusShortcutMuted} accentColor={focusShortcutAccent} borderColor={focusShortcutBorder} isDark={isDark} designMode={designMode} chicPalette={chicPalette} onToggle={(taskId, itemId) => { const task = tasks.find((item) => item.id === taskId); const items = task?.listItems ?? []; onUpdateTaskList(taskId, items.map((item) => item.id === itemId ? { ...item, checked: !item.checked } : item)); }} />
-      <View style={{ minHeight: 58, paddingHorizontal: 14, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: focusShortcutBorder }}>
+      <View style={{ ...(glass && { ...glass.surfaces.quiet, borderRadius: 14, marginTop: 8 }), minHeight: 58, paddingHorizontal: 14, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: focusShortcutBorder }}>
         <Text style={{ color: focusShortcutMuted, fontSize: 11, fontWeight: '800' }}>次の予定</Text>
         {nextUpcoming ? <Pressable onPress={onOpenSchedule} style={{ flexDirection: 'row', alignItems: 'center', marginTop: 5 }}><Text numberOfLines={2} style={{ color: focusShortcutText, fontSize: 14, fontWeight: '800', flex: 1 }}>{nextPlanTimeCopy}　{nextUpcoming.title}</Text><Text style={{ marginLeft: 'auto', color: focusShortcutAccent, fontSize: 20 }}>›</Text></Pressable> : <Text style={{ color: focusShortcutMuted, fontSize: 13, marginTop: 5 }}>今日の次の予定はありません</Text>}
       </View>
-      <Pressable onPress={() => setTomorrowOpen(true)} style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 4, marginTop: 8 }}><Text style={{ color: focusShortcutText, fontSize: 13, fontWeight: '800' }}>明日の予定を見る</Text><Text style={{ color: focusShortcutAccent, fontSize: 20 }}>›</Text></Pressable>
+      <Pressable onPress={() => setTomorrowOpen(true)} style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: glass ? 12 : 4, marginTop: 8, ...(glass && { ...glass.surfaces.quiet, borderRadius: 14 }) }}><Text style={{ color: focusShortcutText, fontSize: 13, fontWeight: '800' }}>明日の予定を見る</Text><Text style={{ color: focusShortcutAccent, fontSize: 20 }}>›</Text></Pressable>
 
       </>}
       {homeTab === 'routine' && <>
-        <View style={{ paddingHorizontal: 4, marginBottom: 8 }}><Text style={{ color: focusShortcutText, fontSize: 16, fontWeight: '900' }}>今日のルーティン</Text><Text style={{ color: focusShortcutMuted, fontSize: 12, marginTop: 3 }}>{routineCompletedCount} / {routineTasks.length} 完了</Text></View>
+        <PhotoGlassSurface><View style={{ paddingHorizontal: 4, marginBottom: 8 }}><Text style={{ color: focusShortcutText, fontSize: 16, fontWeight: '900' }}>今日のルーティン</Text><Text style={{ color: focusShortcutMuted, fontSize: 12, marginTop: 3 }}>{routineCompletedCount} / {routineTasks.length} 完了</Text></View></PhotoGlassSurface>
         {routineTasks.length === 0 ? <GuidanceCard testID="home-routine-guidance" title="毎日の小さな習慣を、ここに" description="登録したルーティンをここで確認・チェックできます。登録画面の「ルーティン」で、繰り返す間隔を選んでみましょう。" actionLabel="ルーティンを追加する" onAction={() => onAdd(true)} designMode={designMode} chicPalette={chicPalette} /> : routineTasks.map((task) => <RoutineTaskRow key={`routine-${task.routineId ?? task.id}`} task={task} styles={styles} designMode={designMode} chicPalette={chicPalette} isDark={isDark} completionIcon={completionIcon} textColor={focusShortcutText} accentColor={focusShortcutAccent} borderColor={focusShortcutBorder} onPress={() => setActionTask(task)} onCheck={() => { const current = allTasks.find((item) => item.id === task.id); if (!current || current.status === 'skipped') return; if (current.done) { onRestore?.(current.id); return; } if (current.subtasks?.some((item) => !item.done)) onCompleteParent(current.id); else onToggle(current.id); }} onSkip={() => onSkip(task.id)} />)}
       </>}
       {homeTab === 'list' && <>
@@ -330,7 +332,7 @@ export function HomeScreen({
         <OnboardingHint featureId="taskDetails" designMode={designMode} chicPalette={chicPalette} />
        </View>
       )}
-      <View style={[styles.sectionHeader, designMode === 'minimal' && styles.sectionHeaderMinimal, isDark && styles.darkPanel, designMode === 'chic' && { backgroundColor: chicPalette.cardSurface, borderColor: chicPalette.border }]}>
+      <View style={[styles.sectionHeader, designMode === 'minimal' && styles.sectionHeaderMinimal, isDark && styles.darkPanel, designMode === 'chic' && { backgroundColor: chicPalette.cardSurface, borderColor: chicPalette.border }, glass?.surfaces.quiet]}>
         <View>
           <Text style={[styles.sectionTitle, isDark && styles.darkBodyText, designMode === 'chic' && { color: chicPalette.textPrimary }]}>今日のタスク</Text>
         </View>
@@ -342,8 +344,8 @@ export function HomeScreen({
         return <Pressable key={item.id} style={[styles.bucketTab, designMode === 'minimal' && styles.bucketTabMinimal, designMode === 'chic' && styles.bucketTabChic, isDark && styles.darkSurface, designMode === 'chic' && { backgroundColor: activeChic ? chicPalette.accent : chicPalette.cardSurface, borderColor: activeChic ? chicPalette.accent : chicPalette.border }, bucketFilter === item.id && styles.bucketTabActive, bucketFilter === item.id && isDark && styles.bucketTabActiveDark, bucketFilter === item.id && designMode === 'chic' && styles.bucketTabActiveChic, activeChic && { backgroundColor: chicPalette.accent, borderColor: chicPalette.accent }, isMonoLight && { backgroundColor: bucketFilter === item.id ? focusShortcutAccent : '#FFFFFF', borderColor: bucketFilter === item.id ? focusShortcutAccent : '#C8D6F5', borderRadius: 999 }]} onPress={() => { clearSelectionForViewChange(); setBucketFilter(item.id); }}><Text style={[styles.bucketTabText, isDark && styles.darkBodyText, bucketFilter === item.id && styles.bucketTabTextActive, designMode === 'chic' && { color: activeChic ? chicPalette.onAccent : chicPalette.textSecondary }, activeChic && { color: chicPalette.onAccent }, isMonoLight && { color: bucketFilter === item.id ? '#FFFFFF' : focusShortcutAccent }]}>{item.label} {count}</Text></Pressable>;
       })}</View>
 
-      <Pressable accessibilityRole="button" onPress={() => setCategoryPickerOpen(true)} style={{ minHeight: 44, marginBottom: 2, paddingHorizontal: 4, borderBottomWidth: 1, borderBottomColor: focusShortcutBorder, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}><Text style={{ color: focusShortcutText, fontSize: 13, fontWeight: '800' }}>絞り込み</Text><Text style={{ color: focusShortcutAccent, fontSize: 13, fontWeight: '800' }}>{categoryFilter} ›</Text></Pressable>
-      <Pressable accessibilityRole="button" onPress={() => setSortPickerOpen(true)} style={{ minHeight: 44, marginBottom: 10, paddingHorizontal: 4, borderBottomWidth: 1, borderBottomColor: focusShortcutBorder, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}><Text style={{ color: focusShortcutText, fontSize: 13, fontWeight: '800' }}>並び順</Text><Text style={{ color: focusShortcutAccent, fontSize: 13, fontWeight: '800' }}>{taskSortOptions.find((item) => item.id === sortOrder)?.label ?? 'おすすめ'} ›</Text></Pressable>
+      <Pressable accessibilityRole="button" onPress={() => setCategoryPickerOpen(true)} style={{ ...(glass && { ...glass.surfaces.quiet, borderRadius: 12 }), minHeight: 44, marginBottom: glass ? 6 : 2, paddingHorizontal: glass ? 12 : 4, borderBottomWidth: 1, borderBottomColor: focusShortcutBorder, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}><Text style={{ color: focusShortcutText, fontSize: 13, fontWeight: '800' }}>絞り込み</Text><Text style={{ color: focusShortcutAccent, fontSize: 13, fontWeight: '800' }}>{categoryFilter} ›</Text></Pressable>
+      <Pressable accessibilityRole="button" onPress={() => setSortPickerOpen(true)} style={{ ...(glass && { ...glass.surfaces.quiet, borderRadius: 12 }), minHeight: 44, marginBottom: 10, paddingHorizontal: glass ? 12 : 4, borderBottomWidth: 1, borderBottomColor: focusShortcutBorder, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}><Text style={{ color: focusShortcutText, fontSize: 13, fontWeight: '800' }}>並び順</Text><Text style={{ color: focusShortcutAccent, fontSize: 13, fontWeight: '800' }}>{taskSortOptions.find((item) => item.id === sortOrder)?.label ?? 'おすすめ'} ›</Text></Pressable>
 
       {displayTasks.map((task) => { const taskSubtasks = task.subtasks?.slice().sort((a, b) => a.order - b.order) ?? []; const hasSubtasks = taskSubtasks.length > 0; const isSubtasksExpanded = expandedSubtasks[task.id] === true; const completedSubtaskCount = taskSubtasks.filter((item) => item.done).length; return (
         <React.Fragment key={task.id}>
@@ -444,10 +446,11 @@ export function HomeScreen({
 }
 
 function TaskListItemsSection({ groups, completedGroups, textColor, mutedColor, accentColor, borderColor, isDark, designMode, chicPalette, onToggle }: { groups: Array<{ task: Task; items: NonNullable<Task['listItems']> }>; completedGroups: Array<{ task: Task; items: NonNullable<Task['listItems']> }>; textColor: string; mutedColor: string; accentColor: string; borderColor: string; isDark: boolean; designMode: DesignMode; chicPalette: ChicThemePalette; onToggle: (taskId: string, itemId: string) => void }) {
+  const glass = usePhotoGlass();
   const [showCompleted, setShowCompleted] = useState(false);
   const completedCount = completedGroups.reduce((total, group) => total + group.items.length, 0);
   if (groups.length === 0 && completedCount === 0) return null;
-  return <View style={{ marginTop: 16, paddingTop: 12, paddingHorizontal: 4, borderTopWidth: 1, borderTopColor: borderColor }}>
+  return <View style={{ ...(glass && { ...glass.surfaces.quiet, borderRadius: 14, paddingBottom: 8 }), marginTop: 16, paddingTop: 12, paddingHorizontal: glass ? 12 : 4, borderTopWidth: 1, borderTopColor: borderColor }}>
     <Text style={{ color: mutedColor, fontSize: 12, fontWeight: '900', marginBottom: 8 }}>関連メモ</Text>
     {groups.map(({ task, items }) => <View key={`memo-group-${task.id}`} style={{ marginBottom: 10, paddingLeft: 8 }}>
       <Text numberOfLines={1} style={{ color: mutedColor, fontSize: 11, fontWeight: '800', marginBottom: 3 }}>{task.title}</Text>
@@ -465,7 +468,7 @@ function TaskListItemsSection({ groups, completedGroups, textColor, mutedColor, 
         <Text numberOfLines={1} style={{ color: mutedColor, fontSize: 11, fontWeight: '700', marginBottom: 2 }}>{task.title}</Text>
         {items.map((item) => <Pressable key={`${task.id}:completed:${item.id}`} accessibilityRole="checkbox" accessibilityState={{ checked: item.checked }} onPress={() => onToggle(task.id, item.id)} style={{ flexDirection: 'row', alignItems: 'center', minHeight: 30, paddingVertical: 3 }}>
           <View style={{ width: 18, height: 18, borderRadius: 9, borderWidth: 1, borderColor: accentColor, alignItems: 'center', justifyContent: 'center', marginRight: 8, backgroundColor: accentColor }}><Text style={{ color: isDark ? '#182235' : '#FFFFFF', fontSize: 11, fontWeight: '900' }}>✓</Text></View>
-          <Text numberOfLines={2} style={{ flex: 1, color: mutedColor, fontSize: 13, fontWeight: '500', textDecorationLine: 'line-through', opacity: 0.78 }}>{item.text}</Text>
+          <Text numberOfLines={2} style={{ flex: 1, color: mutedColor, fontSize: 13, fontWeight: '500', textDecorationLine: 'line-through', opacity: glass?.unchecked ? 1 : 0.78 }}>{item.text}</Text>
         </Pressable>)}
       </View>)}
     </>}
@@ -473,20 +476,22 @@ function TaskListItemsSection({ groups, completedGroups, textColor, mutedColor, 
 }
 
 function TodoTaskRow({ task, styles, designMode, chicPalette, isDark, selected, selectionMode, completionIcon, textColor, accentColor, borderColor, onPress, onCheck }: { task: Task; styles: any; designMode: DesignMode; chicPalette: ChicThemePalette; isDark: boolean; selected: boolean; selectionMode: boolean; completionIcon: string; textColor: string; accentColor: string; borderColor: string; onPress: () => void; onCheck: () => void }) {
-  return <Pressable accessibilityRole="button" onPress={onPress} style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1, borderBottomColor: borderColor, paddingVertical: 4 }}>
-    <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: selectionMode ? selected : task.done }} onPress={(event) => { event.stopPropagation(); onCheck(); }} style={[styles.check, isDark && styles.checkDark, task.done && !selectionMode && styles.checkDone, selected && styles.selectionChecked, designMode === 'chic' && (selected || task.done) && { backgroundColor: chicPalette.accent, borderColor: chicPalette.accent }]}><Text style={styles.checkMark}>{selectionMode ? (selected ? '✓' : '') : (task.done ? completionIcon : '')}</Text></Pressable>
+  const glass = usePhotoGlass();
+  return <Pressable accessibilityRole="button" onPress={onPress} style={{ ...(glass && { ...glass.surfaces.card, borderRadius: 14, paddingHorizontal: 12, marginBottom: 8 }), minHeight: 48, flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1, borderBottomColor: borderColor, paddingVertical: 4 }}>
+    <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: selectionMode ? selected : task.done }} onPress={(event) => { event.stopPropagation(); onCheck(); }} style={[styles.check, isDark && styles.checkDark, task.done && !selectionMode && styles.checkDone, selected && styles.selectionChecked, designMode === 'chic' && (selected || task.done) && { backgroundColor: chicPalette.accent, borderColor: chicPalette.accent }, !task.done && !selected && glass?.unchecked]}><Text style={styles.checkMark}>{selectionMode ? (selected ? '✓' : '') : (task.done ? completionIcon : '')}</Text></Pressable>
     <Text numberOfLines={2} style={{ flex: 1, color: textColor, fontSize: 13, fontWeight: '700', marginLeft: 9 }}>{task.title}</Text>
     <Text style={{ color: accentColor, fontSize: 18, marginLeft: 8 }}>›</Text>
   </Pressable>;
 }
 
 function RoutineTaskRow({ task, styles, designMode, chicPalette, isDark, completionIcon, textColor, accentColor, borderColor, onPress, onCheck, onSkip }: { task: Task; styles: any; designMode: DesignMode; chicPalette: ChicThemePalette; isDark: boolean; completionIcon: string; textColor: string; accentColor: string; borderColor: string; onPress: () => void; onCheck: () => void; onSkip: () => void }) {
+  const glass = usePhotoGlass();
   const completed = task.done || task.status === 'completed';
   const skipped = task.status === 'skipped';
   const canSkip = !completed && !skipped;
-  return <View style={{ minHeight: 50, flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1, borderBottomColor: borderColor, paddingVertical: 5 }}>
-    <Pressable disabled={skipped} accessibilityRole="checkbox" accessibilityState={{ checked: completed, disabled: skipped }} onPress={(event) => { event.stopPropagation(); onCheck(); }} style={[styles.check, isDark && styles.checkDark, completed && styles.checkDone, skipped && { opacity: 0.5 }, designMode === 'chic' && completed && { backgroundColor: chicPalette.accent, borderColor: chicPalette.accent }]}><Text style={styles.checkMark}>{completed ? completionIcon : ''}</Text></Pressable>
-    <Pressable accessibilityRole="button" onPress={onPress} style={{ flex: 1, minHeight: 40, justifyContent: 'center', paddingLeft: 9, paddingRight: 8 }}><Text numberOfLines={2} style={{ color: textColor, fontSize: 13, fontWeight: '700', textDecorationLine: completed ? 'line-through' : 'none', opacity: completed ? 0.62 : skipped ? 0.7 : 1 }}>{task.title}</Text></Pressable>
+  return <View style={{ ...(glass && { ...glass.surfaces.card, borderRadius: 14, paddingHorizontal: 12, marginBottom: 8 }), minHeight: 50, flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1, borderBottomColor: borderColor, paddingVertical: 5 }}>
+    <Pressable disabled={skipped} accessibilityRole="checkbox" accessibilityState={{ checked: completed, disabled: skipped }} onPress={(event) => { event.stopPropagation(); onCheck(); }} style={[styles.check, isDark && styles.checkDark, completed && styles.checkDone, skipped && { opacity: glass?.unchecked ? 1 : 0.5 }, designMode === 'chic' && completed && { backgroundColor: chicPalette.accent, borderColor: chicPalette.accent }, !completed && glass?.unchecked]}><Text style={styles.checkMark}>{completed ? completionIcon : ''}</Text></Pressable>
+    <Pressable accessibilityRole="button" onPress={onPress} style={{ flex: 1, minHeight: 40, justifyContent: 'center', paddingLeft: 9, paddingRight: 8 }}><Text numberOfLines={2} style={{ color: textColor, fontSize: 13, fontWeight: '700', textDecorationLine: completed ? 'line-through' : 'none', opacity: glass?.unchecked ? 1 : completed ? 0.62 : skipped ? 0.7 : 1 }}>{task.title}</Text></Pressable>
     {skipped && <View accessibilityLabel="お休み" style={{ minHeight: 30, paddingHorizontal: 8, borderRadius: 9, borderWidth: 1, borderColor, backgroundColor: designMode === 'chic' ? chicPalette.surfaceSubtle : isDark ? '#20293A' : '#F5F7FB', alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: textColor, fontSize: 11, fontWeight: '800' }}>お休み</Text></View>}
     {canSkip && <Pressable accessibilityRole="button" accessibilityLabel={`${task.title}をスキップ`} onPress={onSkip} hitSlop={8} style={{ minHeight: 36, paddingHorizontal: 9, borderRadius: 10, borderWidth: 1, borderColor: borderColor, backgroundColor: designMode === 'chic' ? chicPalette.accentSoft : isDark ? '#20293A' : '#F5F7FB', alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: accentColor, fontSize: 12, fontWeight: '800' }}>スキップ</Text></Pressable>}
   </View>;

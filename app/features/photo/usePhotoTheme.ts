@@ -6,14 +6,12 @@ import type { RewardedFeatureId } from '../ads/rewardedAccess';
 import { canUsePhotoKind, type PhotoKind } from './photoAccess';
 import { editableSamplePhotoUri, samplePhotoUri } from './photoSamples';
 import type { RewardedAccessState } from '../ads/rewardedAccessStorage';
-import type { DesignMode } from '../../theme';
 import type { PlanTier } from '../../premiumAccess';
 import type { PhotoSampleId, PhotoThemePhotoTarget, PhotoThemeSettings } from '../../types';
 import { deleteManagedPhotoUri, deleteTemporaryPhotoUri, isPersistedPhotoAvailable, persistPhotoUri } from './persistentPhoto';
 import { cropRectToPixels, getInitialNormalizedCrop, type NormalizedCropRect } from './topImageCrop';
 
 export type PhotoThemeDeps = {
-  setDesignMode?: React.Dispatch<React.SetStateAction<DesignMode>>;
   photoTheme: PhotoThemeSettings;
   setPhotoTheme: React.Dispatch<React.SetStateAction<PhotoThemeSettings>>;
   planTier: PlanTier;
@@ -24,7 +22,7 @@ export type PhotoThemeDeps = {
 };
 
 export function usePhotoTheme(deps: PhotoThemeDeps) {
-  const { photoTheme, setPhotoTheme, setDesignMode, planTier, hasDesignCustomizeAccess, rewardedAccess, now, openRewardedPrompt } = deps;
+  const { photoTheme, setPhotoTheme, planTier, hasDesignCustomizeAccess, rewardedAccess, now, openRewardedPrompt } = deps;
 
   const [pendingTopPhoto, setPendingTopPhoto] = useState<{ target: Exclude<PhotoThemePhotoTarget, 'background' | 'focus'>; originalUri: string; previewUri?: string; sourceWidth: number; sourceHeight: number; cropRect?: NormalizedCropRect; sampleId?: PhotoSampleId }>();
 
@@ -75,13 +73,12 @@ export function usePhotoTheme(deps: PhotoThemeDeps) {
         const uri = samplePhotoUri(sampleId);
         setPhotoTheme(current => {
           const next = { ...current, samplePhotoIds: { ...current.samplePhotoIds, [target]: sampleId } };
-          if (target === 'background') return { ...next, placement: 'background', imageUri: uri };
+          if (target === 'background') return { ...next, placement: 'background', backgroundEnabled: true, imageUri: uri };
           if (target === 'focus') return { ...next, focusBackgroundUri: uri };
           const topImageCropRects = { ...current.topImageCropRects }; delete topImageCropRects[target];
           const topImageAdjustments = { ...current.topImageAdjustments }; delete topImageAdjustments[target];
           return { ...next, topImageUris: { ...current.topImageUris, [target]: uri }, topImageOriginalUris: { ...current.topImageOriginalUris, [target]: uri }, topImageCropRects, topImageAdjustments };
         });
-        if (target === 'background') setDesignMode?.('photo');
       } catch { Alert.alert('写真を設定できませんでした', 'もう一度お試しください。'); }
       return;
     }
@@ -144,9 +141,8 @@ export function usePhotoTheme(deps: PhotoThemeDeps) {
       setPhotoTheme((current) => {
         deleteManagedPhotoUri(current.imageUri, [persistentUri, current.focusBackgroundUri, ...Object.values(current.topImageUris ?? {}), ...Object.values(current.topImageOriginalUris ?? {})]);
         const samplePhotoIds = { ...current.samplePhotoIds }; delete samplePhotoIds.background;
-        return { ...current, samplePhotoIds, placement: 'background', imageUri: persistentUri };
+        return { ...current, samplePhotoIds, placement: 'background', backgroundEnabled: true, imageUri: persistentUri };
       });
-      setDesignMode?.('photo');
     } else if (target === 'focus') {
       setPhotoTheme((current) => {
         deleteManagedPhotoUri(current.focusBackgroundUri, [persistentUri, current.imageUri, ...Object.values(current.topImageUris ?? {}), ...Object.values(current.topImageOriginalUris ?? {})]);
@@ -154,7 +150,7 @@ export function usePhotoTheme(deps: PhotoThemeDeps) {
         return { ...current, samplePhotoIds, focusBackgroundUri: persistentUri };
       });
     }
-  }, [canPickPhotoKind, openRewardedPrompt, pendingTopPhoto, setPhotoTheme, setDesignMode]);
+  }, [canPickPhotoKind, openRewardedPrompt, pendingTopPhoto, setPhotoTheme]);
   pickRef.current = pickPhotoTheme;
 
   const adjustTopPhoto = React.useCallback(async (target: Exclude<PhotoThemePhotoTarget, 'background' | 'focus'>) => {

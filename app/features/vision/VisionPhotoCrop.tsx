@@ -16,7 +16,8 @@ export function VisionPhotoView({photo,piece=idealPhotoPiece,designMode,chicPale
  if(kind==='crop'){for(const child of scene.children){if(typeof child==='string')continue;if(child.tag==='path'&&outlineColor)child.attrs.stroke=outlineColor;if(child.tag==='rect'&&child.attrs.mask&&dimColor)child.attrs.fill=dimColor;}}
  return <View style={{flex:1}}>{renderScene(scene,'root',()=>{setFailedUri(photo.uri);onLoadError?.();})}{failedUri===photo.uri&&<Text accessibilityLiveRegion="polite" style={{color:getThemeTokens(designMode,chicPalette?.id??'cool').colors.secondaryText}}>写真を読み込めません。キャンセルして写真を選び直してください。</Text>}</View>;
 }
-export function VisionPhotoCrop({photo,piece=idealPhotoPiece,onConfirm,onCancel,designMode,chicPalette,designPattern='plain'}:{photo:VisionPhoto;piece?:Piece;designPattern?:ChicPattern;onConfirm:(photo:VisionPhoto)=>void;onCancel:()=>void;designMode:DesignMode;chicPalette?:ChicThemePalette}){
+export function VisionPhotoCrop({photo,piece=idealPhotoPiece,onConfirm,onCancel,designMode,chicPalette,designPattern='plain',collage=false}:{photo:VisionPhoto;piece?:Piece;collage?:boolean;designPattern?:ChicPattern;onConfirm:(photo:VisionPhoto)=>void;onCancel:()=>void;designMode:DesignMode;chicPalette?:ChicThemePalette}){
+ const cropTitle=collage?'写真を配置枠に合わせる':'思い出を切り取る',cropHint=collage?'四角い写真の位置と大きさを調整します。':'お気に入りの瞬間を、ピースに。',confirmLabel=collage?'この写真で配置':'この切り抜きで確定';
  const cropLayout=useVisionCropLayout(),revised=useVisionCardLayout(),polished=usePolishedVision(),onAccent=getPremiumFeatureCardTheme(designMode,chicPalette).onAccent;
  const [crop,setCrop]=useState({...photo}),[failed,setFailed]=useState(false),latest=useRef(crop);latest.current=crop;
  const windowSize=useWindowDimensions(),previewSize=useContext(VisionCropViewportContext),{width,height}=previewSize??windowSize,referenceLayout=cropLayout&&revised&&polished;
@@ -51,8 +52,8 @@ export function VisionPhotoCrop({photo,piece=idealPhotoPiece,onConfirm,onCancel,
    </View>
    <ScrollView style={{flex:1}} contentContainerStyle={{flexGrow:1,paddingHorizontal:20,paddingBottom:12}} keyboardShouldPersistTaps="handled">
     <View style={{alignItems:'center',paddingTop:4}}>
-     <Text accessibilityRole="header" style={{fontSize:20,lineHeight:29,fontWeight:'600',textAlign:'center',color:colors.primaryText}}>思い出を切り取る</Text>
-     <Text style={{fontSize:12,lineHeight:20,textAlign:'center',color:colors.secondaryText,marginTop:6}}>お気に入りの瞬間を、ピースに。</Text>
+     <Text accessibilityRole="header" style={{fontSize:20,lineHeight:29,fontWeight:'600',textAlign:'center',color:colors.primaryText}}>{cropTitle}</Text>
+     <Text style={{fontSize:12,lineHeight:20,textAlign:'center',color:colors.secondaryText,marginTop:6}}>{cropHint}</Text>
     </View>
     <View testID="vision-crop-workbench" accessibilityLabel="切り抜きプレビュー。下のボタンでも位置と倍率を調整できます。" style={{width:stageSize,height:stageSize*.94,alignSelf:'center',marginTop:20,borderRadius:10,backgroundColor:dark?colors.secondarySurface:colors.border,alignItems:'center',justifyContent:'center',overflow:'hidden'}} {...responder.panHandlers}>
      <View testID="vision-crop-photo-canvas" style={{width:size,height:size}}><VisionPhotoView photo={crop} piece={piece} designMode={designMode} chicPalette={chicPalette} kind="crop" outlineColor={dark?colors.primaryText:colors.surface} dimColor={dark?colors.screenBackground:colors.primaryText} onLoadError={()=>setFailed(true)}/></View>
@@ -70,16 +71,16 @@ export function VisionPhotoCrop({photo,piece=idealPhotoPiece,onConfirm,onCancel,
     </View>
    </ScrollView>
    <View testID="vision-crop-fixed-footer" style={{paddingHorizontal:20,paddingTop:8,paddingBottom:12}}>
-    <Pressable accessibilityRole="button" accessibilityLabel="この切り抜きで確定" accessibilityState={{disabled:failed}} disabled={failed} onPress={()=>onConfirm({...crop})} style={{minHeight:50,width:'100%',maxWidth:420,alignSelf:'center',borderRadius:25,backgroundColor:confirmColor,justifyContent:'center',alignItems:'center',paddingHorizontal:16,opacity:failed?.45:1}}><Text style={{fontSize:15,lineHeight:24,fontWeight:'600',textAlign:'center',color:onAccent}}>この切り抜きで確定</Text></Pressable>
+    <Pressable accessibilityRole="button" accessibilityLabel={confirmLabel} accessibilityState={{disabled:failed}} disabled={failed} onPress={()=>onConfirm({...crop})} style={{minHeight:50,width:'100%',maxWidth:420,alignSelf:'center',borderRadius:25,backgroundColor:confirmColor,justifyContent:'center',alignItems:'center',paddingHorizontal:16,opacity:failed?.45:1}}><Text style={{fontSize:15,lineHeight:24,fontWeight:'600',textAlign:'center',color:onAccent}}>{confirmLabel}</Text></Pressable>
    </View>
   </View>;
  }
  if(revised&&polished)return <View testID="vision-crop-editor" style={{flex:1,paddingHorizontal:16,paddingBottom:20,gap:0}}>
   <View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',minHeight:54}}>
    <Pressable accessibilityRole="button" accessibilityLabel="キャンセル" accessibilityState={{disabled:false}} onPress={onCancel} style={{minWidth:44,minHeight:44,justifyContent:'center'}}><Text style={{fontSize:26,color:colors.primaryText}}>‹</Text></Pressable>
-   <Text accessibilityRole="header" style={{fontSize:17,fontWeight:'600',color:colors.primaryText}}>思い出を切り取る</Text><View style={{width:44}}/>
+   <Text accessibilityRole="header" style={{fontSize:17,fontWeight:'600',color:colors.primaryText}}>{cropTitle}</Text><View style={{width:44}}/>
   </View>
-  <Text style={{color:colors.secondaryText,fontSize:13,lineHeight:21,textAlign:'center',marginBottom:16}}>お気に入りの瞬間を、ピースに。</Text>
+  <Text style={{color:colors.secondaryText,fontSize:13,lineHeight:21,textAlign:'center',marginBottom:16}}>{cropHint}</Text>
   <View accessibilityLabel="切り抜きプレビュー。下のボタンでも位置と倍率を調整できます。" style={{height:size,width:'100%',overflow:'hidden',borderRadius:12,backgroundColor:colors.surface}} {...responder.panHandlers}><VisionPhotoView photo={crop} piece={piece} designMode={designMode} chicPalette={chicPalette} kind="crop" onLoadError={()=>setFailed(true)}/></View>
   <Text style={{color:colors.secondaryText,fontSize:12,lineHeight:19,textAlign:'center',marginTop:10,marginBottom:8}}>ドラッグで移動・ピンチで拡大</Text>
   <View style={{flexDirection:'row',alignItems:'center',marginBottom:10}}>
@@ -92,7 +93,7 @@ export function VisionPhotoCrop({photo,piece=idealPhotoPiece,onConfirm,onCancel,
    <Text style={{color:colors.secondaryText,fontSize:12,textAlign:'center',marginBottom:4}}>位置を微調整</Text>
    <View style={{flexDirection:'row',justifyContent:'center',gap:8}}>{(['左','右','上','下'] as const).map((label,i)=><Pressable key={label} accessibilityRole="button" accessibilityLabel={label+'へ'} onPress={()=>setCrop(c=>({...c,...(i<2?{offsetX:(c.offsetX??0)+(i===0?-1:1)*piece.bounds.width*.04}:{offsetY:(c.offsetY??0)+(i===2?-1:1)*piece.bounds.height*.04})}))} style={{minWidth:48,minHeight:44,alignItems:'center',justifyContent:'center'}}><Text style={{fontSize:21,color:colors.primaryText}}>{['←','→','↑','↓'][i]}</Text></Pressable>)}</View>
   </View>
-  <Pressable accessibilityRole="button" accessibilityLabel="この切り抜きで確定" disabled={failed} accessibilityState={{disabled:failed}} onPress={()=>onConfirm({...crop})} style={{minHeight:52,borderRadius:26,backgroundColor:colors.primaryAccent,alignItems:'center',justifyContent:'center',opacity:failed?.45:1}}><Text style={{fontSize:16,fontWeight:'600',color:onAccent}}>この切り抜きで確定</Text></Pressable>
+  <Pressable accessibilityRole="button" accessibilityLabel={confirmLabel} disabled={failed} accessibilityState={{disabled:failed}} onPress={()=>onConfirm({...crop})} style={{minHeight:52,borderRadius:26,backgroundColor:colors.primaryAccent,alignItems:'center',justifyContent:'center',opacity:failed?.45:1}}><Text style={{fontSize:16,fontWeight:'600',color:onAccent}}>{confirmLabel}</Text></Pressable>
  </View>;
  return <View style={{flex:1,gap:12,padding:16}}>
   <Text accessibilityRole="header" style={{fontSize:20,fontWeight:'700',color:colors.primaryText}}>写真の切り抜き</Text>
@@ -105,7 +106,7 @@ export function VisionPhotoCrop({photo,piece=idealPhotoPiece,onConfirm,onCancel,
    {button('リセット',()=>setCrop({...photo,zoom:1,offsetX:0,offsetY:0,rotation:0}),false,'↺')}
    {(['左','右','上','下'] as const).map((label,i)=>button(label+'へ',()=>setCrop(c=>({...c,...(i<2?{offsetX:(c.offsetX??0)+(i===0?-1:1)*piece.bounds.width*.04}:{offsetY:(c.offsetY??0)+(i===2?-1:1)*piece.bounds.height*.04})}))))}
   </View>
-  <View style={{flexDirection:'row',flexWrap:'wrap',gap:10,paddingTop:polished?4:0}}>{button('キャンセル',onCancel)}{button('この切り抜きで確定',()=>onConfirm({...crop}),failed,undefined,true)}</View>
+  <View style={{flexDirection:'row',flexWrap:'wrap',gap:10,paddingTop:polished?4:0}}>{button('キャンセル',onCancel)}{button(confirmLabel,()=>onConfirm({...crop}),failed,undefined,true)}</View>
  </View>;
 }
 

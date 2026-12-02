@@ -1,5 +1,17 @@
 # Vision puzzle — Phase A / B + Phase C integration
 
+## 2026-12-02 最新: 作成画面・無料ハート14・無料背景6/Premium17種類
+
+`docs/vision-creation-final.md` を最新版とする。作品名/実配置の額サムネイル/固定作成ボタンに整理し背景・演出の手動選択を撤去。無料の新規作品はハート14枚/合計1作品、Premiumは4形状。無料にも自動背景を適用。無料のdesignは星屑/花束/クラシックサテン/クリスタルの4点から作成時に1回だけ抽選。Premiumのdesignは従来15点から抽選する。mono Light/Darkは両プラン共通の各専用1点。retry時は同じID/背景、旧作品の補完や写真の再保存なし。17 IDは読み込みで維持し、Premiumでは全17点を新規作成にも利用する。サムネイルには写真を読み込まない。以下の手動17選択/無料ハート5は当時の履歴。瓶セレモニーは別業務で変更しない。
+
+## 2026-12-02 承認14背景・新作品形状の本体統合
+
+最新状態は `docs/vision-artwork-integration.md`。14背景の原本定義を保持しBloom3点のみ再制作。新3形状は別ID、旧v1/v2作品と無限は維持。VisionAreaの作成/既存Crop/保存成功後演出/制作中/ギャラリーへ接続。backgroundIdは省略可能、旧データは自動書き換えしない。Freeハート5・1枠を維持し、新形状/背景は既存Premium判定。手動確認は本体Metro8086または保存なし統合プレビュー8109。以下の「独立比較のみ/本体未変更」は当時の履歴。
+
+## 2026-12-02 添付デザイン初稿の独立比較（Step1/2、未承認）
+
+`app/previews/designDraft`のみでSVG17背景/矩形写真の新3形状/共通Animated演出候補を比較。本体のgeometry/visionState/PuzzleStage/写真処理/Free条件は未変更。旧作品は新形状で読み替えない。リボンPNG/SVGもprivate preview loaderで比較し通常部品は置換しない。既存hostは `RHYTHM_PREVIEW_SCREEN=design-draft`、LAN8108。詳細 `docs/vision-ribbon-design-draft-review.md`。ブラウザゲートにより目視未確認、実機承認待ち。関連1 suite/10 tests/型/差分/host構文PASS、全件/export/Build/commit/pushなし。
+
 ## 2026-12-01：写真切り抜きだけを参考仕様から再構成（実画像比較未完了）
 
 添付2枚を実読込して解析後、切り抜きのナビ/中央見出し/余白付き作業台/統一4操作/固定確定を再構成。他画面へ展開しない。幾何/photoTransform/保存/権利は維持し、表示倍率に対応した同じ座標換算を使用。既存hostのcropモード8095でA参考原本/B直前/C新構図を比較。B/Cは同一写真/実ピース/サイズだがAの元写真未提供、PNG撮影・目視比較も未実施なので完成判定しない。関連4 suites/100 tests（追加18）・型/差分/構文を確認。全件/export/Build/commit/pushなし。Premium等既存差分保持。詳細 docs/vision-crop-reference-reconstruction.md。切り抜き1画面の確認待ちで停止。

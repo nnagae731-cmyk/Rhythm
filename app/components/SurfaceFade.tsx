@@ -1,21 +1,25 @@
+import { usePhotoGlass, type PhotoGlassTokens } from './PhotoGlass';
 import React, { useId, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
-export function SurfaceFade({ color, horizontal = false, photo = false }: { color: string; horizontal?: boolean; photo?: boolean }) {
+export function SurfaceFade({ color, horizontal = false, photo = false, edgeOpacity }: { color: string; horizontal?: boolean; photo?: boolean; edgeOpacity?: number }) {
   const id = `surface-fade-${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   return <View pointerEvents="none" accessible={false} style={StyleSheet.absoluteFillObject}>
     <Svg width="100%" height="100%" accessible={false}><Defs><LinearGradient id={id} x1="0%" y1="0%" x2={horizontal ? '100%' : '0%'} y2={horizontal ? '0%' : '100%'}>
-      <Stop offset="0%" stopColor={color} stopOpacity={horizontal ? 0 : 0.98} />
-      <Stop offset="82%" stopColor={color} stopOpacity={photo ? 0.94 : horizontal ? 0.82 : 0.18} />
+      <Stop offset="0%" stopColor={color} stopOpacity={edgeOpacity ?? (horizontal ? 0 : 0.98)} />
+      <Stop offset={edgeOpacity === undefined ? '82%' : '45%'} stopColor={color} stopOpacity={edgeOpacity === undefined ? photo ? 0.94 : horizontal ? 0.82 : 0.18 : edgeOpacity * .5} />
       <Stop offset="100%" stopColor={color} stopOpacity={horizontal ? 1 : 0} />
     </LinearGradient></Defs><Rect width="100%" height="100%" fill={`url(#${id})`} /></Svg>
   </View>;
 }
 
-export function PhotoReadableBand({ enabled, children, testID }: { enabled?: boolean; children: React.ReactNode; testID: string }) {
+export function PhotoReadableBand({ enabled, children, testID, color = '#FFFFFF', glass: explicitGlass }: { enabled?: boolean; children: React.ReactNode; testID: string; color?: string; glass?: PhotoGlassTokens }) {
+  const inheritedGlass = usePhotoGlass();
+  const glass = explicitGlass ?? inheritedGlass;
   if (!enabled) return <>{children}</>;
-  return <View testID={testID}><SurfaceFade color="#FFFFFF" photo />{children}</View>;
+  if (glass) return <View testID={testID} style={[testID === 'photo-header-band' ? glass.surfaces.header : glass.surfaces.quiet, { borderRadius: 16, paddingHorizontal: testID === 'photo-header-band' ? 0 : 10, paddingTop: 8, marginBottom: 10 }]}>{children}</View>;
+  return <View testID={testID}><SurfaceFade color={color} photo />{children}</View>;
 }
 
 export function OverflowHintScroll({ children, surface }: { children: React.ReactNode; surface: string }) {

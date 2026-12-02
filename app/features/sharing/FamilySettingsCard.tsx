@@ -418,7 +418,7 @@ function SharingSettingsEntry({ designMode, chicPalette, entryTitle='共有設�
   const theme = getThemeTokens(designMode, chicPalette?.id ?? 'cool').colors;
   const palette = designMode === 'chic' ? chicPalette : undefined;
   const count = acceptedSharingMembers(sharing?.members ?? []).length;
-  const subtitle = sharing?.needsReview ? '再確認が必要です' : sharing && sharing.groups.length > 1 ? `${sharing.groups.length}グループ · ${sharing.status}` : sharing?.group ? (count ? count + '人参加 · ' + sharing.status : '参加状態を確認中 · ' + sharing.status) : '予定・やることをメンバーと共有';
+  const subtitle = sharing?.needsReview ? '再確認が必要です' : sharing && sharing.groups.length > 1 ? `${sharing.groups.length}グループ · ${count}人参加 · ${sharing.status}` : sharing?.group ? (count ? count + '人参加 · ' + sharing.status : '参加状態を確認中 · ' + sharing.status) : '予定・やることをメンバーと共有';
   return <Pressable accessibilityRole="button" accessibilityLabel={entryLabel} disabled={!sharing?.canOpen} onPress={sharing?.openSettings} style={[local.card, local.heading, { borderColor: palette?.border ?? theme.border, backgroundColor: palette?.cardSurface ?? theme.surface }]}>
     <View style={{ flex: 1 }}><Text style={[local.title, { color: palette?.textPrimary ?? theme.primaryText }]}>{entryTitle}</Text><Text style={[local.copy, { color: palette?.textSecondary ?? theme.secondaryText }]}>{entrySubtitle??subtitle}</Text></View>
     <Text style={{ color: palette?.accentStrong ?? theme.primaryAccent }}>›</Text>

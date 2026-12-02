@@ -13,9 +13,12 @@ async function cancelPendingTaskNotificationsUnsafe(taskId: string, onCancelled?
 
 const DIRTY_PREFIX = 'rhythm-task-notification-dirty-v1:';
 const dirtyKey = (taskId: string) => DIRTY_PREFIX + encodeURIComponent(taskId);
+export async function markTaskNotificationsDirty(taskId: string) {
+  await AsyncStorage.setItem(dirtyKey(taskId), '1');
+}
 
 export async function reconcileTaskNotificationsUnsafe(taskId: string, operation: () => Promise<void>) {
-  await AsyncStorage.setItem(dirtyKey(taskId), '1');
+  await markTaskNotificationsDirty(taskId);
   await operation();
   await AsyncStorage.removeItem(dirtyKey(taskId));
 }

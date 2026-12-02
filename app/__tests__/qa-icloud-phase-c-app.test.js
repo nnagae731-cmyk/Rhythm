@@ -5,7 +5,7 @@ jest.mock('expo-notifications', () => ({ ...jest.requireActual('expo-notificatio
 jest.mock('react-native-google-mobile-ads', () => ({ BannerAd: () => null, BannerAdSize: { BANNER: 'banner' }, TestIds: { BANNER: 'test', REWARDED: 'test' }, RewardedAd: { createForAdRequest: jest.fn() } }));
 jest.mock('expo-iap', () => {
   const state = { connected: true, products: [], subscriptions: [], availablePurchases: [], activeSubscriptions: [], fetchProducts: jest.fn(async () => []), getAvailablePurchases: jest.fn(async () => []), getActiveSubscriptions: jest.fn(async () => []) };
-  return { ErrorCode: {}, getStorefront: jest.fn(async () => ''), useIAP: () => state };
+  return { ErrorCode: {}, getStorefront: jest.fn(async () => ''), fetchProducts: jest.fn(async ({type}) => type === 'subs' ? state.subscriptions : state.products), getAvailablePurchases: jest.fn(async () => state.availablePurchases), getActiveSubscriptions: jest.fn(async () => state.activeSubscriptions), subscriptionStatusIOS: jest.fn(async () => []), syncIOS: jest.fn(async () => true), useIAP: () => state };
 });
 jest.mock('expo-file-system', () => {
   const files = new Set(), removed = [];
@@ -79,7 +79,7 @@ test('他端末の写真は未設定表示、URI/cropと退避元の写真ファ
   let view = render(<App />);
   await waitFor(() => expect(view.getAllByText('写真参照を受信').length).toBeGreaterThan(0), { timeout: 10000 });
   expect(view.getByRole('button', { name: 'ホームのトップ画を設定' })).toBeTruthy();
-  expect(view.UNSAFE_getAllByType(Image).some(node => node.props.source?.uri === foreign)).toBe(false);
+  expect(view.UNSAFE_queryAllByType(Image).some(node => node.props.source?.uri === foreign)).toBe(false);
   await waitFor(async () => expect((await loadRhythmState()).photoTheme).toMatchObject(photo));
   view.unmount(); view = render(<App />);
   await waitFor(() => expect(view.getAllByText('写真参照を受信').length).toBeGreaterThan(0));

@@ -33,11 +33,13 @@ if (isProductionAds && (!iosAppId || !bannerUnitId || !rewardedUnitId)) {
 function adsPluginConfig() {
   if (!isProductionAds) {
     return {
+      delayAppMeasurementInit: true,
       iosAppId: 'ca-app-pub-3940256099942544~1458002511',
       androidAppId: 'ca-app-pub-3940256099942544~3347511713',
     };
   }
   return {
+    delayAppMeasurementInit: true,
     iosAppId,
     ...(androidAppId ? { androidAppId } : {}),
   };

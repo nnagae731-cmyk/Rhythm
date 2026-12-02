@@ -1,11 +1,12 @@
 import React from 'react';
+import type { PhotoGlassTokens } from './PhotoGlass';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Line, Path, Rect } from 'react-native-svg';
 import { ChicThemePalette, getThemeTokens } from '../theme';
 import { Screen, ThemeMode } from '../types';
 import { ICON_METRICS } from './iconMetrics';
 
-export function BottomNav({ screen, designMode, chicPalette, onChange }: { screen: Screen; designMode: ThemeMode; chicPalette?: ChicThemePalette; onChange: (screen: Screen) => void }) {
+export function BottomNav({ screen, designMode, chicPalette, onChange, photoGlass }: { photoGlass?: PhotoGlassTokens; screen: Screen; designMode: ThemeMode; chicPalette?: ChicThemePalette; onChange: (screen: Screen) => void }) {
   const theme = getThemeTokens(designMode, chicPalette?.id ?? 'cool');
   const designColors = designMode === 'chic' ? chicPalette : undefined;
   const items: { id: Screen; label: string }[] = [
@@ -28,13 +29,13 @@ export function BottomNav({ screen, designMode, chicPalette, onChange }: { scree
   };
 
   return (
-    <View style={[styles.bottomNav, designMode !== 'chic' && styles.bottomNavMinimal, designMode === 'dark' && styles.bottomNavDark, designMode === 'chic' && styles.bottomNavChic, designColors && { backgroundColor: designColors.cardSurface, borderColor: designColors.border, shadowColor: designColors.accent }]}>
+    <View style={[styles.bottomNav, designMode !== 'chic' && styles.bottomNavMinimal, designMode === 'dark' && styles.bottomNavDark, designMode === 'chic' && styles.bottomNavChic, designColors && { backgroundColor: designColors.cardSurface, borderColor: designColors.border, shadowColor: designColors.accent }, photoGlass?.surfaces.navigation]}>
       {items.map((item) => {
         const active = item.id === screen;
         return (
           <Pressable key={item.id} accessibilityRole="tab" accessibilityLabel={item.label} accessibilityState={{ selected: active }} style={[styles.navItem, item.id === 'wish' && { flex: 1.2 }]} onPress={() => onChange(item.id)}>
-            <View style={[styles.navIconWrap, active && { backgroundColor: designColors?.accentSoft ?? theme.colors.softAccent }]}>{renderIcon(item, active ? (designColors?.accent ?? theme.colors.primaryAccent) : (designColors?.textSecondary ?? theme.colors.secondaryText))}</View>
-            <Text numberOfLines={2} style={[styles.navLabel, active && { fontWeight: '700' }, { color: active ? (designColors?.accent ?? theme.colors.primaryAccent) : (designColors?.textSecondary ?? theme.colors.secondaryText) }]}>{item.label}</Text>
+            <View style={[styles.navIconWrap, active && { backgroundColor: designColors?.accentSoft ?? theme.colors.softAccent }]}>{renderIcon(item, active ? (photoGlass?.accent ?? designColors?.accent ?? theme.colors.primaryAccent) : (photoGlass?.muted ?? designColors?.textSecondary ?? theme.colors.secondaryText))}</View>
+            <Text numberOfLines={2} style={[styles.navLabel, active && { fontWeight: '700' }, { color: active ? (photoGlass?.accent ?? designColors?.accent ?? theme.colors.primaryAccent) : (photoGlass?.muted ?? designColors?.textSecondary ?? theme.colors.secondaryText) }]}>{item.label}</Text>
           </Pressable>
         );
       })}

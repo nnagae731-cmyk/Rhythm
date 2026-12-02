@@ -3,6 +3,7 @@ import {Image,Pressable,SafeAreaView,ScrollView,Text,View} from 'react-native';
 import {VisionPhotoCrop} from './VisionPhotoCrop';
 import {VisionPresentationContext,VisionCardLayoutContext,VisionCropLayoutContext,VisionCropViewportContext} from './presentation';
 import {FIXED_IDS,fixedTemplate,infiniteTemplate} from './geometry';
+import {collageTemplate,isCollageId} from './collageGeometry';
 import type {VisionShape,VisionPhoto} from './visionState';
 import {getChicThemePalette,getThemeTokens,type DesignMode,type ChicPattern} from '../../theme';
 import {getNightSkyPalette} from '../design/designVisuals';
@@ -12,7 +13,7 @@ export function VisionCropPreview(){
  const [mode,setMode]=useState<DesignMode>('minimal'),[pattern,setPattern]=useState<ChicPattern>('floral'),[shape,setShape]=useState<VisionShape>('heart-10'),[slot,setSlot]=useState(0),[run,setRun]=useState(0);
  const [sample,setSample]=useState<'sea'|'cafe'>('sea'),[frame,setFrame]=useState({width:390,height:844}),[reference,setReference]=useState<1|2>(1),[notice,setNotice]=useState('画像比較未検証。Aは参考原本、B/Cだけが同一の海・カフェ写真です。');
  const base=getChicThemePalette('cool'),palette=pattern==='nightSky'?getNightSkyPalette(base):base,c=getThemeTokens(mode,palette.id).colors;
- const template=useMemo(()=>shape==='infinite'?infiniteTemplate(8):fixedTemplate(shape),[shape]),piece=template.pieces[Math.min(slot,template.pieces.length-1)]!;
+ const template=useMemo(()=>shape==='infinite'?infiniteTemplate(8):isCollageId(shape)?collageTemplate(shape):fixedTemplate(shape),[shape]),piece=template.pieces[Math.min(slot,template.pieces.length-1)]!;
  const photo=useMemo(()=>{const asset=Image.resolveAssetSource(sample==='sea'?require('../../assets/photo-samples/sea.jpg'):require('../../assets/photo-samples/cafe.jpg'));return{uri:asset.uri,width:asset.width,height:asset.height,zoom:1,offsetX:0,offsetY:0,rotation:0} as VisionPhoto;},[sample]);
  const button=(label:string,onPress:()=>void)=><Pressable key={label} accessibilityRole="button" onPress={onPress} style={{minHeight:44,padding:8,borderWidth:1,borderColor:c.border,borderRadius:8,justifyContent:'center'}}><Text style={{fontSize:13,color:c.primaryText}}>{label}</Text></Pressable>;
  const roi=reference===2?{x:259,y:104,width:184,height:415}:{x:505,y:mode==='chic'?453:49,width:180,height:388};

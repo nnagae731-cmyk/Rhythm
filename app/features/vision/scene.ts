@@ -4,7 +4,7 @@ import type { Bounds, PuzzleTemplate } from './geometry';
 import { visionCelebrationLayer, type VisionCelebration } from './celebration';
 export type SceneNode = { tag: string; attrs: Record<string, string | number>; children: (SceneNode | string)[] };
 export const node = (tag: string, attrs: SceneNode['attrs'] = {}, ...children: (SceneNode | string)[]): SceneNode => ({ tag, attrs, children });
-export type SceneInput = { template: PuzzleTemplate; photos: Record<string, Crop>; present: string[]; addingId?: string; mode: MotionMode; seconds: number; designMode: DesignMode; palette?: DesignPaletteId; reduced?: boolean; debug?: boolean; prefix?: string; zoom?: number; panX?: number; panY?: number; staticBoard?: boolean; framed?: boolean; hideMessage?: boolean; celebration?: VisionCelebration; cardEffect?: boolean };
+export type SceneInput = { backgroundId?:import('./artworkBackgrounds').ArtworkBackgroundId; template: PuzzleTemplate; photos: Record<string, Crop>; present: string[]; addingId?: string; mode: MotionMode; seconds: number; designMode: DesignMode; palette?: DesignPaletteId; reduced?: boolean; debug?: boolean; prefix?: string; zoom?: number; panX?: number; panY?: number; staticBoard?: boolean; framed?: boolean; hideMessage?: boolean; celebration?: VisionCelebration; cardEffect?: boolean };
 const matrix = (t: Transform) => `translate(${t.x} ${t.y}) scale(${t.scale})`;
 export function puzzleScene(input: SceneInput): SceneNode {
   const { template: tpl, photos, present, mode, seconds, addingId, debug } = input, prefix = input.prefix ?? 'vision', c = getThemeTokens(input.designMode, input.palette).colors;

@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import {AdEventType,AdsConsent,InterstitialAd,TestIds} from 'react-native-google-mobile-ads';
+import {AdEventType,InterstitialAd,TestIds} from 'react-native-google-mobile-ads';
 import {initializeMobileAds} from './rewardedAds';
+import { adConsentCanRequest, ensureAdConsent, readAdPrivacyRequired } from './adConsent';
 import {beginFullscreenAd,endFullscreenAd,fullscreenAdBusy,lastSessionRewardAt,subscribeRewardViewed} from './adSessionGate';
 import {adLocalDay,contentAdEligible,initialContentAdState,recordContentAdShown,type ContentAdState,CONTENT_AD_POLICY} from '../features/ads/contentAdPolicy';
 
@@ -44,31 +45,31 @@ export function initializeContentAdHistory(firstUseDay?:string){
  });
 }
 export async function prepareContentAds(safe:()=>boolean=()=>true):Promise<{allowed:boolean;privacyRequired:boolean}>{
- if(production||consentBusy||!AdsConsent?.requestInfoUpdate||!AdsConsent?.loadAndShowConsentFormIfRequired)return {allowed:false,privacyRequired:false};
- consentBusy=true;
+ if(consentBusy)return {allowed:false,privacyRequired:await readAdPrivacyRequired()};
+ consentBusy=true; ready=false;
  try{
-  const updated=await AdsConsent.requestInfoUpdate();
-  if(!safe())return {allowed:false,privacyRequired:updated.privacyOptionsRequirementStatus==='REQUIRED'};
-  const info=await AdsConsent.loadAndShowConsentFormIfRequired();
-  if(!info.canRequestAds){ready=false;return {allowed:false,privacyRequired:info.privacyOptionsRequirementStatus==='REQUIRED'};}
+  const consent=await ensureAdConsent(safe);
+  if(!consent.canRequestAds||!safe()||production)return {allowed:false,privacyRequired:consent.privacyRequired};
   await transact(async()=>{await writeState(await readState());});
-  await initializeMobileAds();ready=true;preloadContentInterstitial();
-  return {allowed:true,privacyRequired:info.privacyOptionsRequirementStatus==='REQUIRED'};
- }catch(error){ready=false;console.warn('[Ads] Display placements stay disabled',error);return {allowed:false,privacyRequired:false};}
+  await initializeMobileAds();
+  ready=adConsentCanRequest()&&safe();
+  if(ready)preloadContentInterstitial();
+  return {allowed:ready,privacyRequired:consent.privacyRequired};
+ }catch(error){ready=false;console.warn('[Ads] Display placements stay disabled',error);return {allowed:false,privacyRequired:await readAdPrivacyRequired()};}
  finally{consentBusy=false;}
 }
-export async function readAdPrivacyRequirement(){
- try{return (await AdsConsent?.getConsentInfo?.())?.privacyOptionsRequirementStatus==='REQUIRED';}
- catch{return false;}
-}
-export async function showAdPrivacyOptions(){
- if(!AdsConsent?.showPrivacyOptionsForm)return;
- ready=false;await AdsConsent.showPrivacyOptionsForm();
- const info=await AdsConsent.getConsentInfo();ready=info.canRequestAds;
- return info;
+export const readAdPrivacyRequirement=readAdPrivacyRequired;
+export async function showAdPrivacyOptions(safe:()=>boolean=()=>true){
+ ready=false;
+ const consent=await ensureAdConsent(safe,true);
+ // Never enable the new Production placements through the privacy entry.
+ if(consent.canRequestAds&&!production&&safe()){
+  await initializeMobileAds();ready=adConsentCanRequest();
+ }
+ return {canRequestAds:consent.canRequestAds,privacyOptionsRequirementStatus:consent.privacyRequired?'REQUIRED':'NOT_REQUIRED',message:consent.message};
 }
 export function preloadContentInterstitial(){
- if(!CONTENT_AD_POLICY.enabled||!ready||production||showing||!currentSafety()||!InterstitialAd?.createForAdRequest)return;
+ if(!CONTENT_AD_POLICY.enabled||!ready||!adConsentCanRequest()||production||showing||!currentSafety()||!InterstitialAd?.createForAdRequest)return;
  if(interstitial&&loaded&&Date.now()-loadedAt>60*60000){adCleanup?.();adCleanup=undefined;interstitial=undefined;loaded=false;}
  if(interstitial)return;
  const ad=InterstitialAd.createForAdRequest(TestIds.INTERSTITIAL,{requestNonPersonalizedAdsOnly:true});
@@ -106,7 +107,7 @@ export async function finishContentBatch(operationId:string,count:number,safe:()
  const latest=memory;
  if(!ticket.eligible||!ticket.ad||ticket.ad!==interstitial||!latest
   ||!contentAdEligible({...latest,lastRewardAt:Math.max(latest.lastRewardAt,lastSessionRewardAt())},count,Date.now())
-  ||!ready||showing||!loaded||!interstitial||Date.now()-loadedAt>60*60000||!safe())return false;
+  ||!ready||!adConsentCanRequest()||showing||!loaded||!interstitial||Date.now()-loadedAt>60*60000||!safe())return false;
  if(!beginFullscreenAd('interstitial'))return false;
  const ad=interstitial;setShowing(true);loaded=false;
  let awaitingNativeClose=false;
@@ -129,4 +130,4 @@ export async function finishContentBatch(operationId:string,count:number,safe:()
   if(!awaitingNativeClose)setShowing(false);
  }
 }
-export const contentAdsCanRequest=()=>ready&&!consentBusy&&!showing&&!fullscreenAdBusy();
+export const contentAdsCanRequest=()=>ready&&adConsentCanRequest()&&!consentBusy&&!showing&&!fullscreenAdBusy();

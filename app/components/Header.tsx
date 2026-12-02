@@ -1,4 +1,5 @@
 import React from 'react';
+import type { PhotoGlassTokens } from './PhotoGlass';
 import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { formatLiveDate, formatLiveTime } from '../features/tasks/taskUtils';
@@ -37,13 +38,14 @@ function NotificationBell({ onPress, accent, danger, surface, hasUnread }: { onP
   </Pressable>;
 }
 
-export function Header({ designMode, now, compact = false, chicPalette, onVoice, onPremium, onNotifications, onPhoto, onSharing, hasUnreadNotifications = false }: { designMode: ThemeMode; now: Date; compact?: boolean; chicPalette?: ChicThemePalette; onVoice?: () => void; onPremium?: () => void; onNotifications?: () => void; onPhoto?: () => void; onSharing?: () => void; hasUnreadNotifications?: boolean }) {
+export function Header({ designMode, now, compact = false, chicPalette, onVoice, onPremium, onNotifications, onPhoto, onSharing, hasUnreadNotifications = false, photoGlass }: { photoGlass?: PhotoGlassTokens; designMode: ThemeMode; now: Date; compact?: boolean; chicPalette?: ChicThemePalette; onVoice?: () => void; onPremium?: () => void; onNotifications?: () => void; onPhoto?: () => void; onSharing?: () => void; hasUnreadNotifications?: boolean }) {
   const { width, fontScale } = useWindowDimensions();
   const compactActions = width < 360 || fontScale > 1.2 || Boolean(onPhoto);
   const theme = getThemeTokens(designMode, chicPalette?.id ?? 'cool');
   const colors = designMode === 'chic' && chicPalette
     ? { surface: chicPalette.cardSurface, border: chicPalette.border, accent: chicPalette.accent, danger: chicPalette.danger }
     : { surface: theme.colors.surface, border: theme.colors.border, accent: theme.colors.primaryAccent, danger: theme.colors.danger };
+  if (photoGlass) { colors.surface = String(photoGlass.surfaces.control.backgroundColor); colors.border = photoGlass.border; colors.accent = photoGlass.headerChrome?.text ?? photoGlass.accent; }
   const voiceButton = onVoice ? <VoiceMicButton onPress={onVoice} {...colors} /> : null;
   const notificationButton = onNotifications ? <NotificationBell onPress={onNotifications} accent={colors.accent} danger={colors.danger} surface={colors.surface} hasUnread={hasUnreadNotifications} /> : null;
   const sharingButton = onSharing ? <Pressable accessibilityRole="button" accessibilityLabel="共有設定" onPress={onSharing} style={styles.sharingButton}><Svg width={ICON_METRICS.size} height={ICON_METRICS.size} viewBox="0 0 24 24" accessible={false}><Circle cx="9" cy="7" r="3" stroke={colors.accent} strokeWidth={ICON_METRICS.strokeWidth} fill="none" /><Path d="M3 21v-3a6 6 0 0112 0v3M17 4a3 3 0 010 6M18 13a5 5 0 013 5v3" stroke={colors.accent} strokeWidth={ICON_METRICS.strokeWidth} fill="none" strokeLinecap="round" /></Svg></Pressable> : null;
@@ -52,8 +54,8 @@ export function Header({ designMode, now, compact = false, chicPalette, onVoice,
   if (compact) return (
     <View style={styles.photoHeader}>
       <View style={styles.photoHeaderInfo}>
-        <Text style={[styles.photoBrand, { color: designMode === 'chic' && chicPalette ? chicPalette.textPrimary : theme.colors.primaryText }]}>{'Rhythm'}</Text>
-        <Text numberOfLines={2} style={[styles.photoDate, { color: designMode === 'chic' && chicPalette ? chicPalette.textSecondary : theme.colors.secondaryText }]}>{formatLiveDate(now)} ・ {formatLiveTime(now)}</Text>
+        <Text style={[styles.photoBrand, { color: photoGlass?.headerChrome?.text ?? (designMode === 'chic' && chicPalette ? chicPalette.textPrimary : theme.colors.primaryText) }]}>{'Rhythm'}</Text>
+        <Text numberOfLines={2} style={[styles.photoDate, { color: photoGlass?.headerChrome?.text ?? (designMode === 'chic' && chicPalette ? chicPalette.textSecondary : theme.colors.secondaryText) }]}>{formatLiveDate(now)} ・ {formatLiveTime(now)}</Text>
       </View>
       {actions}
     </View>
@@ -61,8 +63,8 @@ export function Header({ designMode, now, compact = false, chicPalette, onVoice,
   return (
     <View style={[styles.header, designMode !== 'chic' && styles.headerMinimal, designMode === 'dark' && styles.headerDark, designMode === 'chic' && chicPalette && { borderBottomColor: chicPalette.border }]}>
       <View style={styles.headerInfo}>
-        <Text numberOfLines={2} style={[styles.dateLabel, designMode === 'dark' && styles.dateLabelDark, designMode === 'chic' && chicPalette && { color: chicPalette.textSecondary }]}>{formatLiveDate(now)} · {formatLiveTime(now)}</Text>
-        <Text style={[styles.brand, designMode !== 'chic' && styles.brandMinimal, designMode === 'dark' && styles.brandDark, designMode === 'chic' && chicPalette && { color: chicPalette.textPrimary }]}>Rhythm</Text>
+        <Text numberOfLines={2} style={[styles.dateLabel, designMode === 'dark' && styles.dateLabelDark, designMode === 'chic' && chicPalette && { color: chicPalette.textSecondary }, photoGlass?.headerChrome && { color: photoGlass.headerChrome.text }]}>{formatLiveDate(now)} · {formatLiveTime(now)}</Text>
+        <Text style={[styles.brand, designMode !== 'chic' && styles.brandMinimal, designMode === 'dark' && styles.brandDark, designMode === 'chic' && chicPalette && { color: chicPalette.textPrimary }, photoGlass?.headerChrome && { color: photoGlass.headerChrome.text }]}>Rhythm</Text>
       </View>
       {actions}
     </View>

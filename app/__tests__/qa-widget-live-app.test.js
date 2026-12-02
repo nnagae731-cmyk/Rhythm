@@ -3,7 +3,7 @@ jest.mock('expo',()=>({...jest.requireActual('expo'),requireOptionalNativeModule
 jest.mock('expo-av',()=>({Audio:{}}));
 jest.mock('expo-notifications',()=>({...jest.requireActual('expo-notifications'),addNotificationResponseReceivedListener:jest.fn(()=>({remove:jest.fn()})),getPermissionsAsync:jest.fn(async()=>({status:'granted'})),getAllScheduledNotificationsAsync:jest.fn(async()=>[]),cancelScheduledNotificationAsync:jest.fn(async()=>{}),scheduleNotificationAsync:jest.fn(async()=> 'qa-notification'),setNotificationCategoryAsync:jest.fn(async()=>{}),setNotificationChannelAsync:jest.fn(async()=>{})}));
 jest.mock('react-native-google-mobile-ads',()=>({BannerAd:()=>null,BannerAdSize:{BANNER:'banner'},TestIds:{BANNER:'test',REWARDED:'test'},RewardedAd:{createForAdRequest:jest.fn()}}));
-jest.mock('expo-iap',()=>{const result={connected:true,products:[],subscriptions:[],availablePurchases:[],activeSubscriptions:[],fetchProducts:jest.fn(async()=>[]),requestPurchase:jest.fn(),finishTransaction:jest.fn(),getAvailablePurchases:jest.fn(async()=>[]),getActiveSubscriptions:jest.fn(async()=>[])};return {ErrorCode:{UserCancelled:'cancelled'},getStorefront:jest.fn(async()=>''),useIAP:()=>result};});
+jest.mock('expo-iap',()=>{const result={connected:true,products:[],subscriptions:[],availablePurchases:[],activeSubscriptions:[],fetchProducts:jest.fn(async()=>[]),requestPurchase:jest.fn(),finishTransaction:jest.fn(),getAvailablePurchases:jest.fn(async()=>[]),getActiveSubscriptions:jest.fn(async()=>[])};return {ErrorCode:{UserCancelled:'cancelled'},getStorefront:jest.fn(async()=>''),fetchProducts:jest.fn(async({type})=>type==='subs'?result.subscriptions:result.products),getAvailablePurchases:jest.fn(async()=>result.availablePurchases),getActiveSubscriptions:jest.fn(async()=>result.activeSubscriptions),subscriptionStatusIOS:jest.fn(async()=>[]),syncIOS:jest.fn(async()=>true),useIAP:()=>result};});
 const React=require('react');
 const {render,cleanup,waitFor,fireEvent,act}=require('@testing-library/react-native');
 const storage=require('@react-native-async-storage/async-storage');
@@ -18,6 +18,32 @@ const {ONBOARDING_STORAGE_KEY}=require('../features/onboarding/onboardingStorage
 const native={saveSnapshot:jest.fn(async()=>true),isLiveActivityAvailable:jest.fn(async()=>true),startOrUpdateLiveActivity:jest.fn(async()=>true),endLiveActivity:jest.fn(async()=>true),getLiveActivityStatus:jest.fn(async()=>JSON.stringify({available:true,active:true})),getPendingWidgetActions:jest.fn(async()=> '[]')};
 beforeEach(async()=>{jest.clearAllMocks();expo.requireOptionalNativeModule.mockReturnValue(native);await storage.clear();await storage.setItem(ONBOARDING_STORAGE_KEY,JSON.stringify({version:1,completed:{intro:'2026-01-01',todo:'2026-01-01',todoComplete:'2026-01-01'},firstRunStage:'done'}));});
 afterEach(()=>cleanup());
+
+test.each(['shared','widget','affirmation'])('%s photo failure keeps the old image reference but updates other metadata and retries (mock integration, not Swift)',async kind=>{
+ const previous=process.env.EXPO_PUBLIC_RHYTHM_PLAN;process.env.EXPO_PUBLIC_RHYTHM_PLAN=kind==='widget'?'free':'premium';
+ const uri=`file:///qa-${kind}-source.jpg`,defaults=require('../features/widget/widgetSettings').DEFAULT_WIDGET_SETTINGS;
+ const fields=kind==='shared'?{style:'photo',photoSource:'wish'}:kind==='widget'?{widgetCustomizations:{current:{photoUri:uri,photoLayout:'right'}}}:{affirmationPhotoUris:[uri]};
+ const names={shared:'savePhoto',widget:'saveWidgetPhoto',affirmation:'saveAffirmationPhoto'};let view,published='previous-complete-snapshot';
+ const alert=jest.spyOn(require('react-native').Alert,'alert').mockImplementation(()=>{});
+ native.savePhoto=jest.fn(async()=>true);native.saveWidgetPhoto=jest.fn(async()=>true);native.saveAffirmationPhoto=jest.fn(async()=>true);
+ const copy=native[names[kind]];if(kind==='widget')copy.mockRejectedValue(Error('rename failed'));else copy.mockResolvedValue(false);
+ native.saveSnapshot.mockImplementation(async json=>{published=json;return true;});
+ try{
+  await saveRhythmState({widgetSettings:{...defaults,...fields},...(kind==='shared'?{photoTheme:{topImageUris:{wish:uri}}}:{}),tasks:[{id:'atomic-photo',title:'画像更新の保持QA',done:false,category:'その他',priority:'中',bucket:'now'}]});
+  const App=require('../App').default;view=render(<App/>);await waitFor(()=>expect(copy).toHaveBeenCalled(),{timeout:10000});
+  fireEvent.press(view.getByRole('tab',{name:'設定'}));const {SettingsScreen}=require('../screens/SettingsScreen');
+  await act(async()=>{await view.UNSAFE_getByType(SettingsScreen).props.onRefreshWidget();});
+  expect(alert).toHaveBeenCalledWith('Widgetを更新できませんでした',expect.any(String));
+  expect(native.saveSnapshot).toHaveBeenCalled();const failedSnapshot=JSON.parse(published);
+  expect(failedSnapshot.isPremium).toBe(kind!=='widget');expect(failedSnapshot.currentTask.title).toBe('画像更新の保持QA');
+  expect(kind==='shared'?failedSnapshot.appearance.photoFileName:kind==='widget'?failedSnapshot.widgetCustomizations.current.photoFileName:failedSnapshot.affirmationPhotoFileNames[0]).toBe(kind==='shared'?'rhythm-widget-photo.jpg':kind==='widget'?'rhythm-widget-photo-current.jpg':'rhythm-affirmation-photo-1.jpg');
+  const saved=await loadRhythmState();expect(kind==='shared'?saved.photoTheme.topImageUris.wish:kind==='widget'?saved.widgetSettings.widgetCustomizations.current.photoUri:saved.widgetSettings.affirmationPhotoUris[0]).toBe(uri);
+  copy.mockResolvedValue(true);await act(async()=>{await view.UNSAFE_getByType(SettingsScreen).props.onRefreshWidget();});
+  await waitFor(()=>expect(native.saveSnapshot).toHaveBeenCalled());const snapshot=JSON.parse(published);
+  expect(alert).toHaveBeenCalledWith('Widgetを更新しました',expect.any(String));
+  expect(kind==='shared'?snapshot.appearance.photoFileName:kind==='widget'?snapshot.widgetCustomizations.current.photoFileName:snapshot.affirmationPhotoFileNames[0]).toBe(kind==='shared'?'rhythm-widget-photo.jpg':kind==='widget'?'rhythm-widget-photo-current.jpg':'rhythm-affirmation-photo-1.jpg');
+ }finally{view?.unmount();alert.mockRestore();delete native.savePhoto;delete native.saveWidgetPhoto;delete native.saveAffirmationPhoto;native.saveSnapshot.mockResolvedValue(true);if(previous===undefined)delete process.env.EXPO_PUBLIC_RHYTHM_PLAN;else process.env.EXPO_PUBLIC_RHYTHM_PLAN=previous;}
+},30000);
 
 test('本番AppのWidget設定は追加手順と全9種類を示し、個別の見た目を保存・復元する',async()=>{
  const previous=process.env.EXPO_PUBLIC_RHYTHM_PLAN;process.env.EXPO_PUBLIC_RHYTHM_PLAN='premium';

@@ -1,4 +1,6 @@
+/** photo remains a legacy read / try-on intent, never a new basic design. */
 export type DesignMode = 'minimal' | 'dark' | 'chic' | 'photo';
+export type BasicDesignMode = Exclude<DesignMode, 'photo'>;
 
 // Legacy floral/check ids remain accepted for saved settings. Design image
 // backgrounds are app-only choices and continue to use the persisted `chic`

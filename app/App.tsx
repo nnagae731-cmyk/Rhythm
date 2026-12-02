@@ -1,10 +1,17 @@
-import { PhotoReadableBand } from './components/SurfaceFade';
+import { PhotoGlassProvider, getPhotoGlassTokens } from './components/PhotoGlass';
+import { PhotoFixedHeader, PhotoHeaderBackdrop, photoHeaderExtent } from './components/PhotoFixedHeader';
+import {CalendarImportPreview} from './components/CalendarImportPreview';
 import { canUsePhotoKind, rewardPhotoTarget, isPhotoRewardFeature, photoAccessLabel, photoRewardProgress, type PhotoKind } from './features/photo/photoAccess';
 import { photoKind, restoreSamplePhotoUris, visiblePhotoSettings, withoutTopPhoto } from './features/photo/photoSamples';
 import { usePhotoEntryHint } from './features/onboarding/usePhotoEntryHint';
+import { PhotoCameraSurfaceProvider } from './components/PhotoCameraSurface';
 import { PhotoEntrySheet, PhotoTopEntry } from './components/PhotoEntry';
 import { useRhythmPersistence } from './storage/useRhythmPersistence';
+import { createNotificationResponseInbox } from './features/notifications/notificationResponseInbox';
+import { repeatSeriesKey } from './features/tasks/repeatDateUtils';
+import { markTaskNotificationsDirty } from './features/tasks/taskNotifications';
 import { usePhotoTheme } from './features/photo/usePhotoTheme';
+import { isPhotoBackgroundEnabled } from './features/photo/photoDesign';
 import { ensureNotifications, registerNotificationActions, scheduleAffirmationNotification } from './features/notifications/notificationSetup';
 import { type DepartureNotificationAction, departureNotificationActions, departureCategoryForStage } from './features/departure/departureNotifications';
 import { getDepartureEstimateContext } from './features/departure/arrivalEstimate';
@@ -28,14 +35,14 @@ import * as Notifications from 'expo-notifications';
 import { useAppReview, type ReviewOperation } from './features/reviews/useAppReview';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect, useMemo, useState } from 'react';
-import { ChicCheckColor, ChicPattern, DesignMode, chicCheckColorChoices, getChicCheckColor, getDesignCheckThemeTokens, getThemeTokens, normalizeChicCheckColor, normalizeChicPattern } from './theme';
+import { ChicCheckColor, ChicPattern, DesignMode, BasicDesignMode, chicCheckColorChoices, getChicCheckColor, getDesignCheckThemeTokens, getThemeTokens, normalizeChicCheckColor, normalizeChicPattern } from './theme';
 import { RecoveryRecord, isCurrentRecoveryRecord } from './recovery';
 import { FocusSession } from './focusSession';
 import { createDepartureCheckIn, hasRecordedArrival, DepartureCheckIn } from './departureCheckIn';
 import { getEffectiveChicPattern, getEffectiveNudgeMode, hasPremiumAccess, PlanTier } from './premiumAccess';
 import { AnalysisScreen } from './AnalysisScreen';
-import { BThemeRibbonDecoration, BThemeRibbonPreload } from './components/BThemeRibbonDecoration';
-import { CThemeRibbonDecoration, CThemeRibbonPreload } from './components/CThemeRibbonDecoration';
+import { BThemeRibbonDecoration } from './components/BThemeRibbonDecoration';
+import { CThemeRibbonDecoration } from './components/CThemeRibbonDecoration';
 import { appendBehaviorEvent, appendBehaviorEvents, BehaviorEvent, createDeparturePreparationStartedEvent, createDepartureStartedEvent, createNotificationActionEvent, createNotificationCancelledEvent, createNotificationScheduledEvent, createRoutineDeactivatedBehaviorEvent, createRoutineStateChangedBehaviorEvent, createTaskCompletedBehaviorEvent, createTaskCompletionRevertedBehaviorEvent, NotificationAction } from './behaviorEvents';
 import { DEFAULT_PREMIUM_GUIDE_FEATURE, PremiumGuideFeatureId } from './premiumGuide';
 import { createPremiumTaskTemplate, hasSameTemplateSettings, PremiumTaskTemplate, summarizePremiumTaskTemplate } from './taskTemplates';
@@ -51,7 +58,9 @@ import { DesignAppliedPreview, SettingsScreen } from './screens/SettingsScreen';
 import { HistoryScreen, MonthlyReflectionCardView, ReflectionCardModel } from './screens/HistoryScreen';
 import { TaskModal } from './components/TaskModal';
 import { ContentAdFooter } from './components/ContentAdFooter';
-import { finishContentBatch,registerContentBatch, type ContentBatchTicket,prepareContentAds,preloadContentInterstitial,setContentAdsSafety,showAdPrivacyOptions,readAdPrivacyRequirement,initializeContentAdHistory } from './services/contentAds';
+import { finishContentBatch,registerContentBatch, type ContentBatchTicket,prepareContentAds,preloadContentInterstitial,setContentAdsSafety,showAdPrivacyOptions,readAdPrivacyRequirement,initializeContentAdHistory,contentAdsCanRequest } from './services/contentAds';
+import { subscribeAdConsent } from './services/adConsent';
+import { setRewardedAdSafety } from './services/rewardedAds';
 import { subscribeFullscreenAds } from './services/adSessionGate';
 import { AllDoneCeremony, type CeremonyCandidate } from './components/AllDoneCeremony';
 import { becameAllDone } from './features/feedback/allDone';
@@ -256,7 +265,7 @@ export default function App() {
   const rewardedWishBusyRef = React.useRef(false);
   const rewardedDesignBusyRef = React.useRef(false);
   const tasksRef = React.useRef<Task[]>([]);
-  const scheduleTaskNotificationsRef = React.useRef<(task: Task) => Promise<void>>(async () => undefined);
+  const scheduleTaskNotificationsRef = React.useRef<(task: Task) => Promise<boolean>>(async () => false);
   const scheduleDepartureNotificationsRef = React.useRef<(planId: string) => Promise<void>>(async () => undefined);
   const departureCommitObserverRef = React.useRef<(state: PersistedState) => void>(() => undefined);
   const pendingDepartureCommitsRef = React.useRef(new Map<string, { epoch: number; date: string; revision: string; matches: (state: Partial<PersistedState>) => boolean }>());
@@ -338,7 +347,7 @@ export default function App() {
   const [completionIcon, setCompletionIcon] = useState('✓');
   // Mono is available to every plan. Keep the persisted design mode stable and
   // resolve the actual Light/Dark rendering from this preference and the OS.
-  const [designMode, setDesignMode] = useState<DesignMode>('minimal');
+  const [designMode, setDesignMode] = useState<BasicDesignMode>('minimal');
   const [monoAppearance, setMonoAppearance] = useState<'auto' | 'light' | 'dark'>('auto');
   const [monoPattern, setMonoPattern] = useState<MonoPattern>('plain');
   const [hapticsEnabled, setHapticsEnabled] = useState(true);
@@ -367,7 +376,8 @@ export default function App() {
   const verifiedVisualPremiumRef = React.useRef(false);
   const lastAffirmationNotificationTextRef = React.useRef<string | undefined>(undefined);
   const preparationFeedbackKeysRef = React.useRef(new Set<string>());
-  const [photoTheme, setPhotoTheme] = useState<PhotoThemeSettings>({ placement: 'background' });
+  const [photoTheme, setPhotoTheme] = useState<PhotoThemeSettings>({ placement: 'background', backgroundEnabled: false });
+  const setBackgroundPhotoEnabled = React.useCallback((enabled: boolean) => setPhotoTheme(current => ({ ...current, backgroundEnabled: enabled })), []);
   const [photoEntryTarget, setPhotoEntryTarget] = useState<PhotoThemePhotoTarget>();
   const [travelApps, setTravelApps] = useState<TravelAppSettings>(DEFAULT_TRAVEL_APP_SETTINGS);
   const [recoveryHistory, setRecoveryHistory] = useState<RecoveryRecord[]>([]);
@@ -433,7 +443,7 @@ export default function App() {
   const [savedTaskTemplates, setSavedTaskTemplates] = useState<PremiumTaskTemplate[]>([]);
   // The pattern is decorative only; the selected Design color owns the UI
   // palette across every screen.
-  const appDesignPaletteId = chicCheckColor;
+
   const isMonoDesign = designMode === 'minimal' || designMode === 'dark';
   const resolvedMonoMode: 'minimal' | 'dark' = monoAppearance === 'dark'
     ? 'dark'
@@ -484,12 +494,14 @@ export default function App() {
   const [batchNoticeOpen,setBatchNoticeOpen]=useState(false);
   const displayAdsAlive=React.useRef(true);
   useEffect(()=>{displayAdsAlive.current=true;return()=>{displayAdsAlive.current=false;};},[]);
-  const adConsentSafetyRef=React.useRef(false);
+  const adConsentSafetyRef=React.useRef(false),rewardAdSafetyRef=React.useRef(false),privacySafetyRef=React.useRef(false);
+  useEffect(()=>subscribeAdConsent(value=>{setAdConsentBusy(value.busy);setAdPrivacyRequired(value.privacyRequired);if(!value.canRequestAds)setDisplayAdsReady(false);}),[]);
+  useEffect(()=>{setRewardedAdSafety(()=>rewardAdSafetyRef.current);return()=>setRewardedAdSafety(()=>false);},[]);
   const adConsentAttempted=React.useRef(false),adSafetyRef=React.useRef(false),adInteractionRef=React.useRef(0),adSceneRef=React.useRef('');
   const pendingBatchBoundary=React.useRef<{kind:'task'|'plan';id:string;count:number;epoch:number;scene:string;interaction:number;notificationWarning?:boolean;taskIds?:string[];planIds?:string[];ticket:Promise<ContentBatchTicket>}|undefined>(undefined);
   const batchConflictRef=React.useRef<(pending:{taskIds?:string[];planIds?:string[]})=>boolean>(()=>false);
   useEffect(()=>{if(addOpen)setTaskEditorPresented(true);},[addOpen]);
-  useEffect(()=>subscribeFullscreenAds(setFullscreenAdActive),[]);
+  useEffect(()=>subscribeFullscreenAds(active=>{setFullscreenAdActive(active);if(!active)setDisplayAdsReady(contentAdsCanRequest());}),[]);
 
   useEffect(()=>{let alive=true;void readAdPrivacyRequirement().then(required=>{if(alive)setAdPrivacyRequired(required);});return()=>{alive=false;};},[]);
   useEffect(()=>{const listener=AppState.addEventListener('change',state=>setAdForeground(state==='active'));return()=>listener.remove();},[]);
@@ -582,7 +594,7 @@ export default function App() {
   },[hydrated,onboarding.ready]);
 
   const createPersistedSnapshot = React.useCallback((): PersistedState => ({ tasks, plan, departurePlans, widgetSize, widgetSettings, showCompleted, completionIcon, designMode, monoAppearance, monoPattern, hapticsEnabled, premiumTrialReminderEnabled, liveActivityEnabled, liveActivityDisplayOptions, liveActivityCustomization, reviewPromptedAt, readNoticeIds: [...new Set(readNoticeIds)], tomorrowPrepPromptedDate, routineRemainingNotifiedDate, taskTemplates, savedTaskTemplates, chicPattern, chicCheckColor, recoveryHistory: pruneRecoveryHistory(recoveryHistory), focusSessions: pruneFocusSessions(focusSessions), focusState, focusCustomDurationMinutes, departureCheckIns, behaviorEvents: pruneBehaviorEvents(behaviorEvents), wishMonths: normalizeWishMonthsForSave(wishMonths), visionBoard, calendarMarks, calendarImportCalendarIds, calendarImportKnownCalendarIds, sharedEvents, sharedParticipantIdsByToken, sharedParticipantPrefsByToken, departurePreparationStatuses, affirmations, affirmationCustomTexts, photoTheme, travelApps, designCustomizePurchased, routineArchives: pruneRoutineArchives(routineArchives), voiceUsage: normalizeVoiceUsage(voiceUsage, dateKey()) }), [tasks, plan, departurePlans, widgetSize, widgetSettings, showCompleted, completionIcon, designMode, monoAppearance, monoPattern, hapticsEnabled, premiumTrialReminderEnabled, liveActivityEnabled, liveActivityDisplayOptions, liveActivityCustomization, reviewPromptedAt, readNoticeIds, tomorrowPrepPromptedDate, routineRemainingNotifiedDate, taskTemplates, savedTaskTemplates, chicPattern, chicCheckColor, recoveryHistory, focusSessions, focusState, focusCustomDurationMinutes, departureCheckIns, behaviorEvents, wishMonths, visionBoard, calendarMarks, calendarImportCalendarIds, calendarImportKnownCalendarIds, sharedEvents, sharedParticipantIdsByToken, sharedParticipantPrefsByToken, departurePreparationStatuses, affirmations, affirmationCustomTexts, photoTheme, travelApps, designCustomizePurchased, routineArchives, voiceUsage]);
-  const { persistenceDisabledRef, persistenceIssue, setPersistenceIssue, hydrationRetry, setHydrationRetry, setSaveRetry, persistenceRetrying, setPersistenceRetrying, pendingWishSavesRef, latestPersistedStateRef, waitForSettingsSave } = useRhythmPersistence({ hydrated, hydratedRef, createSnapshot: createPersistedSnapshot, wishMonths, setSavedJournalMonths, onCommitted: state => {departureCommitObserverRef.current(state);reviewCommitRef.current(state);void visionRewardReconcileRef.current(state.visionBoard).catch(e=>console.warn('Wish reward reconciliation pending.',e));} });
+  const { persistenceDisabledRef, persistenceIssue, setPersistenceIssue, hydrationRetry, setHydrationRetry, setSaveRetry, persistenceRetrying, setPersistenceRetrying, pendingWishSavesRef, latestPersistedStateRef, waitForSettingsSave, persistTaskMutation } = useRhythmPersistence({ hydrated, hydratedRef, createSnapshot: createPersistedSnapshot, wishMonths, setSavedJournalMonths, onCommitted: state => {departureCommitObserverRef.current(state);reviewCommitRef.current(state);void visionRewardReconcileRef.current(state.visionBoard).catch(e=>console.warn('Wish reward reconciliation pending.',e));} });
   const completeGuideAfterSave = React.useCallback((feature: Exclude<OnboardingFeatureId, 'intro'>, matches: (state: PersistedState) => boolean) => {
     if (persistenceDisabledRef.current || !hydratedRef.current) return;
     const epoch = syncHydrationCompletedRef.current;
@@ -680,21 +692,17 @@ export default function App() {
     onPremiumTrialStarted: handlePremiumTrialStarted,
   });
   const storeKitEntitlementsResolved = !storeKit.configured || storeKit.entitlementsResolved;
+  purchaseDiagnosticPendingRef.current = storeKit.operation.busy;
   verifiedVisualPremiumRef.current = storePremiumAccess && storeKitEntitlementsResolved;
   useEffect(() => {
     logPremiumDiagnostic('PREMIUM_MODAL_VISIBLE', { plan: planTier, purchaseStatus: purchaseDiagnosticPendingRef.current ? 'processing' : 'idle', planTier, modalVisible: premiumOpen, entitlementsResolved: storeKitEntitlementsResolved, pending: purchaseDiagnosticPendingRef.current });
   }, [planTier, premiumOpen, storeKitEntitlementsResolved]);
   const purchasePremiumWithDiagnostics = React.useCallback(async (plan: 'monthly' | 'annual') => {
-    purchaseDiagnosticPendingRef.current = true;
     purchaseDiagnosticActiveRef.current = true;
     logPremiumDiagnostic('PURCHASE_START', { plan, purchaseStatus: 'processing', planTier, modalVisible: premiumOpenRef.current, entitlementsResolved: storeKitEntitlementsResolved, pending: true });
-    try {
-      const result = await storeKit.purchasePremium(plan);
-      logPremiumDiagnostic('PREMIUM_PURCHASE_STATUS', { plan, purchaseStatus: result.success ? 'success' : 'failed', planTier: planTierRef.current, modalVisible: premiumOpenRef.current, entitlementsResolved: storeKitEntitlementsResolved, pending: false });
-      return result.success;
-    } finally {
-      purchaseDiagnosticPendingRef.current = false;
-    }
+    const result = await storeKit.purchasePremium(plan);
+    logPremiumDiagnostic('PREMIUM_PURCHASE_STATUS', { plan, purchaseStatus: result.status ?? (result.success ? 'success' : 'unconfirmed'), planTier: planTierRef.current, modalVisible: premiumOpenRef.current, entitlementsResolved: storeKitEntitlementsResolved, pending: purchaseDiagnosticPendingRef.current });
+    return result.success;
   }, [planTier, storeKit, storeKitEntitlementsResolved]);
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (nextState) => {
@@ -743,7 +751,7 @@ export default function App() {
         ? '24時間無料体験中'
         : isPremiumDesignUnlocked(rewardedAccess, now)
           ? '広告で3日間利用中'
-          : storeKitEntitlementsResolved ? '未購入 ›' : '購入状態を確認中';
+          : storeKit.designEntitlementStatus === 'failed' ? '購入状態を確認できません' : storeKit.designEntitlementResolved ? '未購入 ›' : '購入状態を確認中';
   const designRewardAvailable = rewardedAccessHydrated
     && planTier !== 'premium'
     && !hasDesignCustomizeAccess
@@ -827,13 +835,13 @@ export default function App() {
     || isPremiumDesignTrialActive(rewardedAccess, now);
   const effectiveMonoPattern: MonoPattern = hasMonoPatternAccess(monoPattern) ? monoPattern : 'plain';
   const activeDesignTrial = activeDesignTrialId && activeDesignTrialId !== 'photo' && designMode === 'chic' ? activeDesignTrialId as ChicPattern : null;
-  const photoDesignTemporaryAccess = hasDesignCustomizeAccess || isPremiumDesignTrialActive(rewardedAccess, now) || isPremiumDesignUnlocked(rewardedAccess, now);
+
   const canUsePhoto = (kind: PhotoKind, target: PhotoThemePhotoTarget) => planTier === 'premium' || hasDesignCustomizeAccess || (rewardedAccessHydrated && canUsePhotoKind(rewardedAccess, kind, target, now));
   const displayPhotoTheme = visiblePhotoSettings(photoTheme, canUsePhoto);
   const previewSavedBackgroundUri = isDisplayPhotoAvailable(photoTheme.imageUri) ? photoTheme.imageUri : undefined;
-  const photoThemeEnabled = designMode === 'photo';
-  const uiDesignMode: Exclude<DesignMode, 'photo'> = designMode === 'photo' ? 'chic' : isMonoDesign ? resolvedMonoMode : designMode;
-  const photoBackgroundUri = photoThemeEnabled && photoTheme.placement !== 'top' ? displayPhotoTheme.imageUri : undefined;
+  const photoThemeEnabled = isPhotoBackgroundEnabled(photoTheme);
+  const uiDesignMode: BasicDesignMode = isMonoDesign ? resolvedMonoMode : designMode;
+  const photoBackgroundUri = photoThemeEnabled ? displayPhotoTheme.imageUri : undefined;
   const photoTopImageUri = displayPhotoTheme.topImageUris?.[screen] ?? displayPhotoTheme.topImageOriginalUris?.[screen];
   const wishTopImageUri = displayPhotoTheme.topImageUris?.wish ?? displayPhotoTheme.topImageOriginalUris?.wish;
   const focusBackgroundUri = displayPhotoTheme.focusBackgroundUri;
@@ -850,12 +858,9 @@ export default function App() {
     : getThemeTokens(mode, mode === 'chic' ? selectedChicPalette.id : chicCheckColor), [chicCheckColor, effectiveChicPattern, selectedChicPalette.id]);
   // Resolve the app's shared ThemeTokens from the same effective palette used
   // by the foreground components. In particular, nightSky must not render a
-  // normal nine-color frame before its fixed palette is applied. Photo keeps
-  // its existing photo tokens while the dedicated Design palette applies to
-  // Mono/Design UI.
-  const theme = useMemo(() => designMode === 'photo'
-    ? getThemeTokens('photo', appDesignPaletteId)
-    : getThemedThemeTokens(uiDesignMode), [appDesignPaletteId, designMode, getThemedThemeTokens, uiDesignMode]);
+  // normal nine-color frame before its fixed palette is applied. Photo
+  // customization never replaces the selected Mono/Design tokens.
+  const theme = useMemo(() => getThemedThemeTokens(uiDesignMode), [getThemedThemeTokens, uiDesignMode]);
   // Design uses one palette for every surface. Keep the legacy color shape for
   // components that still consume the shared app colors object.
   const themedColors = useMemo(() => {
@@ -906,8 +911,9 @@ export default function App() {
       try { await assertRewardStorageWritable(); }
       catch { return { success: false, message: '保存先を利用できないため、広告は開始していません。端末の空き容量などを確認し、もう一度お試しください。' }; }
       let showTestRewardedAd: typeof import('./services/rewardedAds').showTestRewardedAd;
+      let getRewardedAdFailureMessage: typeof import('./services/rewardedAds').getRewardedAdFailureMessage | undefined;
       try {
-        ({ showTestRewardedAd } = require('./services/rewardedAds') as typeof import('./services/rewardedAds'));
+        ({ showTestRewardedAd, getRewardedAdFailureMessage } = require('./services/rewardedAds') as typeof import('./services/rewardedAds'));
       } catch (error) {
         if (__DEV__) console.log('[Ads] show:error', error instanceof Error ? error.message : String(error));
         return { success: false, message: '広告の確認にはDevelopment Buildが必要です。' };
@@ -926,7 +932,7 @@ export default function App() {
         if (__DEV__) console.log('[Ads] show:error', error instanceof Error ? error.message : String(error));
         return false;
       });
-      if (!earned && !earnedRewardRef.current) return { success: false, message: '広告を読み込めませんでした。もう一度お試しください。' };
+      if (!earned && !earnedRewardRef.current) return { success: false, message: getRewardedAdFailureMessage?.() ?? '広告を読み込めませんでした。もう一度お試しください。' };
         earnedRewardRef.current ??= newReceipt();
       }
       const receipt = earnedRewardRef.current;
@@ -1233,8 +1239,9 @@ export default function App() {
     voiceRewardBusyRef.current = true;
     try {
       let showTestRewardedAd: typeof import('./services/rewardedAds').showTestRewardedAd;
+      let getRewardedAdFailureMessage: typeof import('./services/rewardedAds').getRewardedAdFailureMessage | undefined;
       try {
-        ({ showTestRewardedAd } = require('./services/rewardedAds') as typeof import('./services/rewardedAds'));
+        ({ showTestRewardedAd, getRewardedAdFailureMessage } = require('./services/rewardedAds') as typeof import('./services/rewardedAds'));
       } catch (error) {
         if (__DEV__) console.log('[Ads] show:error', error instanceof Error ? error.message : String(error));
         return false;
@@ -1243,7 +1250,7 @@ export default function App() {
         if (__DEV__) console.log('[Ads] show:error', error instanceof Error ? error.message : String(error));
         return false;
       });
-      if (!earned) return false;
+      if (!earned) { const message=getRewardedAdFailureMessage?.(); if(message)Alert.alert('広告を利用できません',message); return false; }
       setVoiceUsage((value) => grantVoiceUsageReward(value, dateKey()));
       return true;
     } finally {
@@ -1270,7 +1277,7 @@ export default function App() {
           applyPendingDesign();
         }
       }
-      else if (result.error) Alert.alert('購入を完了できませんでした', 'App Storeの商品情報を取得できませんでした。時間をおいてもう一度お試しください。');
+      else if (result.error && result.status !== 'unconfirmed') Alert.alert('購入を完了できませんでした', result.error);
       return;
     }
     Alert.alert('購入を利用できません', 'App Storeの商品情報を確認できません。時間をおいてもう一度お試しください。');
@@ -1278,7 +1285,7 @@ export default function App() {
   const restoreDesignCustomizePurchase = React.useCallback(async () => {
     if (storeKit.designConfigured) {
       const restored = await storeKit.restore();
-      if (restored.designCustomize) {
+      if (restored.success && restored.designCustomize) {
         setDesignCustomizePurchased(true);
         const applyPendingDesign = pendingDesignApplyRef.current;
         pendingDesignApplyRef.current = undefined;
@@ -1289,7 +1296,7 @@ export default function App() {
         }
         Alert.alert('購入を復元しました', 'デザインカスタマイズを利用できます。');
       } else if (restored.error) {
-        Alert.alert('購入を復元できませんでした', 'App Storeの商品情報を取得できませんでした。時間をおいてもう一度お試しください。');
+        Alert.alert('購入を復元できませんでした', restored.error);
       } else {
         Alert.alert('復元できる購入はありません', '同じApple IDで購入した履歴が見つかりませんでした。');
       }
@@ -1303,8 +1310,8 @@ export default function App() {
       return;
     }
     const restored = await storeKit.restore();
-    if (restored.premium) Alert.alert('購入を復元しました', 'Premiumを利用できます。');
-    else if (restored.error) Alert.alert('購入を復元できませんでした', 'App Storeの商品情報を取得できませんでした。時間をおいてもう一度お試しください。');
+    if (restored.success && restored.premium) Alert.alert('購入を復元しました', 'Premiumを利用できます。');
+    else if (restored.error) Alert.alert('購入を復元できませんでした', restored.error);
     else Alert.alert('復元できる購入はありません', '同じApple IDで購入した履歴が見つかりませんでした。');
   }, [storeKit]);
   const markDesignNoticeSeen = React.useCallback((expiry: string) => {
@@ -1328,15 +1335,15 @@ export default function App() {
     if (!expiry || rewardedAccess.premiumDesignNoticeSeenFor === expiry) return;
     const trialDesignId = trialExpiry === expiry ? rewardedAccess.premiumDesignTrial.designId : null;
     const isSelectedExpiredDesign = trialDesignId === 'photo'
-      ? designMode === 'photo'
+      ? photoThemeEnabled
       : trialDesignId
         ? designMode === 'chic' && chicPattern === trialDesignId
-        : designMode === 'photo' || (designMode === 'chic' && chicPattern !== 'plain');
+        : photoThemeEnabled || (designMode === 'chic' && chicPattern !== 'plain');
     if (!isSelectedExpiredDesign || designTrialNoticeOpen) return;
     pendingDesignApplyRef.current = undefined;
     markDesignNoticeSeen(expiry);
     setDesignTrialNoticeOpen(true);
-  }, [chicPattern, designMode, designTrialNoticeOpen, hasDesignCustomizeAccess, isPremiumDesignUnlocked, markDesignNoticeSeen, now, planTier, rewardedAccess]);
+  }, [chicPattern, designMode, photoThemeEnabled, designTrialNoticeOpen, hasDesignCustomizeAccess, isPremiumDesignUnlocked, markDesignNoticeSeen, now, planTier, rewardedAccess]);
   const [initialDesignCommitRequest, setInitialDesignCommitRequest] = useState(0);
   const completeInitialDesignSelection = React.useCallback(() => {
     if (!onboardingDesignSelectionPending || completingInitialDesignSelectionRef.current) return;
@@ -1576,7 +1583,7 @@ export default function App() {
     if (affirmationOperationGenerationRef.current[affirmation.id] !== generation) return;
     setAffirmations((current) => current.filter((item) => item.id !== affirmation.id));
   }, []);
-  const { pendingTopPhoto, setPendingTopPhoto, topImageCropResumeToken, setTopImageCropResumeToken, topImageProcessing, topImageAccessPurchaseResumeRef, topImageCropDismissActionRef, resumeTopImageAfterAccessFlow, canPickPhotoKind, canOpenTopImagePicker, pickPhotoTheme, adjustTopPhoto, applyPendingTopPhoto } = usePhotoTheme({ photoTheme, setPhotoTheme, setDesignMode, planTier, hasDesignCustomizeAccess, rewardedAccess, now, openRewardedPrompt });
+  const { pendingTopPhoto, setPendingTopPhoto, topImageCropResumeToken, setTopImageCropResumeToken, topImageProcessing, topImageAccessPurchaseResumeRef, topImageCropDismissActionRef, resumeTopImageAfterAccessFlow, canPickPhotoKind, canOpenTopImagePicker, pickPhotoTheme, adjustTopPhoto, applyPendingTopPhoto } = usePhotoTheme({ photoTheme, setPhotoTheme, planTier, hasDesignCustomizeAccess, rewardedAccess, now, openRewardedPrompt });
 
   const pickPhotoForDesignPreview = React.useCallback(async (openPreviewAfterPick = false): Promise<boolean> => {
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -1655,10 +1662,10 @@ export default function App() {
       setPhotoTheme((current) => {
         deleteManagedPhotoUri(current.imageUri, [persistentUri, current.focusBackgroundUri, ...Object.values(current.topImageUris ?? {}), ...Object.values(current.topImageOriginalUris ?? {})]);
         const samplePhotoIds = { ...current.samplePhotoIds }; if (!sampleId) delete samplePhotoIds.background;
-        return { ...current, samplePhotoIds, placement: 'background', imageUri: persistentUri };
+        return { ...current, samplePhotoIds, placement: 'background', backgroundEnabled: true, imageUri: persistentUri };
       });
       if (colorOverride) setChicCheckColor(colorOverride);
-      setDesignMode('photo');
+      // Applying a photo never changes the basic design.
       setDesignPreviewPattern(undefined);
       setDesignPreviewPhotoUri(undefined);
       setDesignPreviewMonoPattern(undefined);
@@ -1773,7 +1780,7 @@ export default function App() {
       : designMode === 'chic' && chicPattern === 'plain';
     if (!hadTryOnSelection) {
       pendingDesignApplyRef.current = () => {
-        if (designMode === 'photo') {
+        if (photoThemeEnabled) {
           if (photoTheme.imageUri) applyPhotoDesign(photoTheme.imageUri, chicCheckColor);
           return;
         }
@@ -1803,7 +1810,7 @@ export default function App() {
           void saveRewardedAccessState(next);
           return;
         }
-        const startTrial = designMode === 'photo'
+        const startTrial = photoThemeEnabled
           ? () => photoTheme.imageUri && startPhotoDesignTrial(photoTheme.imageUri, chicCheckColor)
           : designMode === 'minimal' || designMode === 'dark'
             ? () => startMonoDesignTrial(monoPattern === 'plain' ? 'looseLeaf' : monoPattern, monoAppearance)
@@ -1825,7 +1832,7 @@ export default function App() {
       designRewardAfterCustomizeDismissRef.current = undefined;
       startReward?.();
     });
-  }, [applyPhotoDesign, canStartPremiumDesignTrial, chicCheckColor, chicPattern, designMode, hasDesignCustomizeAccess, monoAppearance, monoPattern, photoTheme.imageUri, planTier, requestDesignReward, rewardedAccess, rewardedAccessHydrated, resumeTopImageAfterAccessFlow, startDesignTrial, startMonoDesignTrial, startPhotoDesignTrial]);
+  }, [applyPhotoDesign, canStartPremiumDesignTrial, chicCheckColor, chicPattern, designMode, hasDesignCustomizeAccess, monoAppearance, monoPattern, photoTheme.imageUri, photoThemeEnabled, planTier, requestDesignReward, rewardedAccess, rewardedAccessHydrated, resumeTopImageAfterAccessFlow, startDesignTrial, startMonoDesignTrial, startPhotoDesignTrial]);
 
 
 
@@ -2020,10 +2027,10 @@ export default function App() {
     const pulse = normalCompletionPulse({ id: ++achievementSequence.current, now: Date.now(), premiumVerified: verifiedVisualPremiumRef.current, foreground: AppState.currentState === 'active', uiOperation: uiVisual, source, completed: result.newlyCompleted, origin });
     if (pulse) setAchievementPulse(pulse);
     if (uiVisual && source === 'manual' && verifiedVisualPremiumRef.current && AppState.currentState === 'active' && becameAllDone(previousTasks, result.tasks, result.newlyCompleted.map(task => task.id), dateKey())) setCeremonyCandidate({ id: achievementSequence.current, at: Date.now(), day: dateKey(), lastRoutine: result.newlyCompleted.every(task => task.isRoutine), treasureId: completedTreasureIds(result.newlyCompleted, dateKey(), dateKey).slice(-1)[0] });
-    result.newlyCompleted.forEach((task) => { void cancelPendingTaskNotifications(task.id).catch((error) => console.warn('Task notification cancellation failed.', error)); void cancelScheduleSwitchNotificationsForTask(task.id); });
+    if (source !== 'notification') result.newlyCompleted.forEach((task) => { void cancelPendingTaskNotifications(task.id).catch((error) => console.warn('Task notification cancellation failed.', error)); void cancelScheduleSwitchNotificationsForTask(task.id); });
     const previousIds = new Set(previousTasks.map((task) => task.id));
     result.tasks.filter((task) => !previousIds.has(task.id) && !task.done).forEach((nextTask) => {
-      void scheduleTaskNotificationsRef.current(nextTask);
+      if (source !== 'notification') void scheduleTaskNotificationsRef.current(nextTask);
     });
     void playCompletionSound();
     triggerHaptic(hapticsEnabled, 18);
@@ -2507,7 +2514,7 @@ export default function App() {
           : legacyAppearance ?? 'auto';
         const loadedMonoPattern: MonoPattern = saved.monoPattern === 'looseLeaf' || saved.monoPattern === 'chic' ? saved.monoPattern : 'plain';
         if (saved.designMode === 'minimal' || saved.designMode === 'dark' || saved.designMode === 'chic' || saved.designMode === 'photo') {
-          setDesignMode(saved.designMode);
+          setDesignMode(saved.designMode === 'photo' ? 'chic' : saved.designMode);
           // Older saves encoded Mono Light/Dark in designMode. Treat those as
           // explicit manual choices; only new/updated Mono saves can be auto.
           setMonoAppearance(loadedMonoAppearance);
@@ -2525,6 +2532,7 @@ export default function App() {
         setPhotoTheme(restoreSamplePhotoUris({
           samplePhotoIds: saved.photoTheme?.samplePhotoIds,
           placement: saved.photoTheme?.placement === 'top' ? 'top' : 'background',
+          backgroundEnabled: saved.photoTheme?.backgroundEnabled === true,
           imageUri: saved.photoTheme?.imageUri,
           topImageUris: saved.photoTheme?.topImageUris ?? {},
           topImageOriginalUris: saved.photoTheme?.topImageOriginalUris ?? saved.photoTheme?.topImageUris ?? {},
@@ -2618,7 +2626,7 @@ export default function App() {
         setPersistenceRetrying(false);
         if (persistenceDisabledRef.current) return;
         syncHydrationCompletedRef.current = hydrationRetry;
-        syncHydrationHadActionsRef.current = Boolean(pendingNotificationCompletionIdsRef.current.length || pendingDepartureNotificationActionsRef.current.length || pendingNotificationBehaviorActionsRef.current.length || pendingBehaviorEventsRef.current.length || pendingSharedEventPacketsRef.current.length || pendingSharedEventTokensRef.current.length);
+        syncHydrationHadActionsRef.current = Boolean(syncHydrationHadActionsRef.current || pendingNotificationCompletionIdsRef.current.length || pendingDepartureNotificationActionsRef.current.length || pendingNotificationBehaviorActionsRef.current.length || pendingBehaviorEventsRef.current.length || pendingSharedEventPacketsRef.current.length || pendingSharedEventTokensRef.current.length);
         hydratedRef.current = true;
         setHydrated(true);
         const pendingIds = [...new Set(pendingNotificationCompletionIdsRef.current)];
@@ -2666,8 +2674,19 @@ export default function App() {
     return () => { active = false; };
   }, [hydrationRetry]);
 
-  useEffect(() => {
-    const responseSubscription = Notifications.addNotificationResponseReceivedListener((response) => {
+  const notificationInboxRef = React.useRef<ReturnType<typeof createNotificationResponseInbox> | undefined>(undefined);
+  const notificationResponseHandlerRef = React.useRef<(response: Notifications.NotificationResponse, receivedAt: number) => Promise<void>>(async () => undefined);
+  notificationResponseHandlerRef.current = async (response, receivedAt) => {
+      const persistResponseState = async () => {
+        const expectedTasks = tasksRef.current;
+        const eventKeys = behaviorEventsRef.current.map(event => event.eventKey);
+        const checkIns = departureCheckInsRef.current;
+        const saved = waitForSettingsSave(state => state.tasks === expectedTasks
+          && eventKeys.every(key => state.behaviorEvents?.some(event => event.eventKey === key))
+          && checkIns.every(item => state.departureCheckIns?.some(check => check.id === item.id && check.departedAt === item.departedAt)));
+        setSaveRetry(value => value + 1);
+        await saved;
+      };
       // The notification's task always wins. Do not resume queued help later.
       setGuideNotificationUntil(Date.now() + 10_000);
       const notificationData = response.notification.request.content.data;
@@ -2698,6 +2717,7 @@ export default function App() {
 
       // Premium の出発通知は hydration 後に画面操作と同じ共通処理へ渡す。
       if (typeof departurePlanId === 'string' && departureNotificationActions.includes(action as DepartureNotificationAction)) {
+        if (!storeKitEntitlementsResolved && planTierRef.current !== 'premium') throw Error('Departure response awaits entitlement resolution');
         const departureAction = action as DepartureNotificationAction;
         const context = { departureDate: notificationData?.departureDate, departureRevision: notificationData?.departureRevision, departureStage: notificationData?.departureStage, departureSnoozeKey: notificationData?.departureSnoozeKey };
         if (!hydratedRef.current) {
@@ -2705,6 +2725,7 @@ export default function App() {
           return;
         }
         notificationCallbacksRef.current.applyPremiumDepartureNotificationAction(departurePlanId, departureAction, notificationInstanceId, context);
+        await persistResponseState();
         return;
       }
 
@@ -2723,28 +2744,39 @@ export default function App() {
       }
 
       if (typeof taskId !== 'string') return;
+      const targetTask = tasksRef.current.find(item => item.id === taskId);
+      if (!targetTask || targetTask.status === 'skipped') return;
       if (action === 'DONE' || action === 'SNOOZE') {
-        notificationCallbacksRef.current.recordNotificationBehaviorAction({ notificationInstanceId, action: action === 'DONE' ? 'completed' : 'snoozed', taskId, actualAt: new Date() });
+        notificationCallbacksRef.current.recordNotificationBehaviorAction({ notificationInstanceId, action: action === 'DONE' ? 'completed' : 'snoozed', taskId, actualAt: new Date(receivedAt) });
       }
       if (action === 'DONE') {
         if (!hydratedRef.current) {
           pendingNotificationCompletionIdsRef.current.push(taskId);
           return;
         }
+        await markTaskNotificationsDirty(taskId);
         completeTaskIdsRef.current([taskId], 'notification');
-        void cancelPendingTaskNotifications(taskId).catch((error) => console.warn('Task notification cancellation failed.', error));
-        void cancelScheduleSwitchNotificationsForTask(taskId);
+        // Also find an already-saved successor when a process terminated after
+        // the root commit but before the inbox/native notification receipt.
+        const nextOccurrences = (targetTask.repeatRule ?? 'none') === 'none' ? [] : tasksRef.current.filter(task => task.id !== taskId && !task.done && task.status !== 'skipped' && repeatSeriesKey(task) === repeatSeriesKey(targetTask));
+        for (const task of nextOccurrences) await markTaskNotificationsDirty(task.id);
+        await persistResponseState();
+        await cancelPendingTaskNotifications(taskId);
+        await cancelScheduleSwitchNotificationsForTask(taskId);
+        for (const task of nextOccurrences) if (!await scheduleTaskNotificationsRef.current(task)) throw Error('Next occurrence notification pending');
       }
 
       if (action === 'SNOOZE' || action === 'LATER') {
         const seconds = action === 'SNOOZE' ? 600 : 3600;
-        void enqueueNotificationOperation(`task:${taskId}`, async () => {
+        await persistResponseState();
+        await enqueueNotificationOperation(`task:${taskId}`, async () => {
           // Notification actions can arrive after a task was deleted or
           // completed. Validate the latest state before creating any new
           // notification so stale actions cannot resurrect a task.
           const task = tasksRef.current.find((item) => item.id === taskId);
           if (!task || task.done || task.status === 'skipped') return;
-          const scheduledAt = new Date(Date.now() + seconds * 1000);
+          const scheduledAt = new Date(receivedAt + seconds * 1000);
+          if (scheduledAt.getTime() <= Date.now()) return;
           const nextNotificationInstanceId = `task:${taskId}:${scheduledAt.toISOString()}:${action.toLowerCase()}`;
           await Notifications.scheduleNotificationAsync({
             identifier: nextNotificationInstanceId,
@@ -2753,19 +2785,39 @@ export default function App() {
               categoryIdentifier: 'TASK_ACTIONS',
               data: { taskId, notificationInstanceId: nextNotificationInstanceId },
             },
-            trigger: { type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds },
+            trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: scheduledAt },
           });
           if (hasPremiumAccess(planTierRef.current, 'time_analysis')) {
             notificationCallbacksRef.current.recordBehaviorEvent(createNotificationScheduledEvent({ notificationInstanceId: nextNotificationInstanceId, taskId, taskTitle: task.title, scheduledAt, occurredAt: new Date() }));
           }
-        }).catch((error) => {
-          if (__DEV__) console.warn('[Notifications] task action scheduling failed', error);
         });
       }
+  };
+  useEffect(() => {
+    const inbox = createNotificationResponseInbox({
+      ready: () => hydratedRef.current && !persistenceDisabledRef.current,
+      process: (response, at) => runGuidePriorityOperation(() => notificationResponseHandlerRef.current(response, at)),
+      onError: error => console.warn('Notification response remains pending for retry.', error),
+      onPending: () => { syncHydrationHadActionsRef.current = true; setGuideNotificationUntil(Date.now() + 10_000); },
     });
-
-    return () => responseSubscription.remove();
+    notificationInboxRef.current = inbox;
+    const receive = (response: Notifications.NotificationResponse) => {
+      void runGuidePriorityOperation(() => inbox.receive(response));
+    };
+    // Subscribe first, then recover the OS cache. The inbox deduplicates both.
+    const responseSubscription = Notifications.addNotificationResponseReceivedListener(receive);
+    const recover = () => {
+      void runGuidePriorityOperation(async () => {
+      try { const response = Notifications.getLastNotificationResponse(); if (response) receive(response); }
+      catch (error) { console.warn('Cached notification response unavailable; listener remains active.', error); }
+      await inbox.retry();
+      });
+    };
+    recover();
+    const foreground = AppState.addEventListener('change', state => { if (state === 'active') recover(); });
+    return () => { inbox.stop(); notificationInboxRef.current = undefined; responseSubscription.remove(); foreground.remove(); };
   }, []);
+  useEffect(() => { if (hydrated) void notificationInboxRef.current?.retry(); }, [hydrated, hydrationRetry, persistenceIssue, storeKitEntitlementsResolved, planTier]);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 30_000);
@@ -3094,9 +3146,13 @@ export default function App() {
     if (!selectedPhotoUri) widgetPhotoSyncedUriRef.current = undefined;
     let photoFileName: string | undefined;
     let photoWasCopied = false;
+    let photoCopyFailed = false;
     if (selectedPhotoUri) {
       if (widgetPhotoSyncedUriRef.current !== selectedPhotoUri) {
         const copied = await saveRhythmWidgetPhoto(selectedPhotoUri).catch(() => false);
+        // Preserve the intended filename on failure so Native cleanup keeps
+        // any previous image. Other metadata (including access) must stay fresh.
+        if (!copied) { photoCopyFailed = true; photoFileName = 'rhythm-widget-photo.jpg'; }
         if (copied) {
           widgetPhotoSyncedUriRef.current = selectedPhotoUri;
           photoWasCopied = true;
@@ -3119,9 +3175,10 @@ export default function App() {
         const previousUri = widgetCustomPhotoSyncedUrisRef.current[id];
         let copied = previousUri === storedCustomization.photoUri;
         if (!copied) copied = await saveRhythmWidgetPhotoForWidget(storedCustomization.photoUri, id).catch(() => false);
+        if (!copied) photoCopyFailed = true;
+        widgetPhotoFileName = `rhythm-widget-photo-${id}.jpg`;
         if (copied) {
           widgetCustomPhotoSyncedUrisRef.current[id] = storedCustomization.photoUri;
-          widgetPhotoFileName = `rhythm-widget-photo-${id}.jpg`;
           if (previousUri !== storedCustomization.photoUri) photoWasCopied = true;
         }
       }
@@ -3143,8 +3200,9 @@ export default function App() {
       const uri = affirmationPhotoUris[index]!;
       let copied = widgetAffirmationPhotoSyncedUrisRef.current[slot] === uri;
       if (!copied) copied = await saveRhythmAffirmationPhoto(uri, slot).catch(() => false);
+      if (!copied) photoCopyFailed = true;
+      affirmationPhotoFileNames.push(`rhythm-affirmation-photo-${slot}.jpg`);
       if (copied) {
-        affirmationPhotoFileNames.push(`rhythm-affirmation-photo-${slot}.jpg`);
         if (widgetAffirmationPhotoSyncedUrisRef.current[slot] !== uri) photoWasCopied = true;
         widgetAffirmationPhotoSyncedUrisRef.current[slot] = uri;
       }
@@ -3215,7 +3273,7 @@ export default function App() {
     // recently requested snapshot may enter the save queue; otherwise an old
     // request could overwrite a newer theme/task state after it completes.
     if (requestId !== widgetSnapshotRequestRef.current) return 'superseded' as const;
-    if (!photoWasCopied && serialized === widgetSnapshotSerializedRef.current) return 'unchanged' as const;
+    if (!photoWasCopied && serialized === widgetSnapshotSerializedRef.current) return photoCopyFailed ? 'unavailable' as const : 'unchanged' as const;
     widgetSnapshotInFlightRef.current = { requestId, serialized };
     const persist = async () => {
       if (requestId !== widgetSnapshotRequestRef.current) return 'superseded' as const;
@@ -3223,7 +3281,7 @@ export default function App() {
         const saved = await saveRhythmWidgetSnapshot(snapshot);
         if (__DEV__) console.log('[CalendarDiagnostic] WIDGET_SNAPSHOT_WRITE', { timestamp: new Date().toISOString(), success: saved, departurePlansCount: departurePlans.length, calendarPlansCount: snapshot.calendarPlans?.length ?? 0 });
         if (saved && requestId === widgetSnapshotRequestRef.current) widgetSnapshotSerializedRef.current = serialized;
-        return saved ? requestId === widgetSnapshotRequestRef.current ? 'updated' as const : 'superseded' as const : 'unavailable' as const;
+        return saved ? requestId === widgetSnapshotRequestRef.current ? photoCopyFailed ? 'unavailable' as const : 'updated' as const : 'superseded' as const : 'unavailable' as const;
       } catch (error) {
         // Expo Go has no WidgetKit module. Native failures should not affect app state.
         console.warn('Rhythm widget snapshot save failed.', error);
@@ -3361,6 +3419,10 @@ export default function App() {
 
   // Session identity only; all task content uses the existing root/KVS persistence.
   const taskBatchStateRef = React.useRef({epoch: syncHydrationCompletedRef.current, ids: new Set<string>(), saving:false});
+  const singleTaskSaveRef = React.useRef(false);
+  // Keep the editor's ID through failed submissions; it is not user data.
+  const singleTaskDraftIdRef = React.useRef<string | undefined>(undefined);
+  useEffect(() => { if (!addOpen && !singleTaskSaveRef.current) singleTaskDraftIdRef.current = undefined; }, [addOpen]);
   const addTaskCards = async (entries: TaskRegistrationEntry[]): Promise<boolean> => {
     if (taskBatchStateRef.current.saving) return false;
     if (!hydratedRef.current || persistenceDisabledRef.current || !entries.length || entries.length>MAX_TASK_REGISTRATION_CARDS) return false;
@@ -3392,10 +3454,7 @@ export default function App() {
       let notificationFailed=false;
       for(const record of records){
         if(syncHydrationCompletedRef.current!==epoch)return false;
-        if(record.remindAt||(record.deadlineDate&&record.deadlineTime&&record.deadlineNotifyBefore!==undefined)){
-          try{await scheduleAllTaskNotifications(record);}catch{notificationFailed=true;}
-        }
-        await syncScheduleSwitchNotificationsForTask(record.id);
+        if (!await scheduleAllTaskNotifications(record)) notificationFailed=true;
       }
       if(syncHydrationCompletedRef.current!==epoch)return false;
       const operationId='task:'+entries.map(entry=>entry.id).join('|');
@@ -3410,37 +3469,54 @@ export default function App() {
     }finally{batch.saving=false;}
   };
 
-  const addTask = (title: string, category: Category, priority: Priority, remindDate?: string, remindAt?: string, deadlineDate?: string, deadlineTime?: string, deadlineNotifyBefore?: number, navigationEnabled?: boolean, preparationMinutes?: number, travelMinutes?: number, bufferMinutes?: number, repeatRule: RepeatRule = 'none', nudgeMode: NudgeMode = 'once', scheduledDate?: string, scheduledTime?: string, endAt?: string, isRoutine = false, subtasks: Subtask[] = [], estimatedMinutes?: number, listItems: TaskListItem[] = [], routineIdOverride?: string): Task | undefined => {
+  const addTask = async (title: string, category: Category, priority: Priority, remindDate?: string, remindAt?: string, deadlineDate?: string, deadlineTime?: string, deadlineNotifyBefore?: number, navigationEnabled?: boolean, preparationMinutes?: number, travelMinutes?: number, bufferMinutes?: number, repeatRule: RepeatRule = 'none', nudgeMode: NudgeMode = 'once', scheduledDate?: string, scheduledTime?: string, endAt?: string, isRoutine = false, subtasks: Subtask[] = [], estimatedMinutes?: number, listItems: TaskListItem[] = [], routineIdOverride?: string, originOverride?: Task['origin']): Promise<Task | false> => {
+    if (singleTaskSaveRef.current || !hydratedRef.current || persistenceDisabledRef.current) return false;
     if (scheduledTime && endAt && endAt <= scheduledTime) {
       Alert.alert('終了時間を確認してください', '終了時間は開始時間より後にしてください。');
-      return undefined;
+      return false;
     }
     if (isRoutine && repeatRule === 'none') {
       Alert.alert('繰り返しを選んでください', 'ルーティンには毎日・平日・毎週・毎月のいずれかを設定してください。');
-      return undefined;
+      return false;
     }
     const routineLimit = hasPremiumAccess(planTier, 'full_history') ? 100 : 5;
     const activeRoutineIds = new Set(tasksRef.current.filter((item) => item.isRoutine).map((item) => item.routineId ?? item.id));
     if (isRoutine && activeRoutineIds.size >= routineLimit) {
       Alert.alert('ルーティン登録数の上限', `現在のプランでは${routineLimit}件まで登録できます。`);
-      return undefined;
+      return false;
     }
-    const taskId = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-    const task = createPersonalTask({title,category,priority,remindDate,remindAt,deadlineDate,deadlineTime,deadlineNotifyBefore,
+    const taskId = singleTaskDraftIdRef.current ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    singleTaskDraftIdRef.current = taskId;
+    const task = { ...createPersonalTask({title,category,priority,remindDate,remindAt,deadlineDate,deadlineTime,deadlineNotifyBefore,
       navigationEnabled,preparationMinutes,travelMinutes,bufferMinutes,repeatRule,nudgeMode,scheduledDate,scheduledTime,endAt,
-      isRoutine,subtasks,estimatedMinutes,listItems},taskId,new Date().toISOString(),dateKey(now),routineIdOverride);
-    const nextTasks = [task, ...tasksRef.current];
+      isRoutine,subtasks,estimatedMinutes,listItems},taskId,new Date().toISOString(),dateKey(now),routineIdOverride), origin: originOverride };
+    singleTaskSaveRef.current = true;
+    try {
+    // Mark BEFORE the root write. A termination between commit and scheduling
+    // is repaired from the committed task, never from the editor draft.
+    const apply = (current: Task[]) => [task, ...current.filter(item => item.id !== task.id)];
+    await enqueueNotificationOperation(`task:${task.id}`, async () => {
+    await markTaskNotificationsDirty(task.id);
+    await persistTaskMutation(apply, () => {
+    const nextTasks = apply(tasksRef.current);
     tasksRef.current = nextTasks;
     setTasks(nextTasks);
+    });
+    });
     setAddOpen(false);
     setVoiceTaskDraft(undefined);
-    const savedTask = (state: PersistedState) => state.tasks.some(item => item.id === task.id && JSON.stringify(item) === JSON.stringify(task));
-    completeGuideAfterSave('todo', savedTask);
-    if (isRoutine) completeGuideAfterSave('routine', savedTask);
-    if (remindAt || (deadlineDate && deadlineTime && deadlineNotifyBefore !== undefined)) void scheduleAllTaskNotifications(task);
-    void syncScheduleSwitchNotificationsForTask(task.id);
+    singleTaskDraftIdRef.current = undefined;
+    void onboarding.complete('todo');
+    if (isRoutine) void onboarding.complete('routine');
+    const notificationsOK = await scheduleAllTaskNotifications(task);
+    if (!notificationsOK) Alert.alert('ToDoは保存しました', '通知を設定できませんでした。端末の通知設定を確認してください。通知設定は次回の再照合で再試行します。');
     queueScheduleConflictCheck(task, departurePlansRef.current);
     return task;
+    } catch (error) {
+      console.warn('Single ToDo save failed; editor inputs remain unchanged.', error);
+      Alert.alert('保存できませんでした', '入力内容は残っています。もう一度お試しください。');
+      return false;
+    } finally { singleTaskSaveRef.current = false; }
   };
 
   const updateTask = (title: string, category: Category, priority: Priority, remindDate?: string, remindAt?: string, deadlineDate?: string, deadlineTime?: string, deadlineNotifyBefore?: number, navigationEnabled?: boolean, preparationMinutes?: number, travelMinutes?: number, bufferMinutes?: number, repeatRule: RepeatRule = 'none', nudgeMode: NudgeMode = 'once', scheduledDate?: string, scheduledTime?: string, endAt?: string, isRoutine = false, subtasks: Subtask[] = [], estimatedMinutes?: number, listItems?: TaskListItem[]) => {
@@ -3460,40 +3536,53 @@ export default function App() {
       Alert.alert('ルーティン登録数の上限', `現在のプランでは${routineLimit}件まで登録できます。`);
       return false;
     }
-    const applyUpdate = (detachOrigin = false) => {
+    const applyUpdate = async (detachOrigin = false) => {
+    if (singleTaskSaveRef.current || !hydratedRef.current || persistenceDisabledRef.current) return false;
     const latestTask = tasksRef.current.find(task => task.id === editingTask.id);
     if (!latestTask) return false;
     const reactivatesRoutine = isRoutine && !latestTask.isRoutine && Boolean(latestTask.routineId);
     const endedAt = latestTask.isRoutine && !isRoutine ? new Date().toISOString() : latestTask.routineEndedAt;
     const existingStatus = getTaskStatus(latestTask);
     const updated = taskWithUnifiedMemos({ ...latestTask, origin: detachOrigin ? undefined : latestTask.origin, title, category, priority, remindDate, remindAt, deadlineDate, deadlineTime, deadlineNotifyBefore, navigationEnabled, preparationMinutes, travelMinutes, bufferMinutes, repeatRule, isRoutine, routineId: isRoutine ? latestTask.routineId ?? latestTask.id : latestTask.routineId, routineEndedAt: isRoutine ? undefined : endedAt, nudgeMode, scheduledDate: scheduledDate ?? latestTask.scheduledDate ?? dateKey(now), scheduledTime, endAt: endAt && /^\d{2}:\d{2}$/.test(endAt) ? endAt : undefined, estimatedMinutes: normalizeEstimatedMinutes(estimatedMinutes), done: latestTask.done, status: existingStatus, completedAt: latestTask.completedAt, skippedAt: latestTask.skippedAt, subtasks: subtasks.map((item, index) => ({ ...item, order: index, done: Boolean(item.done) })), listItems: (listItems ? mergeTaskMemoEdit(editingTask.listItems ?? [], listItems, latestTask.listItems ?? []) : latestTask.listItems ?? []).map((item, index) => ({ ...item, text: item.text.trim(), order: index, checked: Boolean(item.checked) })).filter((item) => item.text) });
-    const nextTasks = tasksRef.current.map((task) => {
-      if (task.id === latestTask.id) return updated;
+    const apply = (current: Task[]) => current.map((task) => {
+      if (task.id === latestTask.id) return { ...updated, done: task.done, status: task.status, completedAt: task.completedAt, skippedAt: task.skippedAt };
       if (latestTask.isRoutine && !isRoutine && (task.routineId ?? task.id) === existingRoutineId) {
         return { ...task, isRoutine: false, routineEndedAt: endedAt };
       }
       return task;
     });
+    singleTaskSaveRef.current = true;
+    try {
+    await enqueueNotificationOperation(`task:${updated.id}`, async () => {
+    await markTaskNotificationsDirty(updated.id);
+    await persistTaskMutation(apply, () => {
+    const nextTasks = apply(tasksRef.current);
     tasksRef.current = nextTasks;
     setTasks(nextTasks);
+    });
+    });
     setEditingTask(null);
-    if (isRoutine) completeGuideAfterSave('routine', state => state.tasks.some(item => item.id === updated.id && JSON.stringify(item) === JSON.stringify(updated)));
+    if (isRoutine) void onboarding.complete('routine');
     if (latestTask.isRoutine && !isRoutine && updated.routineId && endedAt) {
       recordBehaviorEvent(createRoutineDeactivatedBehaviorEvent({ routineId: updated.routineId, routineTitle: latestTask.title, taskId: latestTask.id, occurredAt: new Date(endedAt), targetDate: dateKey(endedAt) }));
     }
     if (reactivatesRoutine && updated.routineId) {
       recordBehaviorEvent(createRoutineStateChangedBehaviorEvent({ taskId: updated.id, routineId: updated.routineId, routineTitle: updated.title, occurredAt: new Date(), targetDate: dateKey(), completed: Boolean(updated.done), source: 'manual' }));
     }
-    if (updated.done || getTaskStatus(updated) === 'skipped') void cancelPendingTaskNotifications(updated.id).catch((error) => console.warn('Task notification cancellation failed.', error));
-    else void scheduleAllTaskNotifications(updated);
-    void syncScheduleSwitchNotificationsForTask(updated.id);
+    const notificationsOK = await scheduleAllTaskNotifications(updated);
+    if (!notificationsOK) Alert.alert('ToDoは保存しました', '通知を設定できませんでした。端末の通知設定を確認してください。通知設定は次回の再照合で再試行します。');
     queueScheduleConflictCheck(updated, departurePlansRef.current);
     return true;
+    } catch (error) {
+      console.warn('ToDo edit save failed; persisted task and notifications remain unchanged.', error);
+      Alert.alert('保存できませんでした', '入力内容は残っています。もう一度お試しください。');
+      return false;
+    } finally { singleTaskSaveRef.current = false; }
     };
     if (readWishTaskOrigin(tasksRef.current.find(task => task.id === editingTask.id)?.origin) && (repeatRule !== 'none' || isRoutine)) {
       return new Promise<boolean>(resolve => {
         Alert.alert('目標との連動を解除しますか？', '繰り返しに変更すると、このToDoと目標の行動の完了連動を解除します。元の行動と完了状態は残ります。', [
-          { text: 'キャンセル', style: 'cancel', onPress: () => resolve(false) }, { text: '連動を解除して変更', onPress: () => resolve(applyUpdate(true)) },
+          { text: 'キャンセル', style: 'cancel', onPress: () => resolve(false) }, { text: '連動を解除して変更', onPress: () => { void applyUpdate(true).then(resolve); } },
         ], { cancelable: true, onDismiss: () => resolve(false) });
       });
     } else return applyUpdate();
@@ -3680,6 +3769,7 @@ export default function App() {
   }, [processPendingWidgetActions, syncRhythmWidgetSnapshot]);
 
   const syncScheduleSwitchNotificationsForTask = async (taskId: string) => {
+    try {
     await enqueueNotificationOperation('schedule-switch', async () => {
       const pending = await getPendingNotificationRequests();
       await Promise.all(pending.filter((request) => {
@@ -3699,9 +3789,13 @@ export default function App() {
         },
         trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: candidate.notifyAt },
       });
-    }).catch((error) => {
-      if (__DEV__) console.warn('[Notifications] schedule switch sync failed', error);
     });
+    return true;
+    } catch (error) {
+      await markTaskNotificationsDirty(taskId).catch(error => console.warn('Task notification retry marker failed.', error));
+      if (__DEV__) console.warn('[Notifications] schedule switch sync failed', error);
+      return false;
+    }
   };
 
   const syncScheduleSwitchNotificationsForPlan = async (planId: string) => {
@@ -3762,11 +3856,14 @@ export default function App() {
         if (!latest || latest.done || latest.status === 'skipped') return;
         if (latest.remindAt) await scheduleTaskReminder(latest);
         if (latest.deadlineDate && latest.deadlineTime && latest.deadlineNotifyBefore !== undefined) await scheduleDeadlineReminder(latest);
+        if (!await syncScheduleSwitchNotificationsForTask(latest.id)) throw Error('Task schedule-switch notification remains pending');
       }));
+      return true;
     } catch (error) {
       // Saving the task must remain successful even when the native
       // notification store is unavailable (e.g. during backgrounding).
       console.warn('Task notification scheduling failed.', error);
+      return false;
     }
   };
 
@@ -3774,7 +3871,7 @@ export default function App() {
     if (!task.remindAt) return;
     if (!await ensureNotifications()) {
       Alert.alert('通知がオフです', '端末設定からRhythmの通知を許可してください。');
-      return;
+      throw Error('Task notification permission is unavailable');
     }
     const reminderDate = normalizeTaskDateKey(task.remindDate) ?? normalizeTaskDateKey(task.scheduledDate);
     const date = reminderDate ? dateForReminder(reminderDate, task.remindAt) : dateForClock(task.remindAt);
@@ -3809,7 +3906,7 @@ export default function App() {
 
   const scheduleDeadlineReminder = async (task: Task) => {
     if (!task.deadlineDate || !task.deadlineTime || task.deadlineNotifyBefore === undefined) return;
-    if (!await ensureNotifications()) return;
+    if (!await ensureNotifications()) throw Error('Deadline notification permission is unavailable');
     const deadline = dateForReminder(task.deadlineDate, task.deadlineTime);
     const notificationDate = new Date(deadline.getTime() - task.deadlineNotifyBefore * 60_000);
     if (notificationDate.getTime() <= Date.now()) return;
@@ -4104,7 +4201,9 @@ export default function App() {
     const existing = tasksRef.current.find(task => sameWishTaskOrigin(task.origin, origin));
     let linkedId = existing?.id;
     if (!existing) {
-      const created = addTask(action.title, categories[0]!, priorities[1]!);
+      const args: Parameters<typeof addTask> = [action.title, categories[0]!, priorities[1]!];
+      args[22] = origin;
+      const created = await addTask(...args);
       if (!created) throw new Error('ToDoを作成できませんでした');
       linkedId = created.id;
       const next = tasksRef.current.map(task => task.id === created.id ? { ...task, origin } : task);
@@ -4787,6 +4886,7 @@ export default function App() {
     // production surface. Do not clip the source canvas here; doing so would
     // remove lower controls before the common fit-to-viewport pass can run.
     const readonly = (node: React.ReactNode, _maxHeight = 430, minHeight = 0) => <View style={[styles.premiumPreview, { minHeight, overflow: 'visible' }, uiDesignMode === 'dark' && { backgroundColor: '#181F2E', borderColor: '#40506A' }]}><SharingPreviewBoundary>{node}</SharingPreviewBoundary></View>;
+    if(kind==='calendar'&&!previewOverride?.initialTab)return readonly(<CalendarImportPreview designMode={uiDesignMode} chicPalette={chicPalette}/>);
     // Settings-backed Premium features use the production settings surface as
     // their read-only preview.  The capture/preview callbacks are no-ops, so
     // this cannot persist settings, request permissions, or start ads.
@@ -5368,10 +5468,10 @@ export default function App() {
   };
   const premiumRecoveryGuideVisible = planTier === 'premium' && productionGuideFeature === 'recovery' && !recoveryTargetPlanId;
   const backgroundVeilVisible = (screen === 'home' || screen === 'timeline' || screen === 'wish')
-    && ((designMode === 'chic' && effectiveChicPattern !== 'plain' && !isImageDesignPattern(effectiveChicPattern)) || (designMode === 'photo' && photoThemeEnabled));
-  const backgroundVeilOpacity = designMode === 'photo' ? 0.28 : (effectiveChicPattern === 'floral' || effectiveChicPattern === 'floralSoft' || effectiveChicPattern === 'floralSeasonal' || effectiveChicPattern === 'floralDark' ? 0.18 : 0.12);
-  const backgroundVeilColor = designMode === 'photo' ? theme.colors.screenBackground : chicPalette.background;
-  const imageDesignBackground = designMode === 'chic' && isImageDesignPattern(effectiveChicPattern) ? designBackgroundAssets[effectiveChicPattern] : undefined;
+    && ((designMode === 'chic' && effectiveChicPattern !== 'plain' && !isImageDesignPattern(effectiveChicPattern)) || photoThemeEnabled);
+  const backgroundVeilOpacity = photoThemeEnabled ? 0.28 : (effectiveChicPattern === 'floral' || effectiveChicPattern === 'floralSoft' || effectiveChicPattern === 'floralSeasonal' || effectiveChicPattern === 'floralDark' ? 0.18 : 0.12);
+  const backgroundVeilColor = photoThemeEnabled ? theme.colors.screenBackground : chicPalette.background;
+  const imageDesignBackground = !photoBackgroundUri && designMode === 'chic' && isImageDesignPattern(effectiveChicPattern) ? designBackgroundAssets[effectiveChicPattern] : undefined;
   const imageDesignBackgroundSize = imageDesignBackground ? {
     width: screenWidth,
     height: screenWidth * (imageDesignBackground.height / imageDesignBackground.width),
@@ -5482,7 +5582,7 @@ export default function App() {
   const photoEntryHint = usePhotoEntryHint(hydrated && onboarding.ready && !onboarding.introVisible && !introDismissing && onboarding.state.firstRunStage !== 'design' && !onboardingDesignSelectionPending && !firstRunDemoActive && screen === 'home', Boolean(photoTheme.imageUri || photoTheme.focusBackgroundUri || Object.values(photoTheme.topImageUris ?? {}).some(Boolean) || Object.values(photoTheme.topImageOriginalUris ?? {}).some(Boolean)));
   const noteSyncInteraction = useICloudStateSync({
     hydrated: hydrated && !persistenceDisabledRef.current,
-    blocked: screen !== 'home' || syncHomeEditing || selectionMode || Boolean(persistenceIssue) || focusTimerActive || Boolean(focusTaskCompletionPrompt) || Boolean(scheduleConflictPrompt) || addOpen || voiceOpen || Boolean(editingTask) || planEditorOpen || premiumOpen || designCustomizeOpen || Boolean(designPreviewPattern) || designTrialNoticeOpen || openTodayReview || sharedEventOpen || Boolean(recoveryTargetPlanId) || noticeCenterOpen || tomorrowPrepOpen || Boolean(photoEntryTarget) || Boolean(pendingTopPhoto) || topImageProcessing || firstRunDemoActive || onboardingDesignSelectionPending || captureStudioOpen,
+    blocked: guidePriorityOperationCount > 0 || screen !== 'home' || syncHomeEditing || selectionMode || Boolean(persistenceIssue) || focusTimerActive || Boolean(focusTaskCompletionPrompt) || Boolean(scheduleConflictPrompt) || addOpen || voiceOpen || Boolean(editingTask) || planEditorOpen || premiumOpen || designCustomizeOpen || Boolean(designPreviewPattern) || designTrialNoticeOpen || openTodayReview || sharedEventOpen || Boolean(recoveryTargetPlanId) || noticeCenterOpen || tomorrowPrepOpen || Boolean(photoEntryTarget) || Boolean(pendingTopPhoto) || topImageProcessing || firstRunDemoActive || onboardingDesignSelectionPending || captureStudioOpen,
     epoch: syncHydrationCompletedRef.current,
     loadedMissing: syncHydrationLoadedMissingRef.current,
     hadPendingActions: syncHydrationHadActionsRef.current,
@@ -5497,6 +5597,8 @@ export default function App() {
   const focusSessionForAds=focusTimerActive||Boolean(focusState&&(!focusState.running||!focusState.endAt||Date.parse(focusState.endAt)>Date.now()));
   const adTargetScreen=screen==='home'?homeAdTab!=='routine':screen==='timeline'||screen==='analysis'||screen==='wish'||screen==='settings';
   const displayAdsBlocked=!hydrated||!onboarding.ready||!adForeground||!storeKitEntitlementsResolved||storePremiumAccess||planTier==='premium'
+    ||purchaseDiagnosticPendingRef.current||guidePriorityOperationCount>0||aiShareOpen||focusCompletionPromptOpen
+    ||Date.now()<guideNotificationUntil||pendingNotificationNavigationRef.current.length>0
     ||visionBusy||settingsBusy
     ||focusSessionForAds||activePreparation||ceremonyActive||Boolean(achievementPulse&&Date.now()-achievementPulse.at<2000)||selectionMode||syncHomeEditing
     ||addOpen||taskEditorPresented||Boolean(editingTask)||planEditorOpen||planEditorPresented||voiceOpen||voiceUsageLimitOpen
@@ -5516,6 +5618,15 @@ export default function App() {
     const end = isArrivalReversePlan(target) ? getDepartureMoments(target).arrival : getPlanCountdownAt(target);
     return Date.now() >= start.getTime() - 10 * 60_000 && Date.now() <= end.getTime() + 60 * 60_000;
   });
+  rewardAdSafetyRef.current=hydrated&&onboarding.ready&&adForeground&&storeKitEntitlementsResolved&&!storePremiumAccess&&planTier!=='premium'
+    &&!visionBusy&&!focusSessionForAds&&!activePreparation&&!urgentDeparture&&!ceremonyActive&&!productionGuideFeature
+    &&!purchaseDiagnosticPendingRef.current&&!premiumOpen&&!designCustomizeOpen&&!onboarding.introVisible&&!introDismissing
+    &&!noticeCenterOpen&&!taskEditorPresented&&!planEditorPresented&&!voiceOpen&&!captureStudioOpen&&!persistenceIssue;
+  privacySafetyRef.current=screen==='settings'&&adForeground&&!fullscreenAdActive&&!visionBusy&&!focusSessionForAds&&!activePreparation&&!urgentDeparture
+    &&!purchaseDiagnosticPendingRef.current&&!premiumOpen&&!designCustomizeOpen&&!productionGuideFeature&&!settingsBusy&&!ceremonyActive
+    &&!addOpen&&!taskEditorPresented&&!planEditorOpen&&!planEditorPresented&&!voiceOpen&&!voiceUsageLimitOpen
+    &&!noticeCenterOpen&&!photoEntryTarget&&!pendingTopPhoto&&!rewardedPrompt&&!aiShareOpen&&!captureStudioOpen
+    &&!onboarding.introVisible&&!introDismissing&&!onboardingDesignSelectionPending&&!persistenceIssue;
   const appReview = useAppReview({
     ready: hydrated && onboarding.ready && !persistenceDisabledRef.current,
     blocked: !departureRecoveryCanPresent || !adForeground || !storeKitEntitlementsResolved || voiceUsageLimitOpen
@@ -5541,32 +5652,41 @@ export default function App() {
   },[displayAdsBlocked,adTargetScreen]);
   useEffect(()=>{if(displayAdsReady&&!displayAdsBlocked&&!fullscreenAdActive)preloadContentInterstitial();},[displayAdsReady,displayAdsBlocked,fullscreenAdActive,screen]);
 
+  const photoGlass = React.useMemo(() => photoBackgroundUri && !firstRunDemoActive ? getPhotoGlassTokens(uiDesignMode, chicPalette) : undefined, [photoBackgroundUri, firstRunDemoActive, uiDesignMode, chicPalette.id, chicPalette.cardSurface, chicPalette.textPrimary, chicPalette.accentStrong]);
+  const [photoHeaderFrame, setPhotoHeaderFrame] = useState({ safeTop: 0, headerEnd: 0 });
+  const recordPhotoSafeTop = React.useCallback((event: import('react-native').LayoutChangeEvent) => { const y = Math.max(0, event.nativeEvent.layout.y); setPhotoHeaderFrame(current => current.safeTop === y ? current : { ...current, safeTop: y }); }, []);
+  const recordPhotoHeaderEnd = React.useCallback((event: import('react-native').LayoutChangeEvent) => { const end = Math.max(0, event.nativeEvent.layout.y + event.nativeEvent.layout.height); setPhotoHeaderFrame(current => current.headerEnd === end ? current : { ...current, headerEnd: end }); }, []);
   const inlineCalendarPhotoEntry = screen === 'timeline' && timelineInitialTab === 'calendar' && screenHeight < 740 && !photoTopImageUri && !firstRunDemoActive;
   const openScreenPhotoEntry = (target: PhotoThemePhotoTarget) => { if (target === 'home') photoEntryHint.dismiss(); setPhotoEntryTarget(target); };
 
   if (persistenceIssue === 'read') return <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.screenBackground, justifyContent: 'center', padding: 24 }}><Text accessibilityRole="alert" style={{ color: theme.colors.primaryText, fontSize: 20, fontWeight: '800' }}>保存データを読み込めませんでした</Text><Text style={{ color: theme.colors.secondaryText, fontSize: 14, lineHeight: 22, marginTop: 12 }}>データは消去していません。誤った上書きを防ぐため、読込ができるまで編集を停止しています。</Text><Pressable accessibilityRole="button" disabled={persistenceRetrying} onPress={() => { if (persistenceRetrying) return; setPersistenceRetrying(true); setHydrationRetry((value) => value + 1); }} style={{ minHeight: 48, marginTop: 20, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: theme.colors.primaryAccent }}><Text style={{ color: uiDesignMode === 'chic' ? chicPalette.onAccent : uiDesignMode === 'dark' ? theme.colors.screenBackground : '#FFFFFF', fontSize: 14, fontWeight: '800' }}>{persistenceRetrying ? '読み込み中…' : 'もう一度読み込む'}</Text></Pressable></SafeAreaView>;
 
   return (
+    <PhotoCameraSurfaceProvider value={Boolean(photoBackgroundUri)}>
     <FocusRuntimeProvider options={focusControllerOptions}>
     <FamilySharingProvider premiumCanCreate={storePremiumAccess} entitlementsResolved={storeKitEntitlementsResolved} onPremium={() => openPremiumFeature()} enabled={hydrated && !firstRunDemoActive} headerEntryEnabled={screen === 'timeline' && !firstRunDemoActive} onImportEvent={importSharedEvent} designMode={uiDesignMode} chicPalette={chicPalette}>
     <View onTouchStart={event => { guideInteractionRef.current += 1; reviewTouchRef.current(); noteSyncInteraction(); const point = event?.nativeEvent; achievementOrigin.current = point && Number.isFinite(point.pageX) && Number.isFinite(point.pageY) ? { x: point.pageX, y: point.pageY, at: Date.now() } : undefined; }} style={{ flex: 1, backgroundColor: imageDesignBackground?.background ?? (uiDesignMode === 'chic' ? getChicPatternVisual(effectiveChicPattern, chicPalette).background : theme.colors.screenBackground) }}>
       {imageDesignBackground && imageDesignBackgroundSize && <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, { overflow: 'hidden', backgroundColor: imageDesignBackground.background }]}><Image source={imageDesignBackground.source} style={[imageDesignBackgroundSize, { position: 'absolute', top: 0, alignSelf: 'center' }]} /></View>}
-      <SafeAreaView style={[styles.safe, uiDesignMode === 'minimal' && styles.safeMinimal, uiDesignMode === 'dark' && styles.safeDark, designMode === 'photo' && styles.safePhoto, !hydrated && { opacity: 0 }, { backgroundColor: 'transparent' }]}>
-      <StatusBar style={uiDesignMode === 'dark' || (designMode === 'chic' && effectiveChicPattern === 'nightSky') ? 'light' : 'dark'} />
-      {isMonoDesign && effectiveMonoPattern === 'looseLeaf' && <MonoLooseLeafBackground dark={uiDesignMode === 'dark'} />}
-      {isMonoDesign && effectiveMonoPattern === 'chic' && <MonoChicBackground dark={uiDesignMode === 'dark'} />}
+      <SafeAreaView style={[styles.safe, uiDesignMode === 'minimal' && styles.safeMinimal, uiDesignMode === 'dark' && styles.safeDark, photoThemeEnabled && styles.safePhoto, !hydrated && { opacity: 0 }, { backgroundColor: 'transparent' }]}>
+      <StatusBar style={photoGlass?.headerChrome?.statusBar ?? (uiDesignMode === 'dark' || (designMode === 'chic' && effectiveChicPattern === 'nightSky') ? 'light' : 'dark')} />
+      {isMonoDesign && !photoBackgroundUri && effectiveMonoPattern === 'looseLeaf' && <MonoLooseLeafBackground dark={uiDesignMode === 'dark'} />}
+      {isMonoDesign && !photoBackgroundUri && effectiveMonoPattern === 'chic' && <MonoChicBackground dark={uiDesignMode === 'dark'} />}
       {photoBackgroundUri && <View pointerEvents="none" style={styles.photoThemeBackgroundWrap}><Image source={{ uri: photoBackgroundUri }} resizeMode="cover" style={styles.photoThemeBackground} /></View>}
-      <View style={styles.app} pointerEvents={hydrated ? 'auto' : 'none'}>
+      {photoGlass?.veil && <View testID="photo-light-veil" pointerEvents="none" style={[StyleSheet.absoluteFillObject, { backgroundColor: photoGlass.veil.color, opacity: photoGlass.veil.opacity }]} />}
+      <PhotoHeaderBackdrop glass={photoGlass} extent={photoHeaderExtent(photoHeaderFrame.safeTop, photoHeaderFrame.headerEnd)} />
+      <View testID="photo-app-frame" onLayout={recordPhotoSafeTop} style={styles.app} pointerEvents={hydrated ? 'auto' : 'none'}>
       {persistenceIssue === 'write' && <View accessibilityRole="alert" style={{ padding: 12, borderRadius: 12, marginBottom: 8, borderWidth: 1, borderColor: theme.colors.danger, backgroundColor: theme.colors.surface }}><Text style={{ color: theme.colors.primaryText, fontSize: 13, lineHeight: 19 }}>未保存の変更があります。アプリを閉じる前に保存を再試行してください。</Text><Pressable accessibilityRole="button" disabled={persistenceRetrying} style={{ minHeight: 44, justifyContent: 'center' }} onPress={() => { if (persistenceRetrying) return; setPersistenceRetrying(true); setSaveRetry((value) => value + 1); }}><Text style={{ color: theme.colors.primaryAccent, fontSize: 14, fontWeight: '800' }}>{persistenceRetrying ? '保存を再試行中…' : '保存を再試行'}</Text></Pressable></View>}
-        <BThemeRibbonPreload />
-        <CThemeRibbonPreload />
-        {uiDesignMode === 'chic' && !photoThemeEnabled && !isImageDesignPattern(effectiveChicPattern) && <View pointerEvents="none" style={StyleSheet.absoluteFillObject}><ChicPatternDecor pattern={effectiveChicPattern} accent={chicPalette.accent} warm={chicPalette.accentSoft} checkColor={chicCheckColor} /></View>}
-        {backgroundVeilVisible && <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, { backgroundColor: backgroundVeilColor, opacity: backgroundVeilOpacity }]} />}
-        {photoTopImageUri && screen !== 'wish' ? <><PhotoReadableBand enabled={Boolean(photoBackgroundUri)} testID="photo-header-band"><Header designMode={uiDesignMode} now={now} compact chicPalette={headerChicPalette} onVoice={handleHeaderVoice} onPremium={planTier === 'premium' ? undefined : () => openPremiumFeature('voice')} onNotifications={screen === 'settings' ? () => setNoticeCenterOpen(true) : undefined} hasUnreadNotifications={screen === 'settings' && unreadNoticeCount > 0} /></PhotoReadableBand>{screen === 'settings' || firstRunDemoActive ? <View style={styles.photoThemeTopImage}><Image source={{ uri: photoTopImageUri }} resizeMode="cover" style={styles.photoThemeTopImageContent} /></View> : <PhotoTopEntry uri={photoTopImageUri} label={screen === 'home' ? 'ホームのトップ画' : screen === 'timeline' ? '予定のトップ画' : '分析のトップ画'} hint={screen === 'home' && photoEntryHint.visible} onPress={() => openScreenPhotoEntry(screen)} designMode={uiDesignMode} chicPalette={chicPalette} style={styles.photoThemeTopImage} imageStyle={styles.photoThemeTopImageContent} />}</> : <PhotoReadableBand enabled={Boolean(photoBackgroundUri)} testID="photo-header-band"><Header onPhoto={inlineCalendarPhotoEntry ? () => openScreenPhotoEntry('timeline') : undefined} designMode={uiDesignMode} now={now} chicPalette={headerChicPalette} onVoice={handleHeaderVoice} onPremium={planTier === 'premium' ? undefined : () => openPremiumFeature('voice')} onNotifications={screen === 'settings' ? () => setNoticeCenterOpen(true) : undefined} hasUnreadNotifications={screen === 'settings' && unreadNoticeCount > 0} /></PhotoReadableBand>}
+
+
+        {uiDesignMode === 'chic' && !photoBackgroundUri && !isImageDesignPattern(effectiveChicPattern) && <View pointerEvents="none" style={StyleSheet.absoluteFillObject}><ChicPatternDecor pattern={effectiveChicPattern} accent={chicPalette.accent} warm={chicPalette.accentSoft} checkColor={chicCheckColor} /></View>}
+        {backgroundVeilVisible && !photoGlass && <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, { backgroundColor: backgroundVeilColor, opacity: backgroundVeilOpacity }]} />}
+        {photoTopImageUri && screen !== 'wish' ? <><PhotoFixedHeader onLayout={recordPhotoHeaderEnd} glass={photoGlass} enabled={Boolean(photoBackgroundUri)} color={theme.colors.surface}><Header photoGlass={photoGlass} designMode={uiDesignMode} now={now} compact chicPalette={headerChicPalette} onVoice={handleHeaderVoice} onPremium={planTier === 'premium' ? undefined : () => openPremiumFeature('voice')} onNotifications={screen === 'settings' ? () => setNoticeCenterOpen(true) : undefined} hasUnreadNotifications={screen === 'settings' && unreadNoticeCount > 0} /></PhotoFixedHeader>{screen === 'settings' || firstRunDemoActive ? <View style={styles.photoThemeTopImage}><Image source={{ uri: photoTopImageUri }} resizeMode="cover" style={styles.photoThemeTopImageContent} /></View> : <PhotoTopEntry uri={photoTopImageUri} label={screen === 'home' ? 'ホームのトップ画' : screen === 'timeline' ? '予定のトップ画' : '分析のトップ画'} hint={screen === 'home' && photoEntryHint.visible} onPress={() => openScreenPhotoEntry(screen)} designMode={uiDesignMode} chicPalette={chicPalette} style={styles.photoThemeTopImage} imageStyle={styles.photoThemeTopImageContent} />}</> : <PhotoFixedHeader onLayout={recordPhotoHeaderEnd} glass={photoGlass} enabled={Boolean(photoBackgroundUri)} color={theme.colors.surface}><Header photoGlass={photoGlass} onPhoto={inlineCalendarPhotoEntry ? () => openScreenPhotoEntry('timeline') : undefined} designMode={uiDesignMode} now={now} chicPalette={headerChicPalette} onVoice={handleHeaderVoice} onPremium={planTier === 'premium' ? undefined : () => openPremiumFeature('voice')} onNotifications={screen === 'settings' ? () => setNoticeCenterOpen(true) : undefined} hasUnreadNotifications={screen === 'settings' && unreadNoticeCount > 0} /></PhotoFixedHeader>}
 
         {!firstRunDemoActive && !photoTopImageUri && !inlineCalendarPhotoEntry && (screen === 'home' || screen === 'timeline' || screen === 'analysis') && <PhotoTopEntry label={screen === 'home' ? 'ホームのトップ画' : screen === 'timeline' ? '予定のトップ画' : '分析のトップ画'} hint={screen === 'home' && photoEntryHint.visible} onPress={() => openScreenPhotoEntry(screen)} designMode={uiDesignMode} chicPalette={chicPalette} />}
-        <ScrollView testID="app-main-scroll" contentInsetAdjustmentBehavior={screen === 'settings' ? 'never' : undefined} automaticallyAdjustContentInsets={screen === 'settings' ? false : undefined} style={screen === 'settings' ? { overflow: 'hidden' } : undefined} onTouchStart={()=>{adInteractionRef.current++;}} contentContainerStyle={[styles.content, {flexGrow:1}, screen === 'settings' && { paddingTop: 24 }, screen === 'timeline' && styles.contentTimeline, inlineCalendarPhotoEntry && { paddingTop: 8 }, statusNoticeHeight > 0 && { paddingBottom: Math.max(screen === 'timeline' ? styles.contentTimeline.paddingBottom : styles.content.paddingBottom, getBottomNavTopOffset(uiDesignMode) + 8 + statusNoticeHeight + 16) }]} keyboardShouldPersistTaps="handled">
+        <PhotoGlassProvider value={photoGlass}>
+        <ScrollView testID="app-main-scroll" contentInsetAdjustmentBehavior={screen === 'settings' ? 'never' : undefined} automaticallyAdjustContentInsets={screen === 'settings' ? false : undefined} style={[screen === 'settings' && { overflow: 'hidden' }, photoGlass && { marginBottom: getBottomNavTopOffset(uiDesignMode), overflow: 'hidden' }]} onTouchStart={()=>{adInteractionRef.current++;}} contentContainerStyle={[styles.content, {flexGrow:1}, screen === 'settings' && { paddingTop: 24 }, screen === 'timeline' && styles.contentTimeline, inlineCalendarPhotoEntry && { paddingTop: 8 }, photoGlass && { paddingBottom: 24 }, statusNoticeHeight > 0 && { paddingBottom: Math.max(screen === 'timeline' ? styles.contentTimeline.paddingBottom : styles.content.paddingBottom, getBottomNavTopOffset(uiDesignMode) + 8 + statusNoticeHeight + 16) }]} keyboardShouldPersistTaps="handled">
           {screen === 'home' && (
+
             <HomeScreen
               photoBackgroundVisible={Boolean(photoBackgroundUri)}
               tasks={firstRunDemoActive ? activeGuideDemoTasks : visibleTasks}
@@ -5765,6 +5885,7 @@ export default function App() {
               showTaskDetailsOnboarding={false}
               helpers={{ deadlineLabel, getUrgencyStatus, getLateRiskMessage, dateForReminder, dateKey, formatLiveTime, isCheckChicPattern, todayInputValue, getThemeTokens: getThemedThemeTokens }}
             />
+
           )}
 
           {screen === 'wish' && (
@@ -5983,7 +6104,7 @@ export default function App() {
                  // Free users can open the photo settings to preview each entry point;
                  // the individual background/top/focus actions request their own
                  // Rewarded entitlement before persisting an image.
-                  if (mode === 'photo' && planTier !== 'premium' && !photoDesignTemporaryAccess) {
+                  if (mode === 'photo') {
                     setDesignPreviewMode('photo');
                     return;
                   }
@@ -6032,7 +6153,7 @@ export default function App() {
                }}
                 fullscreenPreview={(onBack, sheetVisible, closeSheetThen) => <DesignTryOnModal
                   visible={sheetVisible}
-                  initialMode={designPreviewPhotoUri ? 'photo' : designMode === 'photo' ? 'photo' : isMonoDesign ? resolvedMonoMode : designMode}
+                  initialMode={designPreviewPhotoUri ? 'photo' : isMonoDesign ? resolvedMonoMode : designMode} basicMode={uiDesignMode} backgroundEnabled={photoThemeEnabled}
                   initialPattern={designPreviewPattern ?? effectiveChicPattern}
                   initialColor={chicCheckColor}
                   initialMonoAppearance={monoAppearance}
@@ -6064,11 +6185,12 @@ export default function App() {
                onPickPhotoTheme={(target) => void pickPhotoTheme(target)}
                onPickPhotoPreview={() => pickPhotoForDesignPreview(true)}
                onAdjustPhotoTheme={(target) => adjustTopPhoto(target)}
+               onBackgroundPhotoEnabled={setBackgroundPhotoEnabled}
                onClearPhotoTheme={(target) => setPhotoTheme((current) => {
                  const samplePhotoIds = { ...current.samplePhotoIds }; delete samplePhotoIds[target];
                  if (target === 'background') {
                    deleteManagedPhotoUri(current.imageUri, [current.focusBackgroundUri, ...Object.values(current.topImageUris ?? {}), ...Object.values(current.topImageOriginalUris ?? {})]);
-                   return { ...current, samplePhotoIds, imageUri: undefined };
+                   return { ...current, samplePhotoIds, imageUri: undefined, backgroundEnabled: false };
                  }
                  if (target === 'focus') {
                    deleteManagedPhotoUri(current.focusBackgroundUri, [current.imageUri, ...Object.values(current.topImageUris ?? {}), ...Object.values(current.topImageOriginalUris ?? {})]);
@@ -6104,6 +6226,7 @@ export default function App() {
                onResetWidgetPhotoUnlock={__DEV__ ? resetWidgetPhotoUnlockForDevelopment : undefined}
               designCustomizePrice={storeKit.designProduct?.displayPrice}
               designCustomizePriceStatus={storeKit.status}
+              planVerificationFailed={storeKit.entitlementStatus === 'failed'}
                onOpenDesignCustomize={() => setDesignCustomizeOpen(true)}
                onOpenDesignAccess={openDesignAccess}
                initialAppearanceOpen={onboardingDesignSelectionPending && onboarding.ready && !onboarding.introVisible}
@@ -6209,11 +6332,12 @@ export default function App() {
               recordContent={<HistoryScreen openDailyReview={openTodayReview} initialDate={dateKey(now)} tasks={firstRunDemoActive ? activeGuideDemoTasks : tasks} wishMonths={firstRunDemoActive ? { [currentWishMonthKey]: guideDemoWishState } : wishMonths} calendarMarks={firstRunDemoActive ? {} : calendarMarks} onSetCalendarMark={firstRunDemoActive ? () => undefined : (date, mark) => setCalendarMarks((current) => { const next = { ...current }; if (mark) next[date] = mark; else delete next[date]; return next; })} recoveryHistory={firstRunDemoActive ? [] : recoveryHistory} focusSessions={firstRunDemoActive ? [] : focusSessions} departureCheckIns={firstRunDemoActive ? [] : departureCheckIns} departurePlans={firstRunDemoActive ? [guideDemoPlan] : departurePlans} behaviorEvents={firstRunDemoActive ? [] : behaviorEvents} completionIcon={completionIcon} designMode={uiDesignMode} chicPattern={effectiveChicPattern} chicPalette={chicPalette} planTier={planTier} onPremium={firstRunDemoActive ? () => undefined : openPremiumFeature} onSaveTemplate={firstRunDemoActive ? () => undefined : saveTaskAsTemplate} onRestore={firstRunDemoActive ? () => undefined : (id) => { restoreTaskById(id); }} onSaveDailyReview={firstRunDemoActive ? () => undefined : saveDailyReview} onSaveMonthlyReflectionCard={firstRunDemoActive ? () => undefined : saveMonthlyReflectionCard} onUpdateReview={firstRunDemoActive ? () => undefined : updateWishReview} onDeleteReview={firstRunDemoActive ? () => undefined : deleteWishReview} styles={styles} helpers={{ dateKey, formatLiveTime, getThemeTokens: getThemedThemeTokens }} components={{ AchievementVessel, CalendarMarkPicker }} />}
             />
           )}
-          {screen==='settings'&&adPrivacyRequired&&<Pressable accessibilityRole="button" accessibilityLabel="広告のプライバシー設定" onPress={()=>{setAdConsentBusy(true);void showAdPrivacyOptions().then(info=>{if(info){setDisplayAdsReady(info.canRequestAds);setAdPrivacyRequired(info.privacyOptionsRequirementStatus==='REQUIRED');}}).catch(()=>setDisplayAdsReady(false)).finally(()=>setAdConsentBusy(false));}} style={{minHeight:48,paddingVertical:12}}><Text style={{color:theme.colors.primaryAccent}}>広告のプライバシー設定</Text></Pressable>}
+          {screen==='settings'&&<Pressable accessibilityRole="button" accessibilityLabel="広告のプライバシー設定" disabled={adConsentBusy||fullscreenAdActive} accessibilityState={{disabled:adConsentBusy||fullscreenAdActive}} onPress={()=>{if(!privacySafetyRef.current)return;void showAdPrivacyOptions(()=>privacySafetyRef.current&&AppState.currentState==='active').then(info=>{setDisplayAdsReady(contentAdsCanRequest());setAdPrivacyRequired(info.privacyOptionsRequirementStatus==='REQUIRED');if(info.message)Alert.alert('広告のプライバシー設定',info.message);}).catch(()=>{setDisplayAdsReady(false);Alert.alert('広告のプライバシー設定','設定を確認できませんでした。通信状況を確認して再試行してください。');});}} style={{minHeight:48,paddingVertical:12}}><Text style={{color:theme.colors.primaryAccent}}>広告のプライバシー設定</Text></Pressable>}
           <ContentAdFooter eligible={displayAdsReady&&adTargetScreen&&!displayAdsBlocked&&!adConsentBusy&&!fullscreenAdActive}/>
         </ScrollView>
 
 
+        </PhotoGlassProvider>
         {productionGuideOverlay}
 
       <View testID="app-status-notices" pointerEvents="box-none" onLayout={event => { const height = Math.ceil(event.nativeEvent.layout.height); setStatusNoticeHeight(current => current === height ? current : height); }} style={{ position: 'absolute', bottom: getBottomNavTopOffset(uiDesignMode) + 8, left: 16, right: 16, zIndex: 100, gap: 8 }}>
@@ -6223,7 +6347,7 @@ export default function App() {
         <FocusRuntimeStatus visible={!focusScreenVisible} colors={theme.colors} onReturn={() => { setTimelineInitialTab('focus'); setScreen('timeline'); }} />
         {(focusCompletionNotice || (focusTaskCompletionPrompt && !focusCompletionPromptOpen)) && <View accessibilityLiveRegion="polite" style={{ paddingHorizontal: 14, borderRadius: 14, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface, flexDirection: 'row', alignItems: 'center', gap: 12 }}><Text style={{ flex: 1, color: theme.colors.primaryText, fontSize: 14 }}>集中タイムが終了しました</Text><Pressable accessibilityRole="button" accessibilityLabel="集中の結果を確認" onPress={() => { setTimelineInitialTab('focus'); setScreen('timeline'); setFocusCompletionNotice(false); if (focusTaskCompletionPrompt) setFocusCompletionPromptOpen(true); }} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 }}><Text style={{ color: theme.colors.primaryAccent, fontSize: 14, fontWeight: '800' }}>確認</Text></Pressable></View>}
       </View>
-        <BottomNav screen={screen} designMode={uiDesignMode} chicPalette={chicPalette} onChange={navigateWithinApp} />
+        <BottomNav photoGlass={photoGlass} screen={screen} designMode={uiDesignMode} chicPalette={chicPalette} onChange={navigateWithinApp} />
       </View>
 
       <Modal visible={openTodayReview && planTier === 'premium'} transparent animationType="slide" onRequestClose={closeTodayJournal}>
@@ -6380,8 +6504,8 @@ export default function App() {
         chicPalette={chicPalette}
       />
 
-      {(addOpen||taskEditorPresented) && <TaskModal visible={addOpen} onEditorDismissed={taskEditorDismissed} templates={taskTemplates} savedTemplates={savedTaskTemplates} designMode={uiDesignMode} chicPalette={chicPalette} planTier={planTier} onPremium={firstRunDemoActive ? () => undefined : openPremiumFeature} onClose={() => { taskVoiceReceiverRef.current = undefined; setAddOpen(false); setVoiceTaskDraft(undefined); }} onOpenVoice={receive => { taskVoiceReceiverRef.current = receive; openVoiceInput(); }} auxiliaryState={{ active: voiceOpen || voiceUsageLimitOpen || premiumOpen || designCustomizeOpen, dismissed: taskAuxiliaryDismissed }} onSaveBatch={firstRunDemoActive ? undefined : addTaskCards} onSave={firstRunDemoActive ? () => undefined : (...args) => addTask(...args) ?? false} initialDraft={firstRunDemoActive ? undefined : voiceTaskDraft} readOnlyPreview={firstRunDemoActive} guideOverlay={productionGuideFeature === 'taskDetails' ? productionGuideCard : undefined} styles={styles} helpers={{ getThemeTokens: getThemedThemeTokens, todayInputValue, hasPremiumAccess, dateForReminder, dateKey, formatLiveTime, colors: themedColors, summarizePremiumTaskTemplate }} components={{ CompactNumberSetting }} />}
-      {editingTask !== null && <TaskModal
+      {(addOpen||taskEditorPresented) && <TaskModal photoGlass={photoGlass} visible={addOpen} onEditorDismissed={taskEditorDismissed} templates={taskTemplates} savedTemplates={savedTaskTemplates} designMode={uiDesignMode} chicPalette={chicPalette} planTier={planTier} onPremium={firstRunDemoActive ? () => undefined : openPremiumFeature} onClose={() => { taskVoiceReceiverRef.current = undefined; setAddOpen(false); setVoiceTaskDraft(undefined); }} onOpenVoice={receive => { taskVoiceReceiverRef.current = receive; openVoiceInput(); }} auxiliaryState={{ active: voiceOpen || voiceUsageLimitOpen || premiumOpen || designCustomizeOpen, dismissed: taskAuxiliaryDismissed }} onSaveBatch={firstRunDemoActive ? undefined : addTaskCards} onSave={firstRunDemoActive ? () => undefined : (...args) => addTask(...args) ?? false} initialDraft={firstRunDemoActive ? undefined : voiceTaskDraft} readOnlyPreview={firstRunDemoActive} guideOverlay={productionGuideFeature === 'taskDetails' ? productionGuideCard : undefined} styles={styles} helpers={{ getThemeTokens: getThemedThemeTokens, todayInputValue, hasPremiumAccess, dateForReminder, dateKey, formatLiveTime, colors: themedColors, summarizePremiumTaskTemplate }} components={{ CompactNumberSetting }} />}
+      {editingTask !== null && <TaskModal photoGlass={photoGlass}
         visible
         task={editingTask}
         templates={taskTemplates}
@@ -6400,7 +6524,7 @@ export default function App() {
         helpers={{ getThemeTokens: getThemedThemeTokens, todayInputValue, hasPremiumAccess, dateForReminder, dateKey, formatLiveTime, colors: themedColors, summarizePremiumTaskTemplate }}
         components={{ CompactNumberSetting }}
       />}
-      <PremiumModal visible={premiumOpen} initialFeatureId={premiumTargetFeature} designMode={uiDesignMode} chicPalette={chicPalette} planTier={planTier} isDevelopment={__DEV__} onMockPlanTier={handleMockPlanTier} onClose={() => { logPremiumDiagnostic('PREMIUM_MODAL_DISMISSED', { plan: planTier, purchaseStatus: purchaseDiagnosticPendingRef.current ? 'processing' : 'idle', planTier, modalVisible: premiumOpen, entitlementsResolved: storeKitEntitlementsResolved, pending: purchaseDiagnosticPendingRef.current }); setPremiumOpen(false); if (Platform.OS !== 'ios') { noteTaskAuxiliaryDismissed(); resumeTopImageAfterAccessFlow(); } }} onDismiss={() => { if (Platform.OS !== 'ios') return; const pending = premiumAfterDismissRef.current; premiumAfterDismissRef.current = undefined; if (pending) pending(); else { noteTaskAuxiliaryDismissed(); resumeTopImageAfterAccessFlow(); } }} onOpenDesignCustomize={() => { premiumAfterDismissRef.current = () => setDesignCustomizeOpen(true); setPremiumOpen(false); if (Platform.OS !== 'ios') InteractionManager.runAfterInteractions(() => { const pending = premiumAfterDismissRef.current; premiumAfterDismissRef.current = undefined; pending?.(); }); }} styles={styles} helpers={{ getThemeTokens: getThemedThemeTokens }} renderReadOnlyPreview={renderPremiumReadOnlyPreview} products={storeKit.products} productStatus={storeKit.status} purchaseError={storeKit.errorMessage} onPurchasePlan={purchasePremiumWithDiagnostics} onRestorePurchase={() => { void runGuidePriorityOperation(restorePremiumPurchase); }} />
+      <PremiumModal visible={premiumOpen} initialFeatureId={premiumTargetFeature} designMode={uiDesignMode} chicPalette={chicPalette} planTier={planTier} isDevelopment={__DEV__} onMockPlanTier={handleMockPlanTier} onClose={() => { logPremiumDiagnostic('PREMIUM_MODAL_DISMISSED', { plan: planTier, purchaseStatus: purchaseDiagnosticPendingRef.current ? 'processing' : 'idle', planTier, modalVisible: premiumOpen, entitlementsResolved: storeKitEntitlementsResolved, pending: purchaseDiagnosticPendingRef.current }); setPremiumOpen(false); if (Platform.OS !== 'ios') { noteTaskAuxiliaryDismissed(); resumeTopImageAfterAccessFlow(); } }} onDismiss={() => { if (Platform.OS !== 'ios') return; const pending = premiumAfterDismissRef.current; premiumAfterDismissRef.current = undefined; if (pending) pending(); else { noteTaskAuxiliaryDismissed(); resumeTopImageAfterAccessFlow(); } }} onOpenDesignCustomize={() => { premiumAfterDismissRef.current = () => setDesignCustomizeOpen(true); setPremiumOpen(false); if (Platform.OS !== 'ios') InteractionManager.runAfterInteractions(() => { const pending = premiumAfterDismissRef.current; premiumAfterDismissRef.current = undefined; pending?.(); }); }} styles={styles} helpers={{ getThemeTokens: getThemedThemeTokens }} renderReadOnlyPreview={renderPremiumReadOnlyPreview} products={storeKit.products} productStatus={storeKit.status} purchaseError={storeKit.errorMessage} storeOperation={storeKit.operation} canMakePurchases={storeKit.canMakePurchases} entitlementStatus={storeKit.entitlementStatus} onPurchasePlan={purchasePremiumWithDiagnostics} onRestorePurchase={() => { void runGuidePriorityOperation(restorePremiumPurchase); }} />
       <VoiceUsageLimitModal
         visible={voiceUsageLimitOpen}
         designMode={uiDesignMode}
@@ -6413,7 +6537,7 @@ export default function App() {
         onClose={() => setVoiceUsageLimitOpen(false)}
       />
       <VoiceInputModal visible={voiceOpen} autoStart={voiceAutoStart} designMode={uiDesignMode} chicPalette={chicPalette} dateKey={dateKey} onDismiss={noteTaskAuxiliaryDismissed} onClose={() => { setVoiceAutoStart(false); setVoiceOpen(false); if (Platform.OS !== 'ios') InteractionManager.runAfterInteractions(noteTaskAuxiliaryDismissed); }} onRoute={handleVoiceRoute} hapticsEnabled={hapticsEnabled} isPremium={planTier === 'premium'} remainingUses={remainingVoiceUses(voiceUsage, dateKey())} onRecognitionAccepted={consumeVoiceInput} />
-      <DesignCustomizeModal visible={designCustomizeOpen} designMode={uiDesignMode} chicPalette={chicPalette} purchased={storeDesignCustomizeEntitlement} premiumIncluded={storePremiumAccess} rewardedAvailable={designRewardAvailable} rewardedLabel={designRewardLabel} onRewarded={startDesignRewardForCurrent} localizedPrice={storeKit.designProduct?.displayPrice} priceStatus={storeKit.status} purchaseError={storeKit.errorMessage} onPurchase={purchaseDesignCustomize} onRestore={() => { void runGuidePriorityOperation(restoreDesignCustomizePurchase); }} onPremium={() => { designCustomizeAfterDismissRef.current = () => openPremiumFeature('photo_design'); setDesignCustomizeOpen(false); if (Platform.OS !== 'ios') InteractionManager.runAfterInteractions(() => { const pending = designCustomizeAfterDismissRef.current; designCustomizeAfterDismissRef.current = undefined; pending?.(); }); }} onClose={() => { setDesignCustomizeOpen(false); pendingDesignApplyRef.current = undefined; pendingDesignTrialRef.current = undefined; if (Platform.OS !== 'ios') resumeTopImageAfterAccessFlow(); }} onDismiss={() => { if (Platform.OS !== 'ios') return; const nextModal = designCustomizeAfterDismissRef.current; designCustomizeAfterDismissRef.current = undefined; if (nextModal) { nextModal(); return; } const startReward = designRewardAfterCustomizeDismissRef.current; designRewardAfterCustomizeDismissRef.current = undefined; if (startReward) startReward(); else if (!premiumOpenRef.current) { noteTaskAuxiliaryDismissed(); resumeTopImageAfterAccessFlow(); } }} />
+      <DesignCustomizeModal visible={designCustomizeOpen} designMode={uiDesignMode} chicPalette={chicPalette} purchased={storeDesignCustomizeEntitlement} premiumIncluded={storePremiumAccess} rewardedAvailable={designRewardAvailable} rewardedLabel={designRewardLabel} onRewarded={startDesignRewardForCurrent} localizedPrice={storeKit.designProduct?.displayPrice} priceStatus={storeKit.status} purchaseError={storeKit.errorMessage} purchaseBusy={storeKit.operation.busy} purchasePending={storeKit.operation.pendingProducts.includes(STORE_PRODUCT_IDS.designCustomize)} purchaseNotice={storeKit.operation.message} canMakePurchases={storeKit.canMakePurchases} entitlementStatus={storeKit.designEntitlementStatus} onPurchase={purchaseDesignCustomize} onRestore={() => { void runGuidePriorityOperation(restoreDesignCustomizePurchase); }} onPremium={() => { designCustomizeAfterDismissRef.current = () => openPremiumFeature('photo_design'); setDesignCustomizeOpen(false); if (Platform.OS !== 'ios') InteractionManager.runAfterInteractions(() => { const pending = designCustomizeAfterDismissRef.current; designCustomizeAfterDismissRef.current = undefined; pending?.(); }); }} onClose={() => { setDesignCustomizeOpen(false); pendingDesignApplyRef.current = undefined; pendingDesignTrialRef.current = undefined; if (Platform.OS !== 'ios') resumeTopImageAfterAccessFlow(); }} onDismiss={() => { if (Platform.OS !== 'ios') return; const nextModal = designCustomizeAfterDismissRef.current; designCustomizeAfterDismissRef.current = undefined; if (nextModal) { nextModal(); return; } const startReward = designRewardAfterCustomizeDismissRef.current; designRewardAfterCustomizeDismissRef.current = undefined; if (startReward) startReward(); else if (!premiumOpenRef.current) { noteTaskAuxiliaryDismissed(); resumeTopImageAfterAccessFlow(); } }} />
       {__DEV__ && <OnboardingCaptureStudio visible={captureStudioOpen} onClose={() => setCaptureStudioOpen(false)} renderStep={renderOnboardingEmbeddedStep} renderGuideStep={renderGuideCaptureStep} renderPremiumStep={renderPremiumReadOnlyPreview} renderDepartureState={state => <View pointerEvents="none"><DepartureCountdownCard {...departureCardExample(state)} planTier="premium" designMode={uiDesignMode} chicPalette={chicPalette} styles={styles} helpers={{ getThemeTokens: getThemedThemeTokens, planDateKey, formatLiveTime, getDepartureMoments, countdownToDate, getMapSearchTarget, openMapSearch: async () => undefined, getPlanCountdownAt }} onPrepare={() => undefined} onDepart={() => undefined} onArrive={async () => false} onStill={() => undefined} onRecover={() => undefined} onPremium={() => undefined} onEdit={() => undefined} onDelete={() => undefined} travelApps={travelApps} onOpenTravelAppSettings={() => undefined} /></View>} colors={{ background: theme.colors.screenBackground, surface: theme.colors.surface, border: theme.colors.border, text: theme.colors.primaryText, muted: theme.colors.secondaryText, accent: theme.colors.primaryAccent, onAccent: uiDesignMode === 'chic' && chicPalette ? chicPalette.onAccent : uiDesignMode === 'dark' ? theme.colors.screenBackground : '#FFFFFF' }} />}
        {false && <DesignPreviewModal visible={Boolean(designPreviewPattern)} initialPattern={designPreviewPattern} initialMode={designPreviewMode} chicCheckColor={chicCheckColor} planTier={planTier} designCustomizePurchased={hasDesignCustomizeAccess || isPremiumDesignUnlocked(rewardedAccess, now) || isPremiumDesignTrialActive(rewardedAccess, now)} photoUri={designPreviewPhotoUri} onPickPhoto={() => void pickPhotoForDesignPreview()} onClose={() => { pendingDesignApplyRef.current = undefined; pendingDesignTrialRef.current = undefined; setDesignPreviewPattern(undefined); setDesignPreviewPhotoUri(undefined); setDesignPreviewMonoPattern(undefined); setDesignPreviewMode('chic'); }} onUse={(mode, pattern) => {
         if (mode === 'photo') {
@@ -6495,7 +6619,7 @@ export default function App() {
           pending?.();
         });
       }} />
-      <PhotoEntrySheet onRenew={target => { void pickPhotoTheme(target, { restoreExisting: true, sampleId: photoKind(photoTheme, target) === 'sample' ? photoTheme.samplePhotoIds?.[target] : undefined }); }} accessLabel={target => photoAccessLabel(rewardedAccess, planTier === 'premium' || hasDesignCustomizeAccess, target, now)} canChooseSampleWithoutReward={target => canPickPhotoKind('sample', target)} onPickSample={(target, sampleId) => { void pickPhotoTheme(target, { sampleId }); }} onRemove={(target) => setPhotoTheme(current => withoutTopPhoto(current, target))} canChooseWithoutReward={target => canPickPhotoKind('personal', target)} visible={Boolean(photoEntryTarget)} initialTarget={photoEntryTarget ?? 'home'} canShowPhoto={target => canUsePhoto(photoKind(photoTheme, target), target)} photoTheme={photoTheme} designMode={uiDesignMode} chicPalette={chicPalette} onClose={() => setPhotoEntryTarget(undefined)} onPick={(target) => { void pickPhotoTheme(target); }} onAdjust={adjustTopPhoto} />
+      <PhotoEntrySheet onBackgroundEnabled={setBackgroundPhotoEnabled} onRenew={target => { void pickPhotoTheme(target, { restoreExisting: true, sampleId: photoKind(photoTheme, target) === 'sample' ? photoTheme.samplePhotoIds?.[target] : undefined }); }} accessLabel={target => photoAccessLabel(rewardedAccess, planTier === 'premium' || hasDesignCustomizeAccess, target, now)} canChooseSampleWithoutReward={target => canPickPhotoKind('sample', target)} onPickSample={(target, sampleId) => { void pickPhotoTheme(target, { sampleId }); }} onRemove={(target) => setPhotoTheme(current => withoutTopPhoto(current, target))} canChooseWithoutReward={target => canPickPhotoKind('personal', target)} visible={Boolean(photoEntryTarget)} initialTarget={photoEntryTarget ?? 'home'} canShowPhoto={target => canUsePhoto(photoKind(photoTheme, target), target)} photoTheme={photoTheme} designMode={uiDesignMode} chicPalette={chicPalette} onClose={() => setPhotoEntryTarget(undefined)} onPick={(target) => { void pickPhotoTheme(target); }} onAdjust={adjustTopPhoto} />
       <TopImageCropModal
         visible={Boolean(pendingTopPhoto)}
         uri={pendingTopPhoto?.previewUri ?? pendingTopPhoto?.originalUri}
@@ -6592,5 +6716,6 @@ export default function App() {
     </View>
     </FamilySharingProvider>
     </FocusRuntimeProvider>
+    </PhotoCameraSurfaceProvider>
   );
 }

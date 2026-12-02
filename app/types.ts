@@ -272,6 +272,8 @@ export type PhotoThemePhotoTarget = 'background' | 'focus' | PhotoThemeTopSlot;
 
 export type PhotoSampleId = 'flowers' | 'sky' | 'sea' | 'cafe' | 'cat' | 'dog' | 'texture';
 export type PhotoThemeSettings = {
+  /** Independent of the basic design. A retained URI alone never enables it. */
+  backgroundEnabled?: boolean;
   samplePhotoIds?: Partial<Record<PhotoThemePhotoTarget, PhotoSampleId>>;
   imageUri?: string;
   placement: 'background' | 'top';

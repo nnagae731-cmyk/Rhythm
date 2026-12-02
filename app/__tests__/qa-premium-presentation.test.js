@@ -9,7 +9,7 @@ const {getThemeTokens,getChicThemePalette}=require('../theme');
 const {getNightSkyPalette}=require('../features/design/designVisuals');
 const {styles}=require('../styles/appStyles');
 const product=(amount,currency='JPY')=>({amount,currency,displayPrice:currency==='JPY'?'￥'+amount.toLocaleString('ja-JP'):'$'+amount,periodLabel:'年'});
-const products={monthly:{...product(700),periodLabel:'月'},annual:product(6000)};
+const products={monthly:{...product(500),periodLabel:'月'},annual:product(4000)};
 function setup(extra={}){const props={visible:true,initialFeatureId:'route',designMode:'minimal',planTier:'free',onClose:jest.fn(),onRestorePurchase:jest.fn(),onPurchasePlan:jest.fn(async()=>false),styles,helpers:{getThemeTokens},products,productStatus:'ready',...extra};return {props,view:render(<PremiumModal {...props}/>)};}
 const enter=v=>fireEvent.press(v.getByText('プレミアムを始める'));
 beforeEach(()=>jest.spyOn(Image,'resolveAssetSource').mockReturnValue({uri:'file:///bundled-sea.jpg',width:1280,height:426}));
@@ -31,21 +31,29 @@ test('before/after compares production Modal without a duplicate paywall or stor
 });
 test.each(['loading','unavailable'])('%s never shows reference prices, savings or an unconfigured trial',productStatus=>{
  const {view:v,props}=setup({productStatus,products:undefined});enter(v);
- expect(v.queryByText(/￥700|￥6,000|29%|いちばんお得|無料トライアル/)).toBeNull();
+ expect(v.queryByText(/￥500|￥4,000|33%|いちばんお得|無料トライアル/)).toBeNull();
  const button=v.getByRole('button',{name:productStatus==='loading'?'価格を確認中…':'価格を確認できません'});expect(button.props.accessibilityState.disabled).toBe(true);fireEvent.press(button);expect(props.onPurchasePlan).not.toHaveBeenCalled();
  fireEvent.press(v.getByText('購入を復元'));expect(props.onRestorePurchase).toHaveBeenCalledTimes(1);
 });
-test('JPY 700/6000 uses StoreKit display strings, 500/month and rounded 29%, no fake campaign',()=>{
- const {view:v}=setup();enter(v);expect(v.getByText('￥6,000 / 年')).toBeTruthy();expect(v.getByText('￥700 / 月')).toBeTruthy();expect(v.getByText(/月あたり約.*500/)).toBeTruthy();expect(v.getByText('月額を12か月続けるより約29%お得')).toBeTruthy();expect(v.queryByText(/その後|期間限定|無料トライアル/)).toBeNull();
+test('JPY 500/4000 uses StoreKit display strings, 333/month and rounded 33%, no fake campaign',()=>{
+ const {view:v}=setup();enter(v);expect(v.getByText('￥4,000 / 年')).toBeTruthy();expect(v.getByText('￥500 / 月')).toBeTruthy();expect(v.getByText(/月あたり約.*333/)).toBeTruthy();expect(v.getByText('月額を12か月続けるより約33%お得')).toBeTruthy();expect(v.queryByText(/その後|期間限定|無料トライアル/)).toBeNull();
 });
-test('changed StoreKit amounts change both savings and equivalent without 700/6000 fallback',()=>{
- const {view:v}=setup({products:{monthly:{...product(900),periodLabel:'月'},annual:product(7200)}});enter(v);expect(v.getByText(/月あたり約.*600/)).toBeTruthy();expect(v.getByText(/約33%お得/)).toBeTruthy();expect(v.queryByText(/29%|6,000|￥700/)).toBeNull();
+test('changed StoreKit amounts change both savings and equivalent without 500/4000 fallback',()=>{
+ const {view:v}=setup({products:{monthly:{...product(900),periodLabel:'月'},annual:product(8100)}});enter(v);expect(v.getByText(/月あたり約.*675/)).toBeTruthy();expect(v.getByText(/約25%お得/)).toBeTruthy();expect(v.queryByText(/33%|4,000|￥500/)).toBeNull();
 });
-test.each([{annual:product(60,'USD')},{annual:product(8400)},{annual:product(9000)},{annual:product(0)},{annual:product(NaN)},{annual:{displayPrice:'取得済み表示',periodLabel:'年'}},{monthly:{...product(700,''),periodLabel:'月'},annual:product(6000,'')}])('invalid/uncomparable values never claim an annual discount %#',patch=>{
+
+test('StoreKit still returning the former catalog is never replaced with the planned prices',()=>{
+ const {view:v}=setup({products:{monthly:{...product(700),periodLabel:'月'},annual:product(6000)}});enter(v);expect(v.getByText('￥700 / 月')).toBeTruthy();expect(v.getByText('￥6,000 / 年')).toBeTruthy();expect(v.getByText('月額を12か月続けるより約29%お得')).toBeTruthy();expect(v.queryByText('￥4,000 / 年')).toBeNull();
+});
+
+test('preview standard catalog shows the planned prices through the actual purchase component',()=>{
+ const v=render(<PremiumPreview/>);enter(v);expect(v.getByText('￥500 / 月')).toBeTruthy();expect(v.getByText('￥4,000 / 年')).toBeTruthy();expect(v.getByText(/月あたり約.*333/)).toBeTruthy();expect(v.getByText('月額を12か月続けるより約33%お得')).toBeTruthy();
+});
+test.each([{annual:product(60,'USD')},{annual:product(8400)},{annual:product(9000)},{annual:product(0)},{annual:product(NaN)},{annual:{displayPrice:'取得済み表示',periodLabel:'年'}},{monthly:{...product(500,''),periodLabel:'月'},annual:product(4000,'')}])('invalid/uncomparable values never claim an annual discount %#',patch=>{
  const {view:v}=setup({products:{...products,...patch}});enter(v);expect(v.queryByText(/%お得|いちばんお得/)).toBeNull();
 });
 test('stale products while unavailable are not presented as available prices',()=>{
- const {view:v}=setup({products,productStatus:'unavailable'});enter(v);expect(v.queryByText(/￥700|￥6,000|29%/)).toBeNull();expect(v.getByRole('button',{name:'価格を確認できません'}).props.accessibilityState.disabled).toBe(true);
+ const {view:v}=setup({products,productStatus:'unavailable'});enter(v);expect(v.queryByText(/￥500|￥4,000|33%/)).toBeNull();expect(v.getByRole('button',{name:'価格を確認できません'}).props.accessibilityState.disabled).toBe(true);
 });
 test('trial copy only uses an actual eligible StoreKit offer',()=>{
  const monthly={...products.monthly,introductoryTrialLabel:'7日間',introductoryTrialEligible:false};const {view:v,props}=setup({products:{...products,monthly}});enter(v);expect(v.queryByText(/無料トライアル|7日間/)).toBeNull();
@@ -54,7 +62,7 @@ test('trial copy only uses an actual eligible StoreKit offer',()=>{
 test('monthly/annual, duplicate tap lock, restore, back and close keep existing callbacks',async()=>{
  let release;const promise=new Promise(r=>release=r),purchase=jest.fn(()=>promise),{view:v,props}=setup({onPurchasePlan:purchase});enter(v);expect(v.getByRole('radio',{name:'年額プラン'}).props.accessibilityState.selected).toBe(true);
  fireEvent.press(v.getByRole('radio',{name:'月額プラン'}));fireEvent.press(v.getByRole('button',{name:'購入する'}));fireEvent.press(v.getByRole('button',{name:'確認中…'}));expect(purchase).toHaveBeenCalledTimes(1);expect(purchase).toHaveBeenCalledWith('monthly');
- await act(async()=>release(false));fireEvent.press(v.getByText('購入を復元'));expect(props.onRestorePurchase).toHaveBeenCalledTimes(1);fireEvent.press(v.getByLabelText('プレミアム購入画面から戻る'));expect(v.getByText('なりたい私を、今日から。')).toBeTruthy();expect(v.getByText('月額 ￥700 / 月')).toBeTruthy();fireEvent.press(v.getByLabelText('プレミアム案内を閉じる'));expect(props.onClose).toHaveBeenCalledTimes(1);
+ await act(async()=>release(false));fireEvent.press(v.getByText('購入を復元'));expect(props.onRestorePurchase).toHaveBeenCalledTimes(1);fireEvent.press(v.getByLabelText('プレミアム購入画面から戻る'));expect(v.getByText('なりたい私を、今日から。')).toBeTruthy();expect(v.getByText('月額 ￥500 / 月')).toBeTruthy();fireEvent.press(v.getByLabelText('プレミアム案内を閉じる'));expect(props.onClose).toHaveBeenCalledTimes(1);
 });
 test('existing Premium is not purchased again; no access is inferred from design ownership',()=>{
  const {view:v,props}=setup({planTier:'premium'});fireEvent.press(v.getByText('プレミアム利用中'));const b=v.getByRole('button',{name:'プレミアム有効中'});expect(b.props.accessibilityState.disabled).toBe(true);fireEvent.press(b);expect(props.onPurchasePlan).not.toHaveBeenCalled();
@@ -71,7 +79,7 @@ test('legal links are retained and only open explicitly; comparison closes befor
  fireEvent.press(v.getByText('無料版との違いを見る'));act(()=>v.UNSAFE_getByType(Modal).props.onRequestClose());expect(props.onClose).not.toHaveBeenCalled();expect(v.getByTestId('premium-plan-footer')).toBeTruthy();
 });
 test('320px and larger type retain wrap/scroll instead of truncating headline or price',()=>{
- jest.spyOn(require('react-native'),'useWindowDimensions').mockReturnValue({width:320,height:568,fontScale:1.4,scale:2});const {view:v}=setup();expect(v.getByText('なりたい私を、今日から。').props.numberOfLines).toBeUndefined();enter(v);const price=StyleSheet.flatten(v.getByText('￥6,000 / 年').props.style);expect(price.fontSize).toBe(24);expect(price.flexShrink).toBe(1);expect(v.getByText('￥6,000 / 年').props.numberOfLines).toBeUndefined();
+ jest.spyOn(require('react-native'),'useWindowDimensions').mockReturnValue({width:320,height:568,fontScale:1.4,scale:2});const {view:v}=setup();expect(v.getByText('なりたい私を、今日から。').props.numberOfLines).toBeUndefined();enter(v);const price=StyleSheet.flatten(v.getByText('￥4,000 / 年').props.style);expect(price.fontSize).toBe(24);expect(price.flexShrink).toBe(1);expect(v.getByText('￥4,000 / 年').props.numberOfLines).toBeUndefined();
 });
 test('preview purchase/restore are memory notices only and do not simulate a successful entitlement',async()=>{
  const v=render(<PremiumPreview/>);fireEvent.press(v.getByText('購入を復元'));expect(v.getByText(/StoreKitは呼び出しません/)).toBeTruthy();enter(v);fireEvent.press(v.getByRole('button',{name:'購入する'}));await act(async()=>{});expect(v.getByText(/実課金しません/)).toBeTruthy();expect(v.queryByText('プレミアムを有効にしました')).toBeNull();

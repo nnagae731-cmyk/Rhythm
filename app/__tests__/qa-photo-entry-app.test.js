@@ -1,10 +1,10 @@
 jest.mock('@react-native-async-storage/async-storage',()=>require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
 jest.mock('expo-av',()=>({Audio:{}}));
 jest.mock('expo-notifications',()=>({...jest.requireActual('expo-notifications'),addNotificationResponseReceivedListener:jest.fn(()=>({remove:jest.fn()})),getPermissionsAsync:jest.fn(async()=>({status:'granted'})),getAllScheduledNotificationsAsync:jest.fn(async()=>[]),cancelScheduledNotificationAsync:jest.fn(async()=>{}),scheduleNotificationAsync:jest.fn(async()=> 'qa-notification'),setNotificationCategoryAsync:jest.fn(async()=>{}),setNotificationChannelAsync:jest.fn(async()=>{})}));
-jest.mock('react-native-google-mobile-ads',()=>({__esModule:true,default:()=>({initialize:jest.fn(async()=>{})}),BannerAd:()=>null,BannerAdSize:{BANNER:'banner'},TestIds:{BANNER:'test',REWARDED:'test'},AdEventType:{CLOSED:'closed',ERROR:'error'},RewardedAdEventType:{LOADED:'loaded',EARNED_REWARD:'earned'},RewardedAd:{createForAdRequest:jest.fn()}}));
+jest.mock('react-native-google-mobile-ads',()=>({__esModule:true,default:()=>({initialize:jest.fn(async()=>{})}),AdsConsent:{requestInfoUpdate:jest.fn(async()=>({canRequestAds:true,privacyOptionsRequirementStatus:'NOT_REQUIRED'})),loadAndShowConsentFormIfRequired:jest.fn(async()=>({canRequestAds:true,privacyOptionsRequirementStatus:'NOT_REQUIRED'})),getConsentInfo:jest.fn(async()=>({canRequestAds:true,privacyOptionsRequirementStatus:'NOT_REQUIRED'})),showPrivacyOptionsForm:jest.fn(async()=>{})},BannerAd:()=>null,BannerAdSize:{BANNER:'banner'},TestIds:{BANNER:'test',REWARDED:'test'},AdEventType:{CLOSED:'closed',ERROR:'error'},RewardedAdEventType:{LOADED:'loaded',EARNED_REWARD:'earned'},RewardedAd:{createForAdRequest:jest.fn()}}));
 jest.mock('expo-iap', () => {
   const state = { connected: true, products: [], subscriptions: [], availablePurchases: [], activeSubscriptions: [], fetchProducts: jest.fn(async () => []), requestPurchase: jest.fn(), finishTransaction: jest.fn(), getAvailablePurchases: jest.fn(async () => []), getActiveSubscriptions: jest.fn(async () => []) };
-  return { __state: state, ErrorCode: { UserCancelled: 'cancelled' }, useIAP: () => state, getStorefront: jest.fn(async () => 'JPN'), isEligibleForIntroOfferIOS: jest.fn(async () => false) };
+  return { __state: state, ErrorCode: { UserCancelled: 'cancelled' }, fetchProducts: jest.fn(async ({type}) => type === 'subs' ? state.subscriptions : state.products), getAvailablePurchases: jest.fn(async () => state.availablePurchases), getActiveSubscriptions: jest.fn(async () => state.activeSubscriptions), subscriptionStatusIOS: jest.fn(async () => []), syncIOS: jest.fn(async () => true), useIAP: () => state, getStorefront: jest.fn(async () => 'JPN'), isEligibleForIntroOfferIOS: jest.fn(async () => false) };
 });
 jest.mock('expo-image-picker', () => ({ requestMediaLibraryPermissionsAsync: jest.fn(), launchImageLibraryAsync: jest.fn() }));
 jest.mock('expo-image-manipulator', () => ({ manipulateAsync: jest.fn(), SaveFormat: { JPEG: 'jpeg' } }));
@@ -30,6 +30,7 @@ const previousPlan = process.env.EXPO_PUBLIC_RHYTHM_PLAN;
 const marker = { id: 'photo-marker', title: '写真入口の読込目印', done: false, category: 'その他', priority: '中', bucket: 'now' };
 let earn = false;
 beforeEach(() => {
+  require('react-native').AppState.currentState='active';
   jest.clearAllMocks(); earn = false;
   iap.__state.availablePurchases = [];
   picker.requestMediaLibraryPermissionsAsync.mockResolvedValue({ granted: true });
@@ -55,8 +56,8 @@ function openEntry(view, target) {
   const tab = target === 'home' ? 'ToDo' : target === 'wish' ? '叶えたいこと' : target === 'analysis' ? '分析' : '予定';
   fireEvent.press(view.getByRole('tab', { name: tab }));
   if (target === 'focus') { fireEvent.press(view.getByText('集中')); fireEvent.press(view.getByRole('button', { name: /背景に写真を設定|背景写真を変更/ })); }
-  else if (target === 'wish') fireEvent.press(view.getByRole('button', { name: /トップ画を設定|写真を変更/ }));
-  else fireEvent.press(view.getByRole('button', { name: `${{ home: 'ホーム', timeline: '予定', analysis: '分析' }[target]}のトップ画を設定` }));
+  else if (target === 'wish') { expect(view.queryByRole('button', { name: /トップ画を設定|写真を変更/ })).toBeNull(); fireEvent.press(view.getByRole('tab',{name:'ToDo',exact:true})); fireEvent.press(view.getByRole('button',{name:/ホームのトップ画を(設定|変更)/})); fireEvent.press(view.getByRole('radio',{name:'叶えたいことのトップ画'})); }
+  else fireEvent.press(view.getByRole('button', { name: new RegExp(`^${{ home: 'ホーム', timeline: '予定', analysis: '分析' }[target]}のトップ画を(設定|変更)$`) }));
   const label = { home: 'ホームのトップ画', timeline: '予定のトップ画', analysis: '分析のトップ画', wish: '叶えたいことのトップ画', focus: '集中タイマーの背景' }[target];
   expect(view.getByRole('radio', { name: label }).props.accessibilityState.checked).toBe(true);
 }
@@ -72,6 +73,87 @@ function closeReward(view) {
   const remaining = view.UNSAFE_queryAllByType(RewardedAccessModal).find(node => node.props.title === title);
   if (remaining && Platform.OS === 'ios') act(() => remaining.props.onDismiss?.());
 }
+
+test.each(['minimal','dark','chic'])('Step1: Safe Areaと固定ヘッダーの範囲/StatusBarを連携し、スクロール固定/全タブ共用/OFFで解除: %s', async mode => {
+ const view=await mount({tier:'premium',designMode:mode,photoTheme:{placement:'background',backgroundEnabled:true,imageUri:'file:///existing.jpg'}});
+ const { StatusBar }=require('expo-status-bar');
+ fireEvent(view.getByTestId('photo-app-frame'),'layout',{nativeEvent:{layout:{x:0,y:59,width:390,height:800}}});
+ fireEvent(view.getByTestId('photo-header-band'),'layout',{nativeEvent:{layout:{x:0,y:0,width:390,height:88}}});
+ expect(view.getByTestId('photo-status-surface').props.style.height).toBe(147);
+ expect(view.UNSAFE_getByType(StatusBar).props.style).toBe(mode==='dark'?'light':'dark');
+ // No scroll-driven header measurements or continuous visual state updates.
+ expect(view.getByTestId('app-main-scroll').props.onScroll).toBeUndefined();
+ fireEvent(view.getByTestId('photo-header-band'),'layout',{nativeEvent:{layout:{x:0,y:0,width:390,height:102}}});
+ expect(view.getByTestId('photo-status-surface').props.style.height).toBe(161);
+ fireEvent.press(view.getByRole('tab',{name:'設定',exact:true})); expect(view.getByTestId('photo-header-backdrop')).toBeTruthy();
+ act(()=>view.UNSAFE_getByType(SettingsScreen).props.onBackgroundPhotoEnabled(false));
+ fireEvent.press(view.getByRole('tab',{name:'ToDo',exact:true})); expect(view.queryByTestId('photo-header-backdrop')).toBeNull();
+ expect(view.queryByTestId('photo-light-veil')).toBeNull();
+},60000);
+
+test.each(['minimal','dark','chic'])('B-2の面は全5タブで共用。背景OFFで解除し、写真・権利を保持: %s', async mode => {
+ const view = await mount({ tier: 'premium', designMode: mode, photoTheme: { placement: 'background', backgroundEnabled: true, imageUri: 'file:///existing.jpg' } });
+ const { Header } = require('../components/Header'), { BottomNav } = require('../components/BottomNav'), { TaskModal } = require('../components/TaskModal');
+ expect(view.UNSAFE_getByType(Header).props.photoGlass).toBeTruthy();
+ expect(view.UNSAFE_getByType(BottomNav).props.photoGlass).toBeTruthy();
+ fireEvent.press(view.getByLabelText('タスクを追加'));
+ expect(view.UNSAFE_getByType(TaskModal).props.photoGlass).toBeTruthy();
+ act(() => view.UNSAFE_getByType(TaskModal).props.onClose());
+ for (const name of ['予定','分析','叶えたいこと','設定']) {
+   fireEvent.press(view.getByRole('tab', { name, exact: true }));
+   expect(view.UNSAFE_getByType(BottomNav).props.photoGlass).toBeTruthy();
+   expect(require('react-native').StyleSheet.flatten(view.getByTestId('app-main-scroll').props.style).marginBottom).toBe(require('../components/BottomNav').getBottomNavTopOffset(mode));
+   if(name==='叶えたいこと')expect(require('react-native').StyleSheet.flatten(view.getByTestId('wish-screen-surface').props.style).backgroundColor).toBe('transparent');
+   for (const header of view.UNSAFE_queryAllByType(Header)) expect(header.props.photoGlass).toBeTruthy();
+ }
+ act(() => view.UNSAFE_getByType(SettingsScreen).props.onBackgroundPhotoEnabled(false));
+ fireEvent.press(view.getByRole('tab', { name: 'ToDo', exact: true }));
+ expect(view.UNSAFE_getByType(Header).props.photoGlass).toBeUndefined();
+ expect(view.UNSAFE_getByType(BottomNav).props.photoGlass).toBeUndefined();
+ await waitFor(async () => expect((await loadRhythmState()).photoTheme.backgroundEnabled).toBe(false));
+ expect((await loadRhythmState()).photoTheme.imageUri).toBe('file:///existing.jpg');
+}, 60000);
+
+test.each(['minimal','dark','chic'])('カメラメニューの背景解除は写真・配色・権利を保持し再起動後もOFF、既存設定から再適用できる: %s', async mode => {
+ const photo = { placement: 'background', backgroundEnabled: true, imageUri: 'file:///existing.jpg', topImageOriginalUris: { home: 'file:///original.jpg' }, topImageCropRects: { home: { x: 0, y: 0.2, width: 1, height: 0.4 } } };
+ let view = await mount({ tier: 'premium', designMode: mode, photoTheme: photo, state: { chicCheckColor: 'pink' } });
+ const rights = await loadRewardedAccessState();
+ openEntry(view, 'home');
+ fireEvent.press(view.getByLabelText('背景写真を外す'));
+ if (Platform.OS === 'ios') await act(async () => view.UNSAFE_getByType(PhotoEntrySheet).findByType(Modal).props.onDismiss());
+ await waitFor(async () => expect((await loadRhythmState()).photoTheme.backgroundEnabled).toBe(false));
+ let saved = await loadRhythmState();
+ expect(saved.photoTheme).toMatchObject({ ...photo, backgroundEnabled: false });
+ expect(saved.designMode).toBe(mode); expect(saved.chicCheckColor).toBe('pink');
+ expect(await loadRewardedAccessState()).toEqual(rights);
+ expect(require('../features/photo/persistentPhoto').deleteManagedPhotoUri).not.toHaveBeenCalled();
+ expect(picker.launchImageLibraryAsync).not.toHaveBeenCalled();
+ view.unmount(); view = render(<App />);
+ await waitFor(() => expect(view.getAllByText(marker.title).length).toBeGreaterThan(0));
+ fireEvent.press(view.getByRole('tab', { name: '設定' }));
+ const screen = view.UNSAFE_getByType(SettingsScreen);
+ expect(screen.props.photoTheme.backgroundEnabled).toBe(false); expect(screen.props.designMode).toBe(mode);
+ act(() => screen.props.onBackgroundPhotoEnabled(true));
+ await waitFor(async () => expect((await loadRhythmState()).photoTheme.backgroundEnabled).toBe(true));
+ saved = await loadRhythmState(); expect(saved.photoTheme).toMatchObject(photo);
+}, 60000);
+
+test.each(['minimal','dark','chic'])('B-1: %s＋背景のON/OFFと基本デザイン切替が独立し保存される', async mode=>{
+ const view=await mount({tier:'premium',designMode:mode,photoTheme:{placement:'background',backgroundEnabled:true,imageUri:'file:///existing.jpg'}});
+ fireEvent.press(view.getByRole('tab',{name:'設定'}));
+ const screen=()=>view.UNSAFE_getByType(SettingsScreen);
+ expect(screen().props.designMode).toBe(mode);
+ act(()=>screen().props.onBackgroundPhotoEnabled(false));
+ await waitFor(async()=>expect((await loadRhythmState()).photoTheme.backgroundEnabled).toBe(false));
+ expect((await loadRhythmState()).photoTheme.imageUri).toBe('file:///existing.jpg');
+ expect(screen().props.designMode).toBe(mode);
+ act(()=>screen().props.onDesignMode(mode==='chic'?'minimal':'chic'));
+ expect(screen().props.photoTheme.imageUri).toBe('file:///existing.jpg');
+ act(()=>screen().props.onBackgroundPhotoEnabled(true));
+ await waitFor(async()=>expect((await loadRhythmState()).photoTheme.backgroundEnabled).toBe(true));
+ for(const tab of ['ToDo','予定','分析','叶えたいこと','設定'])fireEvent.press(view.getByRole('tab',{name:tab,exact:true}));
+ expect(screen().props.photoTheme.imageUri).toBe('file:///existing.jpg');
+},60000);
 
 test.each([[667,false,true],[844,false,false],[667,true,false]])('予定表のカメラ行圧縮は小画面・写真未設定だけ height=%i photo=%s', async (height, hasPhoto, inline) => {
   jest.spyOn(require('react-native'),'useWindowDimensions').mockReturnValue({width:375,height,scale:2,fontScale:1});
@@ -104,7 +186,7 @@ test.each(['minimal', 'dark'])('シンプルでも控えめな入口から写真
   const view = await mount({ tier: 'premium', designMode, photoTheme: { placement: 'background', topImageUris: { home: 'file:///home.jpg', timeline: 'file:///timeline.jpg', analysis: 'file:///analysis.jpg', wish: 'file:///wish.jpg' } } });
   for (const tab of ['ToDo', '予定', '分析', '叶えたいこと']) {
     fireEvent.press(view.getByRole('tab', { name: tab }));
-    expect(view.getByRole('button', { name: /トップ画を変更|写真を変更/ })).toBeTruthy();
+    if(tab==='叶えたいこと'){ expect(view.queryByRole('button', { name: /トップ画を変更|写真を変更/ })).toBeNull(); expect((await loadRhythmState()).photoTheme.topImageUris.wish).toBe('file:///wish.jpg'); } else expect(view.getByRole('button', { name: /トップ画を変更|写真を変更/ })).toBeTruthy();
   }
   fireEvent.press(view.getByRole('tab', { name: 'ToDo' }));
   fireEvent.press(view.getByRole('button', { name: 'ホームのトップ画を変更' }));
@@ -191,18 +273,18 @@ test('広告CLOSEDだけは無効。EARNED1回はサンプルのみ、2回目の
   expect(picker.launchImageLibraryAsync).toHaveBeenCalledTimes(1);
 }, 90000);
 
-test('背景成功後のPhotoモード・URIを再起動で復元し、元のMono/Designの色柄は保持する', async () => {
+test('背景成功後も基本デザインを保ち、背景ON・URIを再起動で復元する', async () => {
   const view = await mount({ tier: 'premium', designMode: 'chic', state: { monoAppearance: 'dark', monoPattern: 'looseLeaf', chicPattern: 'dot', chicCheckColor: 'pink' } });
   picker.launchImageLibraryAsync.mockResolvedValueOnce({ canceled: false, assets: [{ uri: 'file:///background.jpg', width: 1200, height: 800 }] });
   openEntry(view, 'home'); fireEvent.press(view.getByRole('radio', { name: '全体の背景' })); await choosePhoto(view);
-  await waitFor(async () => expect((await loadRhythmState()).designMode).toBe('photo'));
+  await waitFor(async () => expect((await loadRhythmState()).photoTheme.backgroundEnabled).toBe(true));
   const saved = await loadRhythmState();
   expect(saved.photoTheme.imageUri).toBe('file:///saved-background.jpg');
   expect(saved).toMatchObject({ monoAppearance: 'dark', monoPattern: 'looseLeaf', chicPattern: 'dot', chicCheckColor: 'pink' });
   view.unmount();
   const again = render(<App />); await waitFor(() => expect(again.getAllByText(marker.title).length).toBeGreaterThan(0));
   fireEvent.press(again.getByRole('tab', { name: '設定' }));
-  expect(again.UNSAFE_getByType(SettingsScreen).props.selectedDesignMode).toBe('photo');
+  expect(again.UNSAFE_getByType(SettingsScreen).props.selectedDesignMode).toBe('chic');
   act(() => again.UNSAFE_getByType(SettingsScreen).props.onDesignMode('minimal'));
   expect(again.UNSAFE_getByType(SettingsScreen).props.monoPattern).toBe('looseLeaf');
   act(() => again.UNSAFE_getByType(SettingsScreen).props.onDesignMode('chic'));
@@ -251,7 +333,7 @@ test('期限切れ写真は非表示だけでURI/cropを保存し、再解放後
   expect(picker.launchImageLibraryAsync).not.toHaveBeenCalled(); expect((await loadRhythmState()).photoTheme).toMatchObject(photo);
 }, 60000);
 
-test('サンプルも枠ごとに広告1回が必要で、背景サンプル成功時だけPhotoへ。個人写真は未解放', async () => {
+test('サンプルも枠ごとに広告1回が必要で、背景サンプル成功時だけ背景ONへ。個人写真は未解放', async () => {
   jest.spyOn(Image, 'resolveAssetSource').mockReturnValue({ uri: 'file:///bundle/sample.jpg', width: 1280, height: 640 });
   const view = await mount({ designMode: 'minimal' });
   openEntry(view, 'home'); fireEvent.press(view.getByLabelText('サンプル：花'));
@@ -269,7 +351,8 @@ test('サンプルも枠ごとに広告1回が必要で、背景サンプル成�
   expect(activeReward(view).props.required).toBe(1);
   await act(async () => { result = await activeReward(view).props.onReward(); });
   expect(result.completed).toBe(true); closeReward(view);
-  await waitFor(async () => expect((await loadRhythmState()).designMode).toBe('photo'));
+  await waitFor(async () => expect((await loadRhythmState()).photoTheme.backgroundEnabled).toBe(true));
+  expect((await loadRhythmState()).designMode).toBe('minimal');
   expect((await loadRhythmState()).photoTheme.samplePhotoIds.background).toBe('texture'); expect(picker.launchImageLibraryAsync).not.toHaveBeenCalled();
   expect(ads.RewardedAd.createForAdRequest).toHaveBeenCalledTimes(2);
   expect((await loadRewardedAccessState()).photoAccessByTarget.focus).toBeUndefined();
@@ -291,7 +374,8 @@ test('設定のPhoto試着からの正式適用も、試着案内のNative終了
   let result; await act(async () => { result = await activeReward(view).props.onReward(); }); expect(result.completed).toBe(false);
   await act(async () => { result = await activeReward(view).props.onReward(); }); expect(result.completed).toBe(true);
   expect((await loadRhythmState()).designMode).toBe('minimal'); closeReward(view);
-  await waitFor(async () => expect((await loadRhythmState()).designMode).toBe('photo'));
+  await waitFor(async () => expect((await loadRhythmState()).photoTheme.backgroundEnabled).toBe(true));
+  expect((await loadRhythmState()).designMode).toBe('minimal');
   expect((await loadRhythmState()).photoTheme.imageUri).toBe('file:///saved-design-background.jpg');
 }, 60000);
 
@@ -300,7 +384,7 @@ test('設定→デザイン→写真の既存UIとtarget callbackも残る', asy
   fireEvent.press(view.getByRole('tab', { name: '設定' }));
   expect(view.queryByRole('button', { name: 'ホームのトップ画を設定' })).toBeNull();
   fireEvent.press(view.getByLabelText('デザイン設定を開く'));
-  fireEvent.press(view.getByText('写真'));
+  fireEvent.press(view.getByRole('tab', { name: '写真カスタマイズ' }));
   expect(view.getByText('画面ごとのトップ画像')).toBeTruthy();
   expect(view.getByText('集中タイマーの背景')).toBeTruthy();
   fireEvent.press(view.getByLabelText('予定のトップを選ぶ'));

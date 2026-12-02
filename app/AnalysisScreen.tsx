@@ -1,3 +1,4 @@
+import { usePhotoGlass, usePhotoGlassTheme, PhotoGlassCopy } from './components/PhotoGlass';
 import React, { ReactNode, useEffect, useMemo, useState } from 'react';
 import { GuidanceCard } from './components/GuidanceCard';
 import { InteractionManager, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -26,12 +27,13 @@ function PremiumGate({ onPremium, designMode, chicPalette, chicPattern = 'plain'
 }
 
 function RoutineHistoryModal({ summary, title, designMode, chicPalette, onClose }: { summary?: RoutineInterruptionSummary; title?: string; designMode: DesignMode; chicPalette?: ChicThemePalette; onClose: () => void }) {
-  const theme = getThemeTokens(designMode, chicPalette?.id ?? 'cool');
+  const theme = usePhotoGlassTheme(getThemeTokens(designMode, chicPalette?.id ?? 'cool'));
+  const glass = usePhotoGlass();
   const isDark = designMode === 'dark';
   if (!summary) return null;
   return <Modal transparent animationType="slide" visible onRequestClose={onClose}>
     <View style={styles.routineHistoryBackdrop}>
-      <View style={[styles.routineHistorySheet, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }, isDark && styles.routineHistorySheetDark]}>
+      <View style={[styles.routineHistorySheet, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }, isDark && styles.routineHistorySheetDark, glass?.surfaces.modal]}>
         <View style={styles.routineHistoryHeader}><View style={styles.routineHistoryHeading}><Text style={[styles.routineHistoryTitle, { color: theme.colors.primaryText }]}>{title}</Text><Text style={[styles.routineHistorySubtitle, { color: theme.colors.secondaryText }]}>中断・再開の履歴</Text></View><Pressable onPress={onClose} accessibilityLabel="履歴を閉じる" style={[styles.routineHistoryClose, { borderColor: theme.colors.border }]}><Text style={[styles.routineHistoryCloseText, { color: theme.colors.primaryText }]}>閉じる</Text></Pressable></View>
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.routineHistoryList}>
           {summary.history.map((record) => <View key={`${record.interruptionStart}:${record.resumedAt ?? 'current'}`} style={[styles.routineHistoryItem, { backgroundColor: isDark ? '#20293A' : theme.colors.secondarySurface, borderColor: theme.colors.border }]}>
@@ -47,12 +49,13 @@ function RoutineHistoryModal({ summary, title, designMode, chicPalette, onClose 
 }
 
 function RoutineArchiveModal({ visible, archives, events, tasks, designMode, chicPalette, onClose, onHistory, onResume, onDelete }: { visible: boolean; archives: RoutineArchive[]; events: BehaviorEvent[]; tasks: Task[]; designMode: DesignMode; chicPalette?: ChicThemePalette; onClose: () => void; onHistory: (title: string, summary: RoutineInterruptionSummary) => void; onResume: (archive: RoutineArchive) => void; onDelete: (archive: RoutineArchive) => void }) {
-  const theme = getThemeTokens(designMode, chicPalette?.id ?? 'cool');
+  const theme = usePhotoGlassTheme(getThemeTokens(designMode, chicPalette?.id ?? 'cool'));
+  const glass = usePhotoGlass();
   const isDark = designMode === 'dark';
   const routineMap = useMemo(() => new Map(getRoutineHistoryList(events, tasks).map((routine) => [routine.id, routine])), [events, tasks]);
   return <Modal transparent animationType="slide" visible={visible} onRequestClose={onClose}>
     <View style={styles.routineHistoryBackdrop}>
-      <View style={[styles.routineHistorySheet, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }, isDark && styles.routineHistorySheetDark, designMode === 'chic' && chicPalette && { backgroundColor: chicPalette.cardSurface, borderColor: chicPalette.border }]}>
+      <View style={[styles.routineHistorySheet, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }, isDark && styles.routineHistorySheetDark, designMode === 'chic' && chicPalette && { backgroundColor: chicPalette.cardSurface, borderColor: chicPalette.border }, glass?.surfaces.modal]}>
         <View style={styles.routineHistoryHeader}><View style={styles.routineHistoryHeading}><Text style={[styles.routineHistoryTitle, { color: theme.colors.primaryText }, designMode === 'chic' && chicPalette && { color: chicPalette.textPrimary }]}>解除歴</Text><Text style={[styles.routineHistorySubtitle, { color: theme.colors.secondaryText }, designMode === 'chic' && chicPalette && { color: chicPalette.textSecondary }]}>解除から90日間確認できます</Text></View><Pressable onPress={onClose} accessibilityLabel="解除歴を閉じる" style={[styles.routineHistoryClose, { borderColor: theme.colors.border }, designMode === 'chic' && chicPalette && { borderColor: chicPalette.border }]}><Text style={[styles.routineHistoryCloseText, { color: theme.colors.primaryText }, designMode === 'chic' && chicPalette && { color: chicPalette.textPrimary }]}>閉じる</Text></Pressable></View>
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.routineHistoryList}>
           {archives.length === 0 ? <Text style={[styles.routineHistoryEmpty, { color: theme.colors.secondaryText }, designMode === 'chic' && chicPalette && { color: chicPalette.textSecondary }]}>解除したルーティンはありません</Text> : archives.map((archive) => {
@@ -84,7 +87,8 @@ function RoutineProgressPanel({ onStartRoutine, events, tasks, designMode, chicP
   const [archiveOpen, setArchiveOpen] = useState(false);
   const activeRoutineTasks = routineTasks.filter((routine) => routine.active);
   const resolvedChicPalette = chicPalette ?? getDesignCheckThemeTokens('cool');
-  const theme = getThemeTokens(designMode, chicPalette?.id ?? 'cool');
+  const theme = usePhotoGlassTheme(getThemeTokens(designMode, chicPalette?.id ?? 'cool'));
+  const glass = usePhotoGlass();
   const palette = designMode === 'chic' ? [resolvedChicPalette.accent, resolvedChicPalette.statusAccent, resolvedChicPalette.patternStripe, resolvedChicPalette.accentSoft, resolvedChicPalette.border] : [theme.colors.primaryAccent, theme.colors.secondaryAccent, theme.colors.border, theme.colors.softAccent, theme.colors.secondaryText];
   const isDark = designMode === 'dark';
   const openArchiveHistory = (title: string, summary: RoutineInterruptionSummary) => {
@@ -101,7 +105,7 @@ function RoutineProgressPanel({ onStartRoutine, events, tasks, designMode, chicP
     <RoutineHistoryModal summary={historyTarget?.summary} title={historyTarget?.title} designMode={designMode} chicPalette={chicPalette} onClose={() => setHistoryTarget(undefined)} />
   </>;
   return <>
-    <View style={[styles.routineCard, isDark && styles.routineCardDark, designMode === 'chic' && chicPalette && { backgroundColor: chicPalette.cardSurface, borderColor: chicPalette.border }]}>
+    <View style={[styles.routineCard, isDark && styles.routineCardDark, designMode === 'chic' && chicPalette && { backgroundColor: chicPalette.cardSurface, borderColor: chicPalette.border }, glass?.surfaces.modal]}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}><Text style={[styles.sectionTitle, isDark && styles.darkMetricText, designMode === 'chic' && chicPalette && { color: chicPalette.textPrimary }]}>ルーティンの継続</Text>{archiveLink}</View>
       <Text style={[styles.sectionCopy, isDark && styles.darkReadableCopy, isDark && styles.darkSecondaryText, designMode === 'chic' && chicPalette && { color: chicPalette.textSecondary }]}>続けられた日が丸で増えていきます。連続日数と継続率を確認できます。</Text>
       <View style={styles.routineTaskGrid}>{activeRoutineTasks.map((routine, taskIndex) => {
@@ -135,19 +139,20 @@ function RoutineProgressPanel({ onStartRoutine, events, tasks, designMode, chicP
 }
 
 function DashboardCard({ children, designMode, chicPalette, style }: { children: ReactNode; designMode: DesignMode; chicPalette?: ChicThemePalette; style?: any }) {
-  const theme = getThemeTokens(designMode, chicPalette?.id ?? 'cool');
-  return <View style={[styles.dashboardCard, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }, designMode === 'dark' && styles.dashboardCardDark, style]}>{children}</View>;
+  const theme = usePhotoGlassTheme(getThemeTokens(designMode, chicPalette?.id ?? 'cool'));
+  const glass = usePhotoGlass();
+  return <View style={[styles.dashboardCard, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }, designMode === 'dark' && styles.dashboardCardDark, style, glass?.surfaces.card]}>{children}</View>;
 }
 
 function TrendStatus({ status, designMode, chicPalette }: { status: 'improved' | 'maintain' | 'attention' | 'insufficient'; designMode: DesignMode; chicPalette?: ChicThemePalette }) {
-  const theme = getThemeTokens(designMode, chicPalette?.id ?? 'cool');
+  const theme = usePhotoGlassTheme(getThemeTokens(designMode, chicPalette?.id ?? 'cool'));
   const label = status === 'improved' ? '改善' : status === 'attention' ? '要確認' : status === 'maintain' ? '維持' : '記録中';
   const color = status === 'improved' ? theme.colors.success : status === 'attention' ? theme.colors.danger : theme.colors.primaryAccent;
   return <View style={[styles.trendStatus, { backgroundColor: designMode === 'dark' ? theme.colors.softAccent : `${color}18` }]}><Text style={[styles.trendStatusText, { color }]}>{label}</Text></View>;
 }
 
 function ProgressRing({ rate, designMode, chicPalette }: { rate: InsightRate; designMode: DesignMode; chicPalette?: ChicThemePalette }) {
-  const theme = getThemeTokens(designMode, chicPalette?.id ?? 'cool');
+  const theme = usePhotoGlassTheme(getThemeTokens(designMode, chicPalette?.id ?? 'cool'));
   const radius = 29;
   const circumference = 2 * Math.PI * radius;
   const dash = rate.percent === undefined ? 0 : circumference * rate.percent / 100;
@@ -166,7 +171,7 @@ function ProgressRing({ rate, designMode, chicPalette }: { rate: InsightRate; de
 }
 
 function LineChart({ points, metric, selectedDate, onSelect, designMode, chicPalette }: { points: { date: string; value: number; sampleCount: number }[]; metric: InsightMetric; selectedDate?: string; onSelect: (date: string) => void; designMode: DesignMode; chicPalette?: ChicThemePalette }) {
-  const theme = getThemeTokens(designMode, chicPalette?.id ?? 'cool');
+  const theme = usePhotoGlassTheme(getThemeTokens(designMode, chicPalette?.id ?? 'cool'));
   const onAccent = designMode === 'chic' && chicPalette ? chicPalette.onAccent : designMode === 'dark' ? theme.colors.screenBackground : '#FFFFFF';
   const width = 320;
   const height = 148;
@@ -207,7 +212,7 @@ function LineChart({ points, metric, selectedDate, onSelect, designMode, chicPal
 }
 
 function ConditionChart({ data, designMode, chicPalette }: { data: InsightCondition[]; designMode: DesignMode; chicPalette?: ChicThemePalette }) {
-  const theme = getThemeTokens(designMode, chicPalette?.id ?? 'cool');
+  const theme = usePhotoGlassTheme(getThemeTokens(designMode, chicPalette?.id ?? 'cool'));
   return <View style={styles.conditionChart}>{data.map((item) => {
     const fill = item.onTimePercent === undefined ? 0 : item.onTimePercent;
     return <View key={item.id} style={styles.conditionItem}>
@@ -226,7 +231,8 @@ function InsightDashboardView({ now = new Date(), onStartRecords, events, tasks,
   const [selectedPointDate, setSelectedPointDate] = useState<string>();
   const [suggestionOpen, setSuggestionOpen] = useState(false);
   const dashboard = useMemo(() => buildInsightDashboard(events, plans, range, now), [events, plans, range, now.getTime()]);
-  const theme = getThemeTokens(designMode, chicPalette?.id ?? 'cool');
+  const theme = usePhotoGlassTheme(getThemeTokens(designMode, chicPalette?.id ?? 'cool'));
+  const glass = usePhotoGlass();
   const activeMetric = dashboard.metrics[metric];
   const hasDashboardData = Object.values(dashboard.metrics).some(item => item.sampleCount > 0) || dashboard.rates.some(item => item.denominator > 0) || dashboard.notificationResponses.total > 0 || dashboard.weekdayConditions.some(item => item.sampleCount > 0);
   const conditionData = conditionView === 'weekday' ? dashboard.weekdayConditions : dashboard.timeOfDayConditions;
@@ -237,7 +243,7 @@ function InsightDashboardView({ now = new Date(), onStartRecords, events, tasks,
     <View style={[styles.rangeControl, { backgroundColor: isDark ? '#20293A' : theme.colors.secondarySurface, borderColor: theme.colors.border }]}>
       {([['7d', '7日'], ['30d', '30日'], ['all', '全期間']] as [InsightRange, string][]).map(([id, label]) => <Pressable key={id} onPress={() => setRange(id)} style={[styles.rangeButton, range === id && { backgroundColor: theme.colors.primaryAccent }]}><Text style={[styles.rangeButtonText, { color: range === id ? onAccent : theme.colors.secondaryText }]}>{label}</Text></Pressable>)}
     </View>
-    <Text style={[styles.dashboardRangeLabel, { color: theme.colors.secondaryText }]}>{dashboard.rangeLabel}</Text>
+    <PhotoGlassCopy><Text style={[styles.dashboardRangeLabel, { color: theme.colors.secondaryText }]}>{dashboard.rangeLabel}</Text></PhotoGlassCopy>
 
     {!hasDashboardData ? <GuidanceCard testID="analysis-dashboard-guidance" title="記録から、自分のペースを知る" description="準備・出発・通知への反応や集中の記録が、ここにまとまります。まずは予定を確認して、準備・出発や集中の記録を残してみましょう。" actionLabel="予定を確認する" onAction={onStartRecords} designMode={designMode} chicPalette={chicPalette} /> : <>
     <DashboardCard designMode={designMode} chicPalette={chicPalette}>
@@ -287,7 +293,7 @@ function InsightDashboardView({ now = new Date(), onStartRecords, events, tasks,
 
     </>}
     <Modal visible={suggestionOpen} transparent animationType="fade" onRequestClose={() => setSuggestionOpen(false)}>
-      <View style={styles.suggestionModalBackdrop}><View style={[styles.suggestionModal, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+      <View style={styles.suggestionModalBackdrop}><View style={[styles.suggestionModal, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }, glass?.surfaces.modal]}>
         <Text style={[styles.suggestionModalTitle, { color: theme.colors.primaryText }]}>変更内容を確認</Text>
         <Text style={[styles.suggestionModalCopy, { color: theme.colors.secondaryText }]}>{dashboard.suggestion ? `${dashboard.suggestion.currentValue}から${dashboard.suggestion.nextValue}へ変更します。` : ''}</Text>
         <View style={styles.suggestionModalButtons}><Pressable onPress={() => setSuggestionOpen(false)} style={[styles.suggestionModalButton, { borderColor: theme.colors.border }]}><Text style={[styles.suggestionModalButtonText, { color: theme.colors.secondaryText }]}>キャンセル</Text></Pressable><Pressable onPress={() => { if (dashboard.suggestion) onApplySuggestion(dashboard.suggestion); setSuggestionOpen(false); }} style={[styles.suggestionModalButton, { backgroundColor: theme.colors.primaryAccent, borderColor: theme.colors.primaryAccent }]}><Text style={[styles.suggestionModalButtonPrimary, { color: onAccent }]}>変更する</Text></Pressable></View>
@@ -354,15 +360,16 @@ export function AnalysisScreen({
     return { preparationCount: preparationEvents.length, departureCount: departureEvents.length, latest };
   }, [events]);
   const premium = hasPremiumAccess(planTier, 'time_analysis');
-  const theme = getThemeTokens(designMode, chicPalette?.id ?? 'cool');
+  const theme = usePhotoGlassTheme(getThemeTokens(designMode, chicPalette?.id ?? 'cool'));
+  const glass = usePhotoGlass();
   const isChic = designMode === 'chic' && !!chicPalette;
 
   return (
     <>
-    {onAIShare ? <Pressable accessibilityRole="button" onPress={onAIShare} style={styles.aiShareCard}>
-        <View style={styles.aiShareCopy}><Text style={[styles.aiShareTitle, { color: isChic && chicPalette ? chicPalette.accent : theme.colors.primaryAccent }]}>AIに共有</Text><Text style={[styles.aiShareDescription, { color: isChic && chicPalette ? chicPalette.textSecondary : theme.colors.secondaryText }]}>内容を確認して共有</Text></View><Text style={[styles.aiShareChevron, { color: isChic && chicPalette ? chicPalette.accent : theme.colors.primaryAccent }]}>›</Text>
+    {onAIShare ? <Pressable accessibilityRole="button" onPress={onAIShare} style={[styles.aiShareCard, glass?.surfaces.control]}>
+        <View style={styles.aiShareCopy}><Text style={[styles.aiShareTitle, { color: glass?.contentAccent ?? (isChic && chicPalette ? chicPalette.accent : theme.colors.primaryAccent) }]}>AIに共有</Text><Text style={[styles.aiShareDescription, { color: isChic && chicPalette ? chicPalette.textSecondary : theme.colors.secondaryText }]}>内容を確認して共有</Text></View><Text style={[styles.aiShareChevron, { color: isChic && chicPalette ? chicPalette.accent : theme.colors.primaryAccent }]}>›</Text>
       </Pressable> : null}
-      <View style={styles.tabs}>
+      <View style={[styles.tabs, glass && { ...glass.surfaces.quiet, borderRadius: 12, padding: 6 }]}>
         {([
           ['records', '記録'],
           ['routine', 'ルーティン'],

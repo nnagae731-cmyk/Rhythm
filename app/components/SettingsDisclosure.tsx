@@ -1,17 +1,19 @@
 import React from 'react';
+import { usePhotoGlass } from './PhotoGlass';
 import { styles } from '../styles/appStyles';
 import { ChicThemePalette, DesignMode, getThemeTokens } from '../theme';
 import { PremiumFeatureIcon, type PremiumFeatureIconName } from './PremiumModal';
 import { Pressable, Text, View } from 'react-native';
 
 export function SettingsDisclosure({ title, subtitle, expanded, onPress, children, designMode, chicPalette, icon, headerAction }: { title: string; subtitle: string; expanded: boolean; onPress: () => void; children: React.ReactNode; designMode?: DesignMode; chicPalette?: ChicThemePalette; icon?: PremiumFeatureIconName; headerAction?: React.ReactNode }) {
+  const glass = usePhotoGlass();
   const isDark = designMode === 'dark';
   const isChic = designMode === 'chic' && !!chicPalette;
   const theme = getThemeTokens(designMode ?? 'minimal', chicPalette?.id ?? 'cool').colors;
   const textPrimary = isChic ? chicPalette!.textPrimary : theme.primaryText;
-  const textSecondary = isChic ? chicPalette!.textSecondary : theme.secondaryText;
+  const textSecondary = glass?.muted ?? (isChic ? chicPalette!.textSecondary : theme.secondaryText);
   const accent = isChic ? chicPalette!.accent : theme.primaryAccent;
-  const headerStyle = [styles.settingsDisclosureHeader, isDark && styles.darkSurface, isChic && { backgroundColor: chicPalette!.cardSurface, borderColor: chicPalette!.border }];
+  const headerStyle = [styles.settingsDisclosureHeader, isDark && styles.darkSurface, isChic && { backgroundColor: chicPalette!.cardSurface, borderColor: chicPalette!.border }, glass?.surfaces.card];
   const headerContent = <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, minWidth: 0 }}>
     {icon ? <View style={{ width: 32, alignItems: 'flex-start' }}><PremiumFeatureIcon name={icon} color={expanded ? accent : textSecondary} /></View> : null}
     <View style={{ flex: 1, minWidth: 0 }}><Text style={[styles.settingsDisclosureTitle, { color: textPrimary }]}>{title}</Text><Text style={[styles.settingsDisclosureSubtitle, { color: textSecondary }]}>{subtitle}</Text></View>
@@ -26,6 +28,6 @@ export function SettingsDisclosure({ title, subtitle, expanded, onPress, childre
       {headerContent}
       {chevron}
     </Pressable>}
-    {expanded && <View style={styles.settingsDisclosureBody}>{children}</View>}
+    {expanded && <View style={[styles.settingsDisclosureBody, glass && { ...glass.surfaces.modal, padding: 12, borderRadius: 16 }]}>{children}</View>}
   </View>;
 }

@@ -5,7 +5,7 @@ jest.mock('expo-notifications', () => ({ ...jest.requireActual('expo-notificatio
 jest.mock('react-native-google-mobile-ads', () => ({ BannerAd: () => null, BannerAdSize: { BANNER: 'banner' }, TestIds: { BANNER: 'test', REWARDED: 'test' }, RewardedAd: { createForAdRequest: jest.fn() } }));
 jest.mock('expo-iap', () => {
   const state = { connected: true, products: [], subscriptions: [], availablePurchases: [], activeSubscriptions: [], fetchProducts: jest.fn(async () => []), getAvailablePurchases: jest.fn(async () => []), getActiveSubscriptions: jest.fn(async () => []) };
-  return { ErrorCode: {}, getStorefront: jest.fn(async () => ''), useIAP: () => state };
+  return { ErrorCode: {}, getStorefront: jest.fn(async () => ''), fetchProducts: jest.fn(async ({type}) => type === 'subs' ? state.subscriptions : state.products), getAvailablePurchases: jest.fn(async () => state.availablePurchases), getActiveSubscriptions: jest.fn(async () => state.activeSubscriptions), subscriptionStatusIOS: jest.fn(async () => []), syncIOS: jest.fn(async () => true), useIAP: () => state };
 });
 jest.mock('expo-file-system', () => {
   class File { constructor(uri) { this.uri = uri; } get exists() { return this.uri.startsWith('file:///restored/Documents/rhythm-photos/'); } }

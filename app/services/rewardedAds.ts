@@ -5,8 +5,16 @@ import mobileAds, {
   TestIds,
 } from 'react-native-google-mobile-ads';
 import {beginFullscreenAd,endFullscreenAd,noteRewardViewed} from './adSessionGate';
+import { AppState } from 'react-native';
+import { adConsentCanRequest, ensureAdConsent, getAdConsentState } from './adConsent';
 
 let initialized = false;
+let initialization: Promise<void> | undefined;
+let failureMessage: string | undefined;
+let rewardSafety = () => true;
+export const setRewardedAdSafety = (safe: () => boolean) => { rewardSafety = safe; };
+export const getRewardedAdFailureMessage = () => failureMessage;
+const safeReward = () => AppState.currentState === 'active' && rewardSafety();
 let rewardedRequestActive = false;
 const REWARDED_OPERATION_TIMEOUT_MS = 15_000;
 const REWARDED_SHOW_WATCHDOG_TIMEOUT_MS = 120_000;
@@ -35,12 +43,15 @@ function describeAdError(error: unknown) {
 }
 
 export async function initializeMobileAds() {
+  if (!adConsentCanRequest()) throw Error('Advertising consent is not confirmed');
   if (initialized) {
     return;
   }
+  if (initialization) return initialization;
   if (__DEV__) console.log('[Ads] initialize:start');
   try {
-    await mobileAds().initialize();
+    initialization = mobileAds().initialize().then(() => { initialized = true; }).finally(() => { initialization = undefined; });
+    await initialization;
     initialized = true;
     if (__DEV__) console.log('[Ads] initialize:success');
   } catch (error) {
@@ -53,7 +64,7 @@ export async function initializeMobileAds() {
 // from the build environment (Google's test unit in development, production
 // unit in a configured production build).
 export function createTestRewardedAd() {
-  if (!rewardedUnitId) return undefined;
+  if (!rewardedUnitId || !adConsentCanRequest() || !safeReward()) return undefined;
   return RewardedAd.createForAdRequest(rewardedUnitId, {
     requestNonPersonalizedAdsOnly: true,
   });
@@ -64,18 +75,28 @@ export function createTestRewardedAd() {
  * Closing or failing the ad never grants access.
  */
 export function showTestRewardedAd(onEarned?: () => void): Promise<boolean> {
+  failureMessage = undefined;
   if (isProductionAds && !productionRewardedUnitId) {
+    failureMessage = '広告の配信設定を確認できません。時間をおいて再試行してください。';
     if (__DEV__) console.log('[Ads] production rewarded unit is not configured');
     return Promise.resolve(false);
   }
   if (rewardedRequestActive) {
+    failureMessage = '広告を準備しています。完了までお待ちください。';
     return Promise.resolve(false);
   }
-  if (!beginFullscreenAd('rewarded')) return Promise.resolve(false);
+  if (!safeReward()) { failureMessage = '現在の操作が終わってから、もう一度広告をお試しください。'; return Promise.resolve(false); }
+  if (!beginFullscreenAd('rewarded')) { failureMessage = '他の広告を表示中です。終了後に再試行してください。'; return Promise.resolve(false); }
   rewardedRequestActive = true;
   return (async () => {
     let initializationTimeout: ReturnType<typeof setTimeout> | undefined;
     try {
+      const consent = await ensureAdConsent(safeReward, false, true);
+      if (!consent.canRequestAds || !adConsentCanRequest() || !safeReward()) {
+        failureMessage = consent.message ?? '広告の同意設定を確認後、再試行してください。';
+        rewardedRequestActive = false;
+        return false;
+      }
       // The native SDK can remain pending when a development build has no
       // network/ad callback. Bound initialization as well as the ad itself so
       // callers never leave their modal permanently locked.
@@ -84,6 +105,7 @@ export function showTestRewardedAd(onEarned?: () => void): Promise<boolean> {
         new Promise<never>((_, reject) => { initializationTimeout = setTimeout(() => reject(new Error('Rewarded SDK initialization timed out')), REWARDED_OPERATION_TIMEOUT_MS); }),
       ]);
     } catch (error) {
+      failureMessage = getAdConsentState().message ?? '広告を準備できませんでした。通信状況を確認し、もう一度お試しください。';
       if (__DEV__) {
         if (error instanceof Error && error.message.includes('timed out')) console.log('[Ads] timeout');
         else console.log('[Ads] initialize:error', describeAdError(error));
@@ -132,6 +154,7 @@ export function showTestRewardedAd(onEarned?: () => void): Promise<boolean> {
       };
       try {
         unsubscribeLoaded = rewardedAd.addAdEventListener(RewardedAdEventType.LOADED, () => {
+          if (!safeReward() || !adConsentCanRequest()) { failureMessage = '現在の操作が終わってから広告を再試行してください。'; finish(false); return; }
           if (__DEV__) console.log('[Ads] loaded');
           if (loadTimeoutId) clearTimeout(loadTimeoutId);
           if (__DEV__) console.log('[Ads] show:start');

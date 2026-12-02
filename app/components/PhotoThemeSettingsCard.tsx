@@ -1,5 +1,5 @@
 import React from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, ScrollView, Switch, StyleSheet, Text, View } from 'react-native';
 import { PlanTier } from '../premiumAccess';
 import { PremiumGuideFeatureId } from '../premiumGuide';
 import { PhotoThemePhotoTarget, PhotoThemeSettings, PhotoThemeTopSlot, ThemeMode } from '../types';
@@ -25,6 +25,7 @@ type Props = {
   onPick: (target: PhotoThemePhotoTarget) => void;
   onAdjust: (target: PhotoThemeTopSlot) => void;
   onClear: (target: PhotoThemePhotoTarget) => void;
+  onBackgroundEnabled?: (enabled: boolean) => void;
   styles: any;
 };
 
@@ -32,7 +33,7 @@ function PhotoPreview({ uri, label, colors }: { uri?: string; label: string; col
   return uri ? <Image source={{ uri }} style={localStyles.preview} /> : <View style={[localStyles.emptyPreview, { backgroundColor: colors.accentSoft, borderColor: colors.primaryAccent }]}><Text style={[localStyles.emptyPreviewText, { color: colors.textSecondary }]}>{label}</Text></View>;
 }
 
-export function PhotoThemeSettingsCard({ photoTheme, designMode, chicPalette, planTier, designCustomizePurchased = false, accessStatusLabel, backgroundPreviewOnly = false, onPremium, onPick, onAdjust, onClear, styles }: Props) {
+export function PhotoThemeSettingsCard({ photoTheme, designMode, chicPalette, planTier, designCustomizePurchased = false, accessStatusLabel, backgroundPreviewOnly = false, onPremium, onPick, onAdjust, onClear, onBackgroundEnabled, styles }: Props) {
   const isDark = designMode === 'dark';
   const themeColors = chicPalette && designMode === 'chic'
     ? { textPrimary: chicPalette.textPrimary, textSecondary: chicPalette.textSecondary, primaryAccent: chicPalette.accent, accentSoft: chicPalette.accentSoft, onAccent: chicPalette.onAccent }
@@ -46,9 +47,10 @@ export function PhotoThemeSettingsCard({ photoTheme, designMode, chicPalette, pl
     }));
   }, [photoTheme.topImageUris, photoTheme.topImageOriginalUris]);
   return <View style={[styles.settingsCard, isDark && styles.darkSurface]}>
-    <View style={styles.historyHeader}><View><Text style={[styles.settingsTitle, isDark && styles.darkBodyText]}>写真デザイン</Text><Text style={[styles.switchCopy, isDark && styles.darkAccentText]}>デザインの雰囲気はそのままに、好きな一枚を添えます</Text></View><Text style={styles.taskTemplateSavePremium}>{accessStatusLabel ?? (planTier === 'premium' ? 'プレミアムで利用中' : designCustomizePurchased ? '利用中' : '未購入')}</Text></View>
+    <View style={styles.historyHeader}><View><Text style={[styles.settingsTitle, isDark && styles.darkBodyText]}>写真カスタマイズ</Text><Text style={[styles.switchCopy, isDark && styles.darkAccentText]}>デザインの雰囲気はそのままに、好きな一枚を添えます</Text></View><Text style={styles.taskTemplateSavePremium}>{accessStatusLabel ?? (planTier === 'premium' ? 'プレミアムで利用中' : designCustomizePurchased ? '利用中' : '未購入')}</Text></View>
 
     <Text style={[styles.fieldLabel, isDark && styles.darkAccentText]}>{backgroundPreviewOnly ? '設定中の背景写真' : '背景写真'}</Text>
+    {onBackgroundEnabled && <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8 }}><Text style={{ flex: 1, color: themeColors.textPrimary }}>全面背景写真を表示</Text><Switch accessibilityLabel="全面背景写真を表示" value={photoTheme.backgroundEnabled === true} disabled={!photoTheme.imageUri} onValueChange={onBackgroundEnabled} /></View>}
     <PhotoPreview uri={photoTheme.imageUri} label="背景にしたい写真を選ぶ" colors={themeColors} />
     <View style={localStyles.controls}>
       {!backgroundPreviewOnly && <Pressable style={[styles.templateAddButton, { backgroundColor: themeColors.primaryAccent }]} onPress={() => onPick('background')}><Text style={[styles.templateAddButtonText, { color: themeColors.onAccent }]}>{photoTheme.imageUri ? '背景写真を変更' : '背景写真を選ぶ'}</Text></Pressable>}

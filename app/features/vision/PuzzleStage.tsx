@@ -6,6 +6,7 @@ import { puzzleScene, type SceneInput, type SceneNode } from './scene';
 import { getThemeTokens, type ChicPattern } from '../../theme';
 import { usePolishedVision, useVisionCardLayout, STATIC_BOARD_VIEW, PLAYBACK_VIEWBOX, visionWorkProgress } from './presentation';
 import { visionCelebrationForTheme } from './celebration';
+import {ArtworkBackground} from './ArtworkBackground';
 const tags: Record<string, React.ElementType> = { svg: Svg, g: G, path: Path, rect: Rect, image: Image, use: Use, circle: Circle, ellipse: Ellipse, text: SvgText, defs: Defs, clipPath: ClipPath, mask: Mask };
 export function renderScene(n: SceneNode, key = 'root', onImageError?:()=>void): React.ReactElement { const Tag = tags[n.tag]!; return <Tag key={key} {...n.attrs} {...(n.tag==='image'&&onImageError?{onError:onImageError}:{})}>{n.children.map((c, i) => typeof c === 'string' ? c : renderScene(c, `${key}-${i}`,onImageError))}</Tag>; }
 /** Production-ready isolated renderer. Caller supplies an already persisted snapshot. */
@@ -14,10 +15,11 @@ export const PuzzleBoard = memo(function PuzzleBoard(props: SceneInput) {
  const sources=Object.values(props.photos).map(p=>p.uri).sort().join('\n');
  useEffect(()=>setMissing(false),[sources]);
  const colors=getThemeTokens(props.designMode,props.palette).colors;
- const polished=usePolishedVision(),framed=props.framed??Boolean(polished&&props.staticBoard);
+ const polished=usePolishedVision(),framed=Boolean(props.backgroundId)||(props.framed??Boolean(polished&&props.staticBoard));
  const scene=puzzleScene({...props,framed,prefix:`p${id}`});
  if(framed){const b=STATIC_BOARD_VIEW;scene.attrs.viewBox=props.staticBoard?`${b.x} ${b.y} ${b.width} ${b.height}`:PLAYBACK_VIEWBOX;}
- return <View style={{flex:1}}>{renderScene(scene,'root',()=>setMissing(true))}{missing&&<Text accessibilityLiveRegion="polite" style={{color:colors.secondaryText,padding:8}}>一部の写真を読み込めません。達成記録と作品は保持されています。</Text>}</View>;
+ const background=props.backgroundId?(props.designMode==='minimal'?'mono_light':props.designMode==='dark'?'mono_dark':props.backgroundId.startsWith('mono_')?'Prism_clear':props.backgroundId):undefined;
+ return <View style={{flex:1,...(background?{overflow:'hidden' as const}:{})}}>{background&&<View pointerEvents="none" style={{position:'absolute',width:'100%',height:'100%'}}><ArtworkBackground name={background} width="100%" height="100%"/></View>}{renderScene(scene,'root',()=>setMissing(true))}{missing&&<Text accessibilityLiveRegion="polite" style={{color:colors.secondaryText,padding:8}}>一部の写真を読み込めません。達成記録と作品は保持されています。</Text>}</View>;
 });
 export function PuzzlePlayback({ onClose, onSettled, onViewGallery, designPattern='plain', ...input }: Omit<SceneInput, 'seconds'> & { onClose: () => void; onSettled?: () => void; onViewGallery?:()=>void; designPattern?:ChicPattern }) {
   const revised=useVisionCardLayout(),{width}=useWindowDimensions(),polished=usePolishedVision();

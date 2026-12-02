@@ -10,11 +10,36 @@ const {Modal,StyleSheet,Linking,InteractionManager,View}=require('react-native')
 const storage=require('@react-native-async-storage/async-storage');
 const {SettingsPreview}=require('../components/SettingsPreview');
 const {SettingsScreen}=require('../screens/SettingsScreen');
+const {DesignTryOnModal}=require('../components/DesignModals');
+const {HomeScreen}=require('../screens/HomeScreen');
 const {SettingsDetailSheet}=require('../components/SettingsDetailSheet');
 const {PremiumModal}=require('../components/PremiumModal');
 const {OnboardingCarousel}=require('../features/onboarding/OnboardingCarousel');
 const {createSettingsPreviewSharingApi}=require('../features/sharing/settingsPreviewApi');
 const groups=['現在のプラン','自分らしくカスタマイズ','毎日の使い方','共有','サポート'];
+test.each(['minimal','dark','chic'])('B-1: Photo試着も基本デザイン%sを維持しキャンセルでは適用しない',mode=>{
+ const close=jest.fn(),apply=jest.fn();
+ const view=render(<DesignTryOnModal visible initialMode="photo" basicMode={mode} initialPattern="dot" initialColor="warm" initialMonoAppearance={mode==='dark'?'dark':'light'} initialMonoPattern="plain" photoUri="file:///sample.jpg" onClose={close} onApply={apply}/>);
+ expect(view.UNSAFE_getByType(HomeScreen).props.designMode).toBe(mode);
+ fireEvent.press(view.getByLabelText('試着を閉じる'));expect(close).toHaveBeenCalledTimes(1);expect(apply).not.toHaveBeenCalled();
+});
+test.each(['無料','デザイン買い切り','Premium'].flatMap(plan=>['mono Light','mono Dark','design'].map(mode=>[plan,mode])))('B-1: %s / %s separates basic design from photo controls', (plan,mode)=>{
+ const v=render(<SettingsPreview/>);
+ fireEvent.press(v.getByRole('button',{name:plan,exact:true}));
+ fireEvent.press(v.getByRole('button',{name:mode,exact:true}));
+ const expected=mode==='design'?'chic':mode==='mono Dark'?'dark':'minimal';
+ fireEvent.press(v.getByRole('button',{name:'サンプル背景を設定',exact:true}));
+ expect(v.UNSAFE_getByType(SettingsScreen).props.selectedDesignMode).toBe(expected);
+ expect(v.UNSAFE_getByType(SettingsScreen).props.photoTheme.backgroundEnabled).toBe(true);
+ fireEvent.press(v.getByLabelText('デザイン設定を開く'));
+ fireEvent.press(v.getByRole('tab',{name:'写真カスタマイズ'}));
+ fireEvent(v.getByLabelText('全面背景写真を表示'),'valueChange',false);
+ expect(v.UNSAFE_getByType(SettingsScreen).props.photoTheme).toMatchObject({backgroundEnabled:false,imageUri:'/vision-photo/sea.jpg'});
+ expect(v.UNSAFE_getByType(SettingsScreen).props.selectedDesignMode).toBe(expected);
+ fireEvent(v.getByLabelText('全面背景写真を表示'),'valueChange',true);
+ expect(v.UNSAFE_getByType(SettingsScreen).props.photoTheme.backgroundEnabled).toBe(true);
+ expect(storage.setItem).not.toHaveBeenCalled();
+});
 function detail(v){return v.UNSAFE_getByType(SettingsDetailSheet);}
 function named(v,name){return v.UNSAFE_root.findAll(n=>typeof n.type==='function'&&n.type.name===name)[0];}
 beforeEach(()=>{jest.clearAllMocks();jest.spyOn(Linking,'openURL').mockImplementation(async()=>{throw Error('preview external blocked');});});
@@ -56,8 +81,8 @@ test('template Premium guide waits for detail dismissal and is not opened twice'
  expect(detail(v).props.visible).toBe(false);expect(v.UNSAFE_getByType(PremiumModal).props.visible).toBe(false);
  act(()=>detail(v).props.onDismiss());expect(v.UNSAFE_getByType(PremiumModal).props.visible).toBe(true);act(()=>detail(v).props.onDismiss());expect(v.UNSAFE_getAllByType(Modal).filter(m=>m.props.visible===true)).toHaveLength(1);
 });
-test.each(['家族共有を開く','グループ管理を開く'])('%s reaches the same existing shared manager with fixture groups',async label=>{
- const v=render(<SettingsPreview/>);fireEvent.press(v.getByLabelText(label));await waitFor(()=>expect(v.getAllByText('予定の共有').length).toBeGreaterThan(0),{timeout:5000});expect(v.getAllByText('家族のやること').length).toBeGreaterThan(0);expect(storage.setItem).not.toHaveBeenCalled();
+test.each(['グループ管理を開く'])('%s reaches the same existing shared manager with fixture groups',async label=>{
+ const v=render(<SettingsPreview/>);expect(v.queryByLabelText('家族共有を開く')).toBeNull();expect(v.getAllByLabelText('グループ管理を開く')).toHaveLength(1);fireEvent.press(v.getByLabelText(label));await waitFor(()=>expect(v.getAllByText('予定の共有').length).toBeGreaterThan(0),{timeout:5000});expect(v.getAllByText('家族のやること').length).toBeGreaterThan(0);expect(storage.setItem).not.toHaveBeenCalled();
 });
 test('preview sharing adapter blocks all mutations, invitations and native commit calls',async()=>{
  const api=createSettingsPreviewSharingApi();for(const name of ['createGroup','presentInvite','acceptURL','setProfile','setMemberProfile','setGroupName','leaveGroup','stopGroup','commitItem'])expect((await api[name]()).ok).toBe(false);

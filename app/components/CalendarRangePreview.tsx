@@ -6,7 +6,7 @@ import {CalendarLegend} from './CalendarLegend';
 import {CalendarMarkPopover} from './CalendarMarkPopover';
 import {calendarRangeInfo,planCalendarRange,type CalendarAnchor,type CalendarRange} from '../features/schedule/calendarRanges';
 import {personalPlanOnDate} from '../features/schedule/planCalendarDates';
-import {calendarWeekDisplay,type CalendarDot} from '../features/schedule/calendarDisplay';
+import {calendarWeekDisplay,uniformCalendarWeeks,type CalendarDot} from '../features/schedule/calendarDisplay';
 import {monthCells} from '../features/schedule/monthCalendar';
 import {getThemeTokens,getChicThemePalette,type DesignMode,type ChicThemePalette} from '../theme';
 import type {DeparturePlan} from '../types';
@@ -37,13 +37,13 @@ export function CalendarRangePreview({designMode,chicPalette,onAdd}:{designMode:
  const color=(p:typeof plans[number])=>p.shared?memberColors[p.member??0]!:colors.primaryAccent;
  const ranges=visible.flatMap(p=>{const range=planCalendarRange(p,p.id);return range?[{...range,shared:p.shared,color:color(p),onPress:()=>setDetail(p.title+'：サンプル詳細（実データ未接続）')}]:[];});
  const dots=(day:string):CalendarDot[]=>visible.filter(p=>personalPlanOnDate(p,day)&&!planCalendarRange(p,p.id)).map(p=>({id:p.id,color:color(p),shared:p.shared,ownerKey:'member-'+(p.member??0),ownerLabel:'メンバー'+((p.member??0)+1),kind:p.kind??'plan',label:p.title}));
- const year=Number(fixture.day.slice(0,4)),month=Number(fixture.day.slice(5,7))-1,cells=monthCells(year,month),newHeight=Array.from({length:cells.length/7},(_,i)=>calendarWeekDisplay(cells.slice(i*7,i*7+7).map(c=>c.key),dots,ranges).height).reduce((a,b)=>a+b,0),oldHeight=Array.from({length:cells.length/7},(_,i)=>calendarWeekDisplayBefore(cells.slice(i*7,i*7+7).map(c=>c.key),dots,ranges).height).reduce((a,b)=>a+b,0);
+ const year=Number(fixture.day.slice(0,4)),month=Number(fixture.day.slice(5,7))-1,cells=monthCells(year,month),newHeight=uniformCalendarWeeks(Array.from({length:cells.length/7},(_,i)=>calendarWeekDisplay(cells.slice(i*7,i*7+7).map(c=>c.key),dots,ranges))).map(w=>w.height).reduce((a,b)=>a+b,0),oldHeight=Array.from({length:cells.length/7},(_,i)=>calendarWeekDisplayBefore(cells.slice(i*7,i*7+7).map(c=>c.key),dots,ranges).height).reduce((a,b)=>a+b,0);
  const button=(label:string,fn:()=>void)=><Pressable key={label} accessibilityRole="button" onPress={fn} style={{minHeight:44,padding:8,borderWidth:1,borderColor:colors.border,borderRadius:8,backgroundColor:colors.surface}}><Text style={{color:colors.primaryText}}>{label}</Text></Pressable>;
  const common={year,month,today:'2026-12-02',selectedDate:selected,designMode,chicPalette,marks,ranges,onSelect:setSelected,onLongPress:(day:string,a:CalendarAnchor)=>{setSelected(day);setMarkDay(day);setAnchor(a);}};
  return <ScrollView contentContainerStyle={{padding:12,gap:8}}>
  <View style={{flexDirection:'row',flexWrap:'wrap',gap:4}}>{samples.map((s,i)=>button(s.name,()=>{setSample(i);setSelected(s.day);setMarkDay(undefined);setDetail('');}))}{button(before?'変更後を見る':'変更前と比較',()=>{setBefore(!before);setMarkDay(undefined);})}{['すべて','個人だけ','共有だけ','メンバー1','メンバー2','メンバー3'].map(v=>button(v,()=>{setFilter(v);setMarkDay(undefined);}))}</View>
  <View style={{flexDirection:'row',flexWrap:'wrap',gap:4}}>{['すべての種類','予定のみ','ToDoのみ'].map(v=>button(v,()=>{setKind(v);setMarkDay(undefined);}))}{['全グループ','グループA','グループB'].map(v=>button(v,()=>{setGroup(v);setMarkDay(undefined);}))}</View>
- <Text style={{color:colors.primaryText}}>{fixture.name} · {filter} · {before?'変更前：日付位置・週余白':'変更後：中央揃え・共通の基本高さ'}</Text>
+ <Text style={{color:colors.primaryText}}>{fixture.name} · {filter} · {before?'変更前：週ごとの高さ':'変更後：月内の週高を統一'}</Text>
  <Text style={{color:colors.secondaryText,fontSize:12}}>週の合計高さ（標準倍率・セル幅44ptの計算例） 変更前 {oldHeight} / 変更後 {newHeight}</Text>
  <View style={{padding:8,borderRadius:16,borderWidth:1,borderColor:colors.border,backgroundColor:colors.surface}}><Text style={{color:colors.primaryText,fontWeight:'700',marginBottom:6}}>{year}年 {month+1}月</Text>
  {before?<CalendarGridBeforePreview {...common} dotItems={dots}/>:<CompactMonthGrid {...common} dotItems={dots}/>}

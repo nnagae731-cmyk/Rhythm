@@ -9,6 +9,7 @@ let storage,sdk,service,policy,ad,instances;
 const flush=async()=>{for(let i=0;i<30;i++)await Promise.resolve();};
 beforeEach(async()=>{
  jest.resetModules();storage=require('@react-native-async-storage/async-storage');await storage.clear();
+ require('react-native').AppState.currentState='active';
  sdk=require('react-native-google-mobile-ads');instances=[];
  sdk.InterstitialAd.createForAdRequest.mockImplementation(()=>{
   const handlers=new Map(),instance={load:jest.fn(),show:jest.fn(async()=>{}),
@@ -66,6 +67,7 @@ test('全画面広告はリワードと排他、報酬直後10分は共通免除
 });
 test('同意が未確認/拒否/SDK失敗なら広告要求を開始しない',async()=>{
  sdk.AdsConsent.loadAndShowConsentFormIfRequired.mockResolvedValue({canRequestAds:false,privacyOptionsRequirementStatus:'REQUIRED'});
+ sdk.AdsConsent.getConsentInfo.mockResolvedValue({canRequestAds:false,privacyOptionsRequirementStatus:'REQUIRED'});
  expect(await service.prepareContentAds()).toEqual({allowed:false,privacyRequired:true});expect(sdk.InterstitialAd.createForAdRequest).not.toHaveBeenCalled();
 });
 test('同意情報待ちの間に別Modalや画面へ移ったら、同意フォームも広告も追加表示しない',async()=>{

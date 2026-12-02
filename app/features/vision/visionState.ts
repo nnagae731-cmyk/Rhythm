@@ -2,11 +2,17 @@ import type {WishMonthMap,MonthlyWishState} from '../../types';
 import type {PlanTier} from '../../premiumAccess';
 import {fixedTemplate,infiniteTemplate,legacyFixedTemplate,FIXED_IDS,type PuzzleTemplate} from './geometry';
 import type {Crop} from './motion';
+import {allowedNewWorkBackground} from './creationDesign';
+import {COLLAGE_IDS,FREE_VISION_SHAPE,isCollageId,collageTemplate,type CollageId} from './collageGeometry';
+import {isArtworkBackground,type ArtworkBackgroundId} from './artworkBackgrounds';
+export const VISION_SHAPES=[...FIXED_IDS,...COLLAGE_IDS,'infinite'] as const;
+const validShape=(id:string)=>id==='infinite'||isCollageId(id)||(FIXED_IDS as readonly string[]).includes(id);
+const newTemplate=(id:VisionShape)=>id==='infinite'?infiniteTemplate(0):isCollageId(id)?collageTemplate(id):fixedTemplate(id);
 
-export type VisionShape=typeof FIXED_IDS[number]|'infinite';
+export type VisionShape=typeof FIXED_IDS[number]|CollageId|'infinite';
 export type VisionPhoto=Crop & {thumbnailUri?:string;originalUri?:string};
 export type VisionPiece={id:string;slotId:string;wishId:string;monthKey:string;achievementId:string;title:string;achievedAt:string;photo:VisionPhoto};
-export type VisionWork={id:string;name:string;shape:VisionShape;templateVersion:1|2;startedAt:string;completedAt?:string;status:'active'|'completed';pieces:VisionPiece[];hasReceivedPiece?:boolean;/** High-water slot count; undo never renumbers or contracts infinite placement. */slotCount:number};
+export type VisionWork={id:string;name:string;shape:VisionShape;backgroundId?:ArtworkBackgroundId;templateVersion:1|2;startedAt:string;completedAt?:string;status:'active'|'completed';pieces:VisionPiece[];hasReceivedPiece?:boolean;/** High-water slot count; undo never renumbers or contracts infinite placement. */slotCount:number};
 /** Installation-local attachment to the existing atomic Rhythm state body. Never KVS/shared. */
 export type VisionState={version:1;works:VisionWork[];idealPhotos:Record<string,VisionPhoto>;preferredCardMode?:'board'|'compact';registrationReceipts:Record<string,string>;wishRewardDebits:string[];achievementEvents:Record<string,{monthKey:string;wishId:string;at:string;status:'achieved'|'undone';pieceId?:string}>};
 export type VisionSnapshot={wishMonths:WishMonthMap;visionBoard?:VisionState};
@@ -29,6 +35,7 @@ export function templateForWork(work:VisionWork,extraSlot=false):PuzzleTemplate{
 }
 function resolveWorkTemplate(work:VisionWork,extraSlot:boolean):PuzzleTemplate{
  if(work.shape==='infinite'){if(work.templateVersion!==1)fail('この作品の形状バージョンに対応していません。');return infiniteTemplate(work.slotCount+(extraSlot?1:0));}
+ if(isCollageId(work.shape)){if(work.templateVersion!==1)fail('この作品の形状バージョンに対応していません。');return collageTemplate(work.shape);}
  if(!FIXED_IDS.includes(work.shape))return fail('作品の形状を確認できません。');
  const current=fixedTemplate(work.shape);
  if(current.version===work.templateVersion)return current;
@@ -36,16 +43,18 @@ function resolveWorkTemplate(work:VisionWork,extraSlot:boolean):PuzzleTemplate{
  return fail('この作品の形状バージョンに対応していません。');
 }
 export function mayAddToWork(state:VisionState,work:VisionWork,tier:PlanTier){
- return work.status==='active'&&(tier==='premium'||(state.works.length<=1&&work.shape==='heart-5'));
+ return work.status==='active'&&(tier==='premium'||(state.works.length<=1&&(work.shape===FREE_VISION_SHAPE||work.shape==='heart-5')));
 }
-export function createVisionWork(state:VisionState,input:{id:string;name?:string;shape:VisionShape;at:string},tier:PlanTier):VisionState{
+export function createVisionWork(state:VisionState,input:{id:string;name?:string;shape:VisionShape;backgroundId?:ArtworkBackgroundId;at:string},tier:PlanTier):VisionState{
  assertId(input.id);assertTime(input.at);
  if(state.works.some(w=>w.id===input.id))return state;
  if(state.works.some(w=>w.status==='active'))return fail('制作中の作品は1つまでです。');
- if(tier!=='premium'&&(state.works.length>=1||input.shape!=='heart-5'))return fail('無料の作品枠はハート5ピースの1作品までです。');
- if(input.shape!=='infinite'&&!FIXED_IDS.includes(input.shape))return fail('形状を確認できません。');
- const tpl=input.shape==='infinite'?infiniteTemplate(0):fixedTemplate(input.shape);
- return {...state,works:[...state.works,{id:input.id,name:input.name?.trim()??'',shape:input.shape,templateVersion:tpl.version,startedAt:input.at,status:'active',pieces:[],slotCount:tpl.count}]};
+ if(tier!=='premium'&&(state.works.length>=1||input.shape!==FREE_VISION_SHAPE))return fail('無料の作品枠はハート14枚の1作品までです。');
+ if(input.backgroundId!==undefined&&!isArtworkBackground(input.backgroundId))return fail('背景を確認できません。');
+ if(input.backgroundId!==undefined&&!allowedNewWorkBackground(input.backgroundId,tier))return fail('この背景で新しい作品を作るにはPremiumが必要です。');
+ if(!validShape(input.shape))return fail('形状を確認できません。');
+ const tpl=newTemplate(input.shape);
+ return {...state,works:[...state.works,{id:input.id,name:input.name?.trim()??'',shape:input.shape,...(input.backgroundId?{backgroundId:input.backgroundId}:{}),templateVersion:tpl.version,startedAt:input.at,status:'active',pieces:[],slotCount:tpl.count}]};
 }
 export function updateVisionWork(state:VisionState,id:string,patch:{name?:string;shape?:VisionShape},tier:PlanTier):VisionState{
  const work=state.works.find(w=>w.id===id)??fail('作品が見つかりません。');
@@ -53,8 +62,9 @@ export function updateVisionWork(state:VisionState,id:string,patch:{name?:string
  if(patch.shape&&patch.shape!==work.shape){
   // A slot remains locked after undo of the very first piece as well.
   if(work.pieces.length||work.status!=='active'||work.hasReceivedPiece)return fail('最初のピース追加後は形状を変更できません。');
-  if(tier!=='premium'&&patch.shape!=='heart-5')return fail('この形状はPremiumで利用できます。');
-  const tpl=patch.shape==='infinite'?infiniteTemplate(0):fixedTemplate(patch.shape);
+  if(tier!=='premium'&&patch.shape!==FREE_VISION_SHAPE)return fail('この形状はPremiumで利用できます。');
+  if(!validShape(patch.shape))return fail('形状を確認できません。');
+  const tpl=newTemplate(patch.shape);
   next={...next,shape:patch.shape,templateVersion:tpl.version,slotCount:tpl.count};
  }
  return {...state,works:state.works.map(w=>w.id===id?next:w)};
@@ -65,7 +75,7 @@ export function setIdealPhoto(state:VisionState,monthKey:string,wishId:string,ph
  if(photo)idealPhotos[key]={...photo};else delete idealPhotos[key];
  return {...state,idealPhotos};
 }
-export function achieveVisionWish(snapshot:VisionSnapshot,input:{monthKey:string;wishId:string;eventId:string;at:string;photo?:VisionPhoto;workId?:string;pieceId?:string;newWork?:{id:string;name?:string;shape:VisionShape}},tier:PlanTier):VisionSnapshot{
+export function achieveVisionWish(snapshot:VisionSnapshot,input:{monthKey:string;wishId:string;eventId:string;at:string;photo?:VisionPhoto;workId?:string;pieceId?:string;newWork?:{id:string;name?:string;shape:VisionShape;backgroundId?:ArtworkBackgroundId}},tier:PlanTier):VisionSnapshot{
  assertId(input.eventId);assertTime(input.at);
  const month=snapshot.wishMonths[input.monthKey],matches=month?.wishes.filter(w=>w.id===input.wishId)??[];
  if(matches.length!==1)return fail('叶えたいことが変更されています。開き直してください。');
@@ -152,7 +162,7 @@ export function readVisionState(value:unknown):VisionState{
  if(!object(v)||v.version!==1||!Array.isArray(v.works)||!object(v.idealPhotos)||!object(v.registrationReceipts)||!Array.isArray(v.wishRewardDebits)||!object(v.achievementEvents)||!['board','compact',undefined].includes(v.preferredCardMode))return fail('作品データを確認できません。既存の保存内容は保持しています。');
  const workIds=new Set<string>(),pieceIds=new Set<string>(),eventIds=new Set<string>();
  for(const w of v.works){
-  if(!object(w)||typeof w.name!=='string'||!['active','completed'].includes(w.status)||![1,2].includes(w.templateVersion)||!Array.isArray(w.pieces)||!Number.isSafeInteger(w.slotCount)||w.slotCount<0||!(w.shape==='infinite'||FIXED_IDS.includes(w.shape)))return fail('作品の保存形式を確認できません。');
+  if(!object(w)||typeof w.name!=='string'||!['active','completed'].includes(w.status)||![1,2].includes(w.templateVersion)||!Array.isArray(w.pieces)||!Number.isSafeInteger(w.slotCount)||w.slotCount<0||!validShape(w.shape)||w.backgroundId!==undefined&&!isArtworkBackground(w.backgroundId))return fail('作品の保存形式を確認できません。');
   assertId(w.id);assertTime(w.startedAt);
   if(workIds.has(w.id))return fail('作品IDが重複しています。');workIds.add(w.id);
   if(w.status==='completed'){assertTime(w.completedAt??'');}

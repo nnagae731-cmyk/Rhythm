@@ -1,5 +1,7 @@
 # Rhythm Notification Permission
 
+2026-12-01 保存・通知の信頼性Phase 1: listener登録後に導入済みExpoの最新回答キャッシュを回収し、端末ローカルの共通inboxでhydration待ち・失敗時再試行・重複防止を行う。ToDo通知のboolean結果とdirty復旧を維持する。詳細・制約は `docs/release-quality-phase1.md`。
+
 Rhythmの通知許可に関する
 共通仕様と現在地。
 

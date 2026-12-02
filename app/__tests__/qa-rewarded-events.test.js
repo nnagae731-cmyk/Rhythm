@@ -1,8 +1,9 @@
-jest.mock('react-native-google-mobile-ads',()=>({__esModule:true,default:()=>({initialize:async()=>{}}),TestIds:{REWARDED:'google-test-rewarded'},RewardedAdEventType:{LOADED:'loaded',EARNED_REWARD:'earned'},AdEventType:{OPENED:'opened',CLOSED:'closed',ERROR:'error'},RewardedAd:{createForAdRequest:jest.fn()}}));
+jest.mock('react-native-google-mobile-ads',()=>({__esModule:true,default:()=>({initialize:async()=>{}}),AdsConsent:{requestInfoUpdate:async()=>({canRequestAds:true}),loadAndShowConsentFormIfRequired:async()=>({canRequestAds:true}),getConsentInfo:async()=>({canRequestAds:true})},TestIds:{REWARDED:'google-test-rewarded'},RewardedAdEventType:{LOADED:'loaded',EARNED_REWARD:'earned'},AdEventType:{OPENED:'opened',CLOSED:'closed',ERROR:'error'},RewardedAd:{createForAdRequest:jest.fn()}}));
 const ads=require('react-native-google-mobile-ads');
 const {showTestRewardedAd}=require('../services/rewardedAds');
-beforeEach(()=>jest.useFakeTimers());
-afterEach(()=>{jest.clearAllTimers();jest.useRealTimers();});
+const {AppState}=require('react-native'); const originalState=AppState.currentState;
+beforeEach(()=>{jest.useFakeTimers();AppState.currentState='active';});
+afterEach(()=>{jest.clearAllTimers();jest.useRealTimers();AppState.currentState=originalState;});
 async function launch(onEarned){
  let ready;const loaded=new Promise(resolve=>{ready=resolve;});const events={};
  ads.RewardedAd.createForAdRequest.mockImplementation(()=>({addAdEventListener:(name,cb)=>{events[name]=cb;return()=>{};},load:()=>ready(),show:async()=>{}}));

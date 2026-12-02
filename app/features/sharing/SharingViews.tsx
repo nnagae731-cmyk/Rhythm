@@ -1,3 +1,4 @@
+import { usePhotoGlass } from '../../components/PhotoGlass';
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSharedUI } from './FamilySettingsCard';
@@ -95,6 +96,7 @@ export function ScheduleSharingView({ now, designMode, chicPalette, preview = fa
 
 /** Shared records stay outside Task[], personal achievements and bulk actions. */
 export function SharedTodoSection({ now, mode, designMode, chicPalette, selectionMode = false }: ThemeProps & { now: Date; mode: 'now' | 'list'; selectionMode?: boolean }) {
+  const glass = usePhotoGlass();
   const sharing = useSharedUI(), colors = getThemeTokens(designMode, chicPalette?.id ?? 'cool').colors;
   const [selection, setSelection] = useState('all'), [completedOpen, setCompletedOpen] = useState(false);
   type Pending = { desired: boolean; phase: 'saving' | 'reflecting'; identity: string };
@@ -147,7 +149,7 @@ export function SharedTodoSection({ now, mode, designMode, chicPalette, selectio
     </Pressable>;
     return <SharingAgendaItem key={recordKey(record)} record={record} designMode={designMode} chicPalette={chicPalette} leading={checkbox} pendingLabel={state ? state.phase === 'saving' ? '保存中…' : '反映を確認中…' : undefined} />;
   };
-  return <View testID="shared-todo-section" style={{ marginTop: 16 }}><Text style={{ color: colors.primaryText, fontSize: 15, fontWeight: '800' }}>共有ToDo</Text><Text style={{ color: colors.secondaryText, fontSize: 12 }}>未完了 {unfinished.length}件 · 個人の達成数には含みません</Text><SharingGroupFilters value={target ? selection : 'all'} onChange={setSelection} includePersonal={false} designMode={designMode} chicPalette={chicPalette} />
+  return <View testID="shared-todo-section" style={{ marginTop: 16, ...(glass?.headerChrome && { ...glass.surfaces.quiet, borderRadius: 14, padding: 12 }) }}><Text style={{ color: colors.primaryText, fontSize: 15, fontWeight: '800' }}>共有ToDo</Text><Text style={{ color: colors.secondaryText, fontSize: 12 }}>未完了 {unfinished.length}件 · 個人の達成数には含みません</Text><SharingGroupFilters value={target ? selection : 'all'} onChange={setSelection} includePersonal={false} designMode={designMode} chicPalette={chicPalette} />
     {selectionMode && <Text style={{ color: colors.secondaryText, fontSize: 12 }}>個人の選択中です。共有ToDoは一括操作の対象外です。</Text>}
     {failure && <Pressable accessibilityRole="button" accessibilityLabel="共有ToDoの保存状態を再確認する" onPress={sharing.openSettings} style={{ minHeight: 48, paddingVertical: 8 }}><Text accessibilityLiveRegion="polite" style={{ color: colors.danger, fontSize: 12, lineHeight: 18 }}>変更の反映を確認できませんでした。共有設定で同期して再確認してください。</Text></Pressable>}
     {unfinished.map(row)}{!records.length && <Text style={{ color: colors.secondaryText, fontSize: 12 }}>このグループの対象の共有ToDoはありません。</Text>}

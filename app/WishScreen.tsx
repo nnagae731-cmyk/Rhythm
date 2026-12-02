@@ -3,11 +3,12 @@ import {VisionArea} from './features/vision/VisionArea';
 import {VisionPhotoCrop,VisionPhotoView} from './features/vision/VisionPhotoCrop';
 import {usePolishedVision} from './features/vision/presentation';
 import {effectiveVisionCardMode,undoVisionWish,visionWishKey,type VisionPhoto} from './features/vision/visionState';
-import { PhotoEntryButton } from './components/PhotoEntry';
+
+import { usePhotoGlass } from './components/PhotoGlass';
 import React, { useEffect, useMemo, useState } from 'react';
-import { Alert, Image, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, SafeAreaView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { Alert, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, SafeAreaView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { ChicPattern, ChicThemePalette, DesignMode, getThemeTokens } from './theme';
-import { Affirmation, AffirmationCustomText, MonthlyWishState, Wish, WishAction, WishMonthMap, WishTopImageTitlePosition } from './types';
+import { Affirmation, AffirmationCustomText, MonthlyWishState, Wish, WishAction, WishMonthMap } from './types';
 import { PlanTier } from './premiumAccess';
 import { PremiumGuideFeatureId } from './premiumGuide';
 import { calculateWishProgress, wishMonthKey } from './features/wish/wishUtils';
@@ -50,6 +51,8 @@ type WishScreenProps = {
   initialEditor?: { mode: EditorMode; title: string; wishId?: string };
   onPremium?: (featureId?: PremiumGuideFeatureId) => void;
   onAIShare?: (wishId?: string) => void;
+  /** Read-only layout comparison in the isolated preview; not a saved setting. */
+  previewPreviousLayout?: boolean;
 };
 
 type EditorMode = 'wish' | 'action';
@@ -105,10 +108,11 @@ function formatHistoryMonth(monthKey: string) {
 }
 
 
-export function WishScreen({ vision, onChangeMonth, designMode: rawDesignMode, chicPalette, chicPattern, monthLabel, state, wishMonths = {}, onSaveState, onSaveEditor, onDeleteAction, onCreateTaskFromAction, linkedTaskIdsByAction = {}, onOpenRelatedTask, canCreateWish = true, wishRewardProgress, onRequestWishReward, onWishCreated, wishActionRewardProgress, onRequestWishActionReward, onWishActionCreated, affirmations, affirmationCustomTexts, planTier, onSaveAffirmation, onDeleteAffirmation, onSaveAffirmationCustomText, onDeleteAffirmationCustomText, canCreateWishAction: _legacyActionGate, topImageUri, onPickTopImage, onOpenTopPhoto, initialEditor, onPremium, onAIShare }: WishScreenProps) {
+export function WishScreen({ vision, onChangeMonth, designMode: rawDesignMode, chicPalette, chicPattern, monthLabel, state, wishMonths = {}, onSaveState, onSaveEditor, onDeleteAction, onCreateTaskFromAction, linkedTaskIdsByAction = {}, onOpenRelatedTask, canCreateWish = true, wishRewardProgress, onRequestWishReward, onWishCreated, wishActionRewardProgress, onRequestWishActionReward, onWishActionCreated, affirmations, affirmationCustomTexts, planTier, onSaveAffirmation, onDeleteAffirmation, onSaveAffirmationCustomText, onDeleteAffirmationCustomText, canCreateWishAction: _legacyActionGate, topImageUri, onPickTopImage, onOpenTopPhoto, initialEditor, onPremium, onAIShare, previewPreviousLayout: before = false }: WishScreenProps) {
   const canCreateWishAction=true;
   // Mono DarkはMono Lightと同じレイアウトを使い、色だけを反転する。
   const isDark = rawDesignMode === 'dark';
+  const glass = usePhotoGlass();
   const theme = getThemeTokens(rawDesignMode, chicPalette?.id ?? 'cool');
   const palette = chicPalette;
   const polished=usePolishedVision(),mono=rawDesignMode==='minimal'||rawDesignMode==='dark';
@@ -118,7 +122,8 @@ export function WishScreen({ vision, onChangeMonth, designMode: rawDesignMode, c
   const photoPickingRef=React.useRef(false),photoSessionRef=React.useRef(0);
   const [photoPicking,setPhotoPicking]=useState(false);
   const [visionAreaBusy,setVisionAreaBusy]=useState(false);
-  const cardMode=vision?effectiveVisionCardMode(vision.state,planTier):'board';
+  const cardMode=planTier==='free'?'compact':vision?effectiveVisionCardMode(vision.state,planTier):'board';
+  const horizontalCards = !before || cardMode === 'board';
   const [editor, setEditor] = useState<EditorState>(emptyEditor);
   useEffect(()=>{if(!editor.visible){photoSessionRef.current++;setIdealCrop(undefined);}},[editor.visible]);
   const pickIdealPhoto=async()=>{
@@ -142,16 +147,22 @@ export function WishScreen({ vision, onChangeMonth, designMode: rawDesignMode, c
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyMonthKey, setHistoryMonthKey] = useState<string>();
   const [heroMenuOpen, setHeroMenuOpen] = useState(false);
-  const [imageSettingsOpen, setImageSettingsOpen] = useState(false);
+
   const [selectedWishIndex, setSelectedWishIndex] = useState(0);
   const { width: windowWidth } = useWindowDimensions();
+  // Measure the real viewport; compact and board pages occupy exactly one page.
+  // The historical comparison retains its original inset/peek width.
   // The outer app content and this screen's own scroll inset together leave
   // roughly 76px outside the pager. Keep the pager inside that effective
   // width so the selected card is never clipped while the next Wish peeks in.
-  const wishPagerWidth = Math.max(220, windowWidth - 76);
-  const wishCardGap = 12;
-  const wishCardWidth = Math.max(220, Math.round(wishPagerWidth * 0.9));
+  const [measuredPagerWidth, setMeasuredPagerWidth] = useState<number>();
+  const pagerRef = React.useRef<ScrollView>(null);
+  const wishPagerWidth = before ? Math.max(220, windowWidth - 76) : Math.max(1, measuredPagerWidth ?? windowWidth - 32);
+  const wishCardGap = before ? 12 : 0;
+  const wishCardWidth = before ? Math.max(220, Math.round(wishPagerWidth * 0.9)) : wishPagerWidth;
   const wishSnapInterval = wishCardWidth + wishCardGap;
+  useEffect(() => { pagerRef.current?.scrollTo({ x: horizontalCards ? selectedWishIndex * wishSnapInterval : 0, animated: false }); }, [horizontalCards, selectedWishIndex, wishSnapInterval]);
+  useEffect(() => { setSelectedWishIndex(0); }, [vision?.monthKey, before]);
 
   useEffect(() => {
     setSelectedWishIndex((current) => Math.min(current, Math.max(0, state.wishes.length - 1)));
@@ -392,118 +403,104 @@ export function WishScreen({ vision, onChangeMonth, designMode: rawDesignMode, c
   const actions = state.actions;
   const selectedWish = wishes[selectedWishIndex];
   const topDisplayedWish = (state.topWishId ? wishes.find((wish) => wish.id === state.topWishId) : undefined) ?? wishes[0];
-  const topImageTitlePosition: WishTopImageTitlePosition = state.topImageTitlePosition ?? 'bottom';
-  const topVisualJustifyContent = topImageTitlePosition === 'top' ? 'flex-start' : topImageTitlePosition === 'center' ? 'center' : 'flex-end';
+
+
   const historyMonths = useMemo(() => Object.entries(wishMonths)
     .filter(([monthKey, monthState]) => monthKey !== wishMonthKey() && (Boolean(monthState.monthlyGoal?.trim()) || (monthState.wishes ?? []).length > 0 || (monthState.actions ?? []).length > 0))
     .sort(([left], [right]) => right.localeCompare(left)), [wishMonths]);
   const closeHistory = () => { setHistoryOpen(false); setHistoryMonthKey(undefined); };
   const selectedHistory = historyMonthKey ? wishMonths[historyMonthKey] : undefined;
   const textPrimary = rawDesignMode === 'chic' && palette ? palette.textPrimary : theme.colors.primaryText;
-  const textSecondary = rawDesignMode === 'chic' && palette ? palette.textSecondary : theme.colors.secondaryText;
+  const textSecondary = glass?.muted ?? (rawDesignMode === 'chic' && palette ? palette.textSecondary : theme.colors.secondaryText);
   const accent = rawDesignMode === 'chic' && palette ? palette.accent : theme.colors.primaryAccent;
-  const surface = rawDesignMode === 'chic' && palette ? palette.cardSurface : theme.colors.surface;
-  const subtleSurface = rawDesignMode === 'chic' && palette ? palette.surfaceSubtle : theme.colors.secondarySurface;
+  const surface = glass?.surfaces.card.backgroundColor ?? (rawDesignMode === 'chic' && palette ? palette.cardSurface : theme.colors.surface);
+  const modalSurface = glass?.surfaces.modal.backgroundColor ?? surface;
+  const subtleSurface = glass?.surfaces.quiet.backgroundColor ?? (rawDesignMode === 'chic' && palette ? palette.surfaceSubtle : theme.colors.secondarySurface);
   const border = rawDesignMode === 'chic' && palette ? palette.border : theme.colors.border;
 
   const renderWishModals = () => <>
     <Modal visible={historyOpen} transparent animationType="slide" onRequestClose={closeHistory}>
-      <Pressable style={styles.modalBackdrop} onPress={closeHistory}><Pressable style={[styles.historySheet, { backgroundColor: surface, borderColor: border }]} onPress={(event) => event.stopPropagation()}>
+      <Pressable style={styles.modalBackdrop} onPress={closeHistory}><Pressable style={[styles.historySheet, { backgroundColor: modalSurface, borderColor: border }]} onPress={(event) => event.stopPropagation()}>
         <View style={styles.historyHeaderRow}>{selectedHistory ? <Pressable onPress={() => setHistoryMonthKey(undefined)}><Text style={[styles.historyBack, { color: accent }]}>〈 これまで</Text></Pressable> : <Text style={[styles.historyTitle, { color: textPrimary }]}>これまで</Text>}<Pressable onPress={closeHistory}><Text style={[styles.editorCancelText, { color: textSecondary }]}>閉じる</Text></Pressable></View>
         <ScrollView contentContainerStyle={styles.historyList}>{selectedHistory ? <><Text style={[styles.historyDetailMonth, { color: textPrimary }]}>{formatHistoryMonth(historyMonthKey!)}</Text><Text style={[styles.historySectionTitle, { color: textPrimary }]}>今月の目標</Text><Text style={[styles.historyGoalDetail, { color: textSecondary }]}>{selectedHistory.monthlyGoal || '未設定'}</Text><Text style={[styles.historySectionTitle, { color: textPrimary }]}>叶えたこと</Text>{selectedHistory.wishes.filter((wish) => wish.completed).map((wish) => <HistoryReadOnlyRow key={wish.id} title={wish.title} completed theme={theme} palette={palette} />)}<Text style={[styles.historySectionTitle, { color: textPrimary }]}>叶えるための行動</Text>{selectedHistory.actions.map((action) => <HistoryReadOnlyRow key={action.id} title={action.title} completed={action.completed} theme={theme} palette={palette} />)}</> : historyMonths.length === 0 ? <Text style={[styles.emptyText, isDark && styles.darkReadableCopy, { color: textSecondary }]}>まだ過去の記録はありません。</Text> : historyMonths.map(([key, monthState]) => <Pressable key={key} style={[styles.historyMonthRow, { borderBottomColor: border }]} onPress={() => setHistoryMonthKey(key)}><View style={styles.itemBody}><Text style={[styles.historyMonthTitle, { color: textPrimary }]}>{formatHistoryMonth(key)}</Text><Text style={[styles.historyCounts, { color: textSecondary }]}>叶えたこと {monthState.wishes.filter((wish) => wish.completed).length} / {monthState.wishes.length}　行動 {monthState.actions.filter((action) => action.completed).length} / {monthState.actions.length}</Text></View><Text style={[styles.itemChevron, { color: textSecondary }]}>›</Text></Pressable>)}</ScrollView>
       </Pressable></Pressable>
     </Modal>
     <Modal testID="wish-editor-modal" visible={editor.visible} transparent animationType="fade" onDismiss={showPendingSaveNotice} onRequestClose={() => { if (!savingEditorRef.current) { if(idealCrop){setIdealCrop(undefined);return;} editorAttemptIdRef.current = undefined; setEditor(emptyEditor); } }}>
-      {idealCrop&&vision?<SafeAreaView style={{flex:1,backgroundColor:surface}}><ScrollView contentContainerStyle={{flexGrow:1}}><VisionPhotoCrop photo={idealCrop} designMode={rawDesignMode} chicPalette={palette} onCancel={()=>setIdealCrop(undefined)} onConfirm={photo=>{setEditor(e=>({...e,idealPhoto:photo}));setIdealCrop(undefined);}}/></ScrollView></SafeAreaView>:<Pressable style={styles.modalBackdrop} onPress={() => { if (!savingEditorRef.current) { if(idealCrop){setIdealCrop(undefined);return;} editorAttemptIdRef.current = undefined; setEditor(emptyEditor); } }}><Pressable pointerEvents={savingEditor ? "none" : "auto"} style={[styles.editorSheet, { backgroundColor: surface, borderColor: border }]} onPress={(event) => event.stopPropagation()}><Text style={[styles.editorTitle, { color: textPrimary }]}>{editor.mode === 'wish' ? (editor.id ? '叶えたいことを編集' : '叶えたいことを追加') : editor.id ? '行動を編集' : '行動を追加'}</Text><TextInput editable={!savingEditor && !deleteRetry} value={editor.title} onChangeText={(value) => setEditor((current) => ({ ...current, title: value }))} placeholder={editor.mode === 'wish' ? '叶えたいこと' : '叶えるための行動'} placeholderTextColor={textSecondary} multiline textAlignVertical="top" style={[styles.editorInput, { color: textPrimary, backgroundColor: subtleSurface, borderColor: border }]} />{vision&&editor.mode==='wish'&&<View style={{gap:8}}>{editor.idealPhoto&&<View style={{height:100}}><VisionPhotoView photo={editor.idealPhoto} designMode={rawDesignMode} chicPalette={palette}/></View>}<Pressable accessibilityRole="button" disabled={savingEditor||photoPicking} onPress={()=>{void pickIdealPhoto();}} style={{minHeight:44,justifyContent:'center'}}><Text style={{color:accent}}>{editor.idealPhoto?'理想写真を変更':'理想写真を追加（任意）'}</Text></Pressable>{editor.idealPhoto&&<Pressable accessibilityRole="button" onPress={()=>setEditor(e=>({...e,idealPhoto:null}))} style={{minHeight:44,justifyContent:'center'}}><Text style={{color:textSecondary}}>理想写真を解除</Text></Pressable>}</View>}{editor.mode === 'action' ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.wishSelectRow}>{state.wishes.map((wish) => <Pressable key={wish.id} disabled={savingEditor || deleteRetry} style={[styles.wishChip, { backgroundColor: editor.wishId === wish.id ? (rawDesignMode === 'chic' && palette ? palette.accentSoft : theme.colors.softAccent) : subtleSurface, borderColor: editor.wishId === wish.id ? accent : border }]} onPress={() => setEditor((current) => ({ ...current, wishId: wish.id }))}><Text style={[styles.wishChipText, { color: textSecondary }]}>{wish.title}</Text></Pressable>)}</ScrollView> : null}{editor.mode === 'action' && onCreateTaskFromAction ? <Pressable style={[styles.editorTaskLink, { borderColor: border }]} disabled={savingEditor || deleteRetry} accessibilityState={{ busy: savingEditor }} onPress={createTaskFromActionEditor}><Text style={[styles.editorTaskLinkText, { color: accent }]}>{savingEditor ? '保存中…' : '保存してToDoに追加 ›'}</Text></Pressable> : null}<View style={styles.editorToggleRow}><Pressable disabled={savingEditor || deleteRetry || Boolean(vision&&editor.mode==='wish')} style={[styles.toggleChip, { backgroundColor: editor.completed ? accent : subtleSurface, borderColor: border }]} onPress={() => setEditor((current) => ({ ...current, completed: !current.completed }))}><Text style={{ color: editor.completed ? (rawDesignMode === 'chic' && palette ? palette.onAccent : '#FFFFFF') : textSecondary, fontWeight: '900' }}>完了</Text></Pressable>{editor.id ? <Pressable onPress={requestEditorDeletion}><Text style={styles.editorDeleteText}>{deleteRetry ? '削除を再試行' : '削除'}</Text></Pressable> : null}<Pressable onPress={() => setEditor(emptyEditor)}><Text style={[styles.editorCancelText, { color: textSecondary }]}>閉じる</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="保存" accessibilityState={{ busy: savingEditor, disabled: savingEditor || deleteRetry }} style={[styles.primaryButton, { backgroundColor: accent, opacity: savingEditor ? 0.65 : 1 }]} disabled={savingEditor || deleteRetry} onPress={() => void saveEditor()}><Text style={[styles.primaryButtonText, { color: rawDesignMode === 'chic' && palette ? palette.onAccent : isDark ? theme.colors.screenBackground : '#FFFFFF' }]}>{savingEditor ? (deleteAttemptRef.current ? '削除中…' : '保存中…') : '保存'}</Text></Pressable></View></Pressable></Pressable>
+      {idealCrop&&vision?<SafeAreaView style={{flex:1,backgroundColor:surface}}><ScrollView contentContainerStyle={{flexGrow:1}}><VisionPhotoCrop photo={idealCrop} designMode={rawDesignMode} chicPalette={palette} onCancel={()=>setIdealCrop(undefined)} onConfirm={photo=>{setEditor(e=>({...e,idealPhoto:photo}));setIdealCrop(undefined);}}/></ScrollView></SafeAreaView>:<Pressable style={styles.modalBackdrop} onPress={() => { if (!savingEditorRef.current) { if(idealCrop){setIdealCrop(undefined);return;} editorAttemptIdRef.current = undefined; setEditor(emptyEditor); } }}><Pressable pointerEvents={savingEditor ? "none" : "auto"} style={[styles.editorSheet, { backgroundColor: modalSurface, borderColor: border }]} onPress={(event) => event.stopPropagation()}><Text style={[styles.editorTitle, { color: textPrimary }]}>{editor.mode === 'wish' ? (editor.id ? '叶えたいことを編集' : '叶えたいことを追加') : editor.id ? '行動を編集' : '行動を追加'}</Text><TextInput editable={!savingEditor && !deleteRetry} value={editor.title} onChangeText={(value) => setEditor((current) => ({ ...current, title: value }))} placeholder={editor.mode === 'wish' ? '叶えたいこと' : '叶えるための行動'} placeholderTextColor={textSecondary} multiline textAlignVertical="top" style={[styles.editorInput, { color: textPrimary, backgroundColor: subtleSurface, borderColor: border }]} />{vision&&editor.mode==='wish'&&<View style={{gap:8}}>{editor.idealPhoto&&<View style={{height:100}}><VisionPhotoView photo={editor.idealPhoto} designMode={rawDesignMode} chicPalette={palette}/></View>}<Pressable accessibilityRole="button" disabled={savingEditor||photoPicking} onPress={()=>{void pickIdealPhoto();}} style={{minHeight:44,justifyContent:'center'}}><Text style={{color:accent}}>{editor.idealPhoto?'理想写真を変更':'理想写真を追加（任意）'}</Text></Pressable>{editor.idealPhoto&&<Pressable accessibilityRole="button" onPress={()=>setEditor(e=>({...e,idealPhoto:null}))} style={{minHeight:44,justifyContent:'center'}}><Text style={{color:textSecondary}}>理想写真を解除</Text></Pressable>}</View>}{editor.mode === 'action' ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.wishSelectRow}>{state.wishes.map((wish) => <Pressable key={wish.id} disabled={savingEditor || deleteRetry} style={[styles.wishChip, { backgroundColor: editor.wishId === wish.id ? (rawDesignMode === 'chic' && palette ? palette.accentSoft : theme.colors.softAccent) : subtleSurface, borderColor: editor.wishId === wish.id ? accent : border }]} onPress={() => setEditor((current) => ({ ...current, wishId: wish.id }))}><Text style={[styles.wishChipText, { color: textSecondary }]}>{wish.title}</Text></Pressable>)}</ScrollView> : null}{editor.mode === 'action' && onCreateTaskFromAction ? <Pressable style={[styles.editorTaskLink, { borderColor: border }]} disabled={savingEditor || deleteRetry} accessibilityState={{ busy: savingEditor }} onPress={createTaskFromActionEditor}><Text style={[styles.editorTaskLinkText, { color: accent }]}>{savingEditor ? '保存中…' : '保存してToDoに追加 ›'}</Text></Pressable> : null}<View style={styles.editorToggleRow}><Pressable disabled={savingEditor || deleteRetry || Boolean(vision&&editor.mode==='wish')} style={[styles.toggleChip, { backgroundColor: editor.completed ? accent : subtleSurface, borderColor: border }]} onPress={() => setEditor((current) => ({ ...current, completed: !current.completed }))}><Text style={{ color: editor.completed ? (rawDesignMode === 'chic' && palette ? palette.onAccent : '#FFFFFF') : textSecondary, fontWeight: '900' }}>完了</Text></Pressable>{editor.id ? <Pressable onPress={requestEditorDeletion}><Text style={styles.editorDeleteText}>{deleteRetry ? '削除を再試行' : '削除'}</Text></Pressable> : null}<Pressable onPress={() => setEditor(emptyEditor)}><Text style={[styles.editorCancelText, { color: textSecondary }]}>閉じる</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="保存" accessibilityState={{ busy: savingEditor, disabled: savingEditor || deleteRetry }} style={[styles.primaryButton, { backgroundColor: accent, opacity: savingEditor ? 0.65 : 1 }]} disabled={savingEditor || deleteRetry} onPress={() => void saveEditor()}><Text style={[styles.primaryButtonText, { color: rawDesignMode === 'chic' && palette ? palette.onAccent : isDark ? theme.colors.screenBackground : '#FFFFFF' }]}>{savingEditor ? (deleteAttemptRef.current ? '削除中…' : '保存中…') : '保存'}</Text></Pressable></View></Pressable></Pressable>
     }</Modal>
   </>;
 
   const onAccent = rawDesignMode === 'chic' && palette ? palette.onAccent : isDark ? theme.colors.screenBackground : '#FFFFFF';
   const renderWishBoardV2 = () => (
-    <View style={[styles.screen, { backgroundColor: rawDesignMode === 'chic' ? 'transparent' : theme.colors.screenBackground }]}>
+    <View testID="wish-screen-surface" style={[styles.screen, { backgroundColor: glass || rawDesignMode === 'chic' ? 'transparent' : theme.colors.screenBackground }]}>
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         {!!saveNotice && <View pointerEvents="none" accessibilityLiveRegion="polite" style={{ alignSelf: 'center', maxWidth: '90%', marginTop: 8, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 14, backgroundColor: surface, borderWidth: 1, borderColor: border, elevation: 4 }}><Text style={{ color: textPrimary, fontSize: 13, fontWeight: '700', textAlign: 'center' }}>{saveNotice}</Text></View>}
-        <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-          <View testID="wish-cover" style={[styles.topVisual, !topImageUri && { minHeight: 96 }, { backgroundColor: surface, borderColor: border }]}>
-            {topImageUri ? <Image source={{ uri: topImageUri }} resizeMode="cover" style={styles.topVisualImage} /> : null}
-            <View pointerEvents="none" style={[styles.topVisualVeil, { backgroundColor: topImageUri ? '#101318' : surface, opacity: topImageUri ? 0.32 : 1 }]} />
-            {onOpenTopPhoto && topImageUri && <Pressable testID="wish-cover-photo-open" accessible={false} onPress={onOpenTopPhoto} onLongPress={onOpenTopPhoto} style={StyleSheet.absoluteFillObject} />}
-            {!topImageUri && <WishDecoration designMode={rawDesignMode} accent={accent} />}
-            <View testID="wish-cover-content" pointerEvents="box-none" style={[styles.topVisualContent, topImageUri && styles.topVisualContentWithActions]}>
-             <View testID="wish-cover-copy" pointerEvents="none" style={styles.topVisualCopy}>
-              <Text style={[styles.topVisualMonth, isDark && styles.darkReadableMeta, { color: topImageUri ? '#FFFFFF' : textSecondary }, topImageUri && styles.topVisualTextOnImage]}>{monthLabel}</Text>
-              {topDisplayedWish ? <View testID="wish-cover-title-position" style={[styles.topVisualTitleWrap, { justifyContent: topVisualJustifyContent }]}><Text testID="wish-cover-counts" style={[styles.topVisualGoal, { color: topImageUri ? '#FFFFFF' : textPrimary }, topImageUri && styles.topVisualTextOnImage]}>{`叶えたいこと ${state.wishes.length}件　行動 ${state.actions.length}件`}</Text></View> : !topImageUri ? <Text style={{ color: textPrimary, fontSize: 21, lineHeight: 29, fontWeight: '700', marginTop: 8 }}>ここから、一歩ずつ。</Text> : null}
-             </View>
-             {topImageUri && <View testID="wish-cover-actions" pointerEvents="box-none" style={styles.topVisualActions}>
-              <View testID="wish-cover-decoration-slot" pointerEvents="none" style={styles.topVisualDecorationSlot}><WishDecoration designMode={rawDesignMode} accent={accent} inFlow /></View>
-              {onOpenTopPhoto && <PhotoEntryButton overlay inFlow iconOnly label="写真を変更" onPress={onOpenTopPhoto} designMode={rawDesignMode} chicPalette={palette} />}
-             </View>}
-            </View>
-          </View>
-          {onOpenTopPhoto && !topImageUri && <View style={{ alignItems: 'flex-end', marginBottom: 8 }}><PhotoEntryButton iconOnly label="トップ画を設定" onPress={onOpenTopPhoto} designMode={rawDesignMode} chicPalette={palette} /></View>}
+        <ScrollView contentContainerStyle={[styles.scroll, glass && { paddingBottom: 24 }]} keyboardShouldPersistTaps="handled">
+          <AffirmationSettingsCard affirmations={affirmations} customTexts={affirmationCustomTexts} designMode={rawDesignMode} chicPalette={palette} planTier={planTier} onPremium={onPremium ?? (() => undefined)} onSave={onSaveAffirmation} onDelete={onDeleteAffirmation} onSaveCustomText={onSaveAffirmationCustomText} onDeleteCustomText={onDeleteAffirmationCustomText} styles={styles} compact previewPreviousLayout={before} />
           {vision&&<><View accessibilityRole="tablist" style={{flexDirection:'row',gap:8}}>{([['wishes','叶えたいこと'],['achieved','叶えたこと']] as const).map(([id,label])=><Pressable key={id} accessibilityRole="tab" accessibilityState={{selected:visionTab===id}} onPress={()=>setVisionTab(id)} style={{flex:1,minHeight:44,alignItems:'center',justifyContent:'center',borderWidth:1,borderColor:visionTab===id?accent:border,borderRadius:12,backgroundColor:surface}}><Text style={{color:visionTab===id?accent:textSecondary}}>{label}</Text></Pressable>)}</View><VisionArea host={{...vision,onBusy:setVisionAreaBusy}} showWorks={visionTab==='achieved'} onShowWorks={()=>setVisionTab('achieved')} requestWish={achievementWish} onRequestClose={()=>setAchievementWish(undefined)} tier={planTier} designPattern={chicPattern} designMode={rawDesignMode} chicPalette={palette} onPremium={()=>onPremium?.('wish')}/></>}
           {(!vision||visionTab==='wishes')&&<>
-          {vision&&onChangeMonth&&<View style={{flexDirection:'row',alignItems:'center',gap:8}}>{([-1,1] as const).map(step=><Pressable accessibilityRole="button" accessibilityLabel={step<0?'前のWish月':'次のWish月'} key={step} onPress={()=>{const d=new Date(vision.monthKey+'-01T12:00:00');d.setMonth(d.getMonth()+step);onChangeMonth(wishMonthKey(d));}} style={{minHeight:44,minWidth:44,justifyContent:'center',alignItems:'center'}}><Text style={{color:accent}}>{step<0?'‹':'›'}</Text></Pressable>)}<Text style={{color:textPrimary}}>{monthLabel}</Text><Pressable accessibilityRole="button" onPress={()=>onChangeMonth(wishMonthKey())} style={{minHeight:44,justifyContent:'center'}}><Text style={{color:accent}}>今月</Text></Pressable></View>}
-          <View testID="wish-management-card" style={[styles.managementCard, { backgroundColor: surface, borderColor: border }]}>
-          <View style={styles.pageHeader}>
-            <Text style={[styles.pageHeaderTitle, { color: textPrimary }]}>叶えたいこと</Text>
+          {before ? <>
+          {vision&&onChangeMonth&&<View style={{flexDirection:'row',alignItems:'center',gap:8,...(glass?{...glass.surfaces.quiet,borderWidth:0,borderRadius:10,paddingHorizontal:8}:{})}}>{([-1,1] as const).map(step=><Pressable accessibilityRole="button" accessibilityLabel={step<0?'前のWish月':'次のWish月'} key={step} onPress={()=>{const d=new Date(vision.monthKey+'-01T12:00:00');d.setMonth(d.getMonth()+step);onChangeMonth(wishMonthKey(d));}} style={{minHeight:44,minWidth:44,justifyContent:'center',alignItems:'center'}}><Text style={{color:accent}}>{step<0?'‹':'›'}</Text></Pressable>)}<Text style={{color:textPrimary}}>{monthLabel}</Text><Pressable accessibilityRole="button" onPress={()=>onChangeMonth(wishMonthKey())} style={{minHeight:44,justifyContent:'center'}}><Text style={{color:accent}}>今月</Text></Pressable></View>}
+          <View testID="wish-management-card" style={[styles.managementCard, { backgroundColor: surface, borderColor: border }, glass && { backgroundColor: 'transparent', borderWidth: 0, padding: 0 }]}>
+          <View style={[styles.pageHeader, glass && { ...glass.surfaces.quiet, borderWidth: 0, borderRadius: 12, paddingHorizontal: 8 }]}>
+            <View style={{flex:1,minWidth:120,gap:4}}><Text style={[styles.pageHeaderTitle, { color: textPrimary }]}>叶えたいこと</Text><Text testID="wish-list-counts" style={{color:textSecondary,fontSize:12,lineHeight:20}}>夢 {state.wishes.length}件　行動 {state.actions.length}件</Text></View>
             <Pressable accessibilityRole="button" onPress={() => openWishEditor()} style={[styles.headerAddButton, { backgroundColor: subtleSurface, borderColor: border }]}><Text style={[styles.pageHeaderAdd, { color: accent }]}>＋追加</Text></Pressable>
           </View>
-            <View style={styles.pageHeaderActions}>
-              {onAIShare ? <Pressable accessibilityRole="button" onPress={() => onAIShare(selectedWish?.id)} style={styles.headerLinkButton}><Text style={[styles.pageHeaderLink, { color: accent }]}>AIに共有</Text></Pressable> : null}
-              <Pressable accessibilityRole="button" onPress={() => { setHistoryMonthKey(undefined); setHistoryOpen(true); }} style={styles.headerLinkButton}><Text style={[styles.pageHeaderLink, { color: textSecondary }]}>過去を見る ›</Text></Pressable>
+            <View style={[styles.pageHeaderActions, glass && { ...glass.surfaces.quiet, borderRadius: 12, paddingHorizontal: 8 }]}>
+              {onAIShare ? <Pressable accessibilityRole="button" onPress={() => onAIShare(selectedWish?.id)} style={[styles.headerLinkButton, glass && { backgroundColor:'transparent',borderWidth:0 }]}><Text style={[styles.pageHeaderLink, { color: accent }]}>AIに共有</Text></Pressable> : null}
+              <Pressable testID="wish-history-card" accessibilityRole="button" onPress={() => { setHistoryMonthKey(undefined); setHistoryOpen(true); }} style={[styles.headerLinkButton, glass && { backgroundColor:'transparent',borderWidth:0 }]}><Text style={[styles.pageHeaderLink, { color: textSecondary }]}>過去を見る ›</Text></Pressable>
             </View>
-          {onPickTopImage ? <View style={{ borderTopWidth: 1, borderColor: border, paddingTop: 4 }}>
-            <Pressable accessibilityRole="button" accessibilityLabel="画像と文字位置を設定" accessibilityState={{ expanded: imageSettingsOpen }} onPress={() => setImageSettingsOpen(current => !current)} style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-              <Text style={{ color: textSecondary, fontSize: 13, fontWeight: '600' }}>画像と文字位置</Text><Text style={{ color: accent, fontSize: 16 }}>{imageSettingsOpen ? '⌃' : '⌄'}</Text>
-            </Pressable>
-            {imageSettingsOpen ? <View style={styles.topImagePositionRow}>
-            <Pressable onPress={onPickTopImage} style={[styles.topImageSettingRow, { flex: 1, alignSelf: 'auto', minWidth: 0, borderColor: border, backgroundColor: subtleSurface }]}>
-              <Text numberOfLines={1} ellipsizeMode="tail" style={[styles.topImageSettingText, { color: textSecondary }]}>{windowWidth < 360 ? (topImageUri ? '画像を変更' : '画像を設定') : (topImageUri ? '画像を変更' : 'トップ画像を設定')}</Text>
-              <Text style={[styles.topImageSettingChevron, { color: accent }]}>›</Text>
-            </Pressable>
-            <Text style={[styles.titlePositionLabel, { color: textSecondary }]}>文字位置</Text>
-            <View style={[styles.titlePositionControl, { backgroundColor: subtleSurface, borderColor: border }]}>
-              {([{ id: 'top', label: '上' }, { id: 'center', label: '中央' }, { id: 'bottom', label: '下' }] as const).map((option) => {
-                const selected = topImageTitlePosition === option.id;
-                return <Pressable
-                  key={option.id}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected }}
-                  onPress={() => commit((current) => ({ ...current, topImageTitlePosition: option.id }))}
-                  style={[styles.titlePositionOption, selected ? { backgroundColor: rawDesignMode === 'chic' && palette ? palette.accentSoft : theme.colors.softAccent, borderColor: accent, borderWidth: 1 } : { backgroundColor: surface }]}
-                >
-                  <Text style={[styles.titlePositionOptionText, { color: selected ? accent : textSecondary }]}>{option.label}</Text>
-                </Pressable>;
-              })}
-            </View>
-            </View> : null}
-          </View> : null}
           </View>
           {vision&&planTier==='premium'&&<View style={{flexDirection:'row',gap:8}}>{(['board','compact'] as const).map(mode=><Pressable accessibilityRole="radio" accessibilityState={{selected:cardMode===mode}} key={mode} onPress={()=>{void vision.commit(s=>({...s,visionBoard:{...s.visionBoard!,preferredCardMode:mode}})).catch(e=>Alert.alert('保存できませんでした',String(e)));}} style={{minHeight:44,padding:10}}><Text style={{color:accent}}>{mode==='board'?'ビジョンボード':'コンパクト'}</Text></Pressable>)}</View>}
+          </> : <>
+            <View testID="wish-month-toolbar" style={[{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4 }, glass && { ...glass.surfaces.quiet, borderWidth: 0, borderRadius: 10, paddingHorizontal: 4 }]}>
+              {vision && onChangeMonth ? <>{([-1,1] as const).map(step=><Pressable key={step} accessibilityRole="button" accessibilityLabel={step<0?'前のWish月':'次のWish月'} onPress={()=>{const d=new Date(vision.monthKey+'-01T12:00:00');d.setMonth(d.getMonth()+step);onChangeMonth(wishMonthKey(d));}} style={{ minHeight:44,minWidth:44,justifyContent:'center',alignItems:'center' }}><Text style={{color:accent,fontSize:20}}>{step<0?'‹':'›'}</Text></Pressable>)}<Pressable accessibilityRole="button" accessibilityLabel={monthLabel+'、今月に戻る'} onPress={()=>onChangeMonth(wishMonthKey())} style={{minHeight:44,justifyContent:'center'}}><Text style={{color:textPrimary,fontSize:13}}>{monthLabel}</Text></Pressable></> : <Text style={{color:textPrimary,fontSize:13}}>{monthLabel}</Text>}
+              <Pressable testID="wish-history-card" accessibilityRole="button" onPress={()=>{setHistoryMonthKey(undefined);setHistoryOpen(true);}} style={{marginLeft:'auto',minHeight:44,paddingHorizontal:8,justifyContent:'center'}}><Text style={{color:accent,fontSize:12}}>過去を見る ›</Text></Pressable>
+            </View>
+            <View testID="wish-management-card" style={[{gap:4},glass&&{...glass.surfaces.quiet,borderWidth:0,borderRadius:12,paddingHorizontal:8}]}>
+              <View style={{flexDirection:'row',flexWrap:'wrap',alignItems:'center',gap:8}}><Text style={{color:textPrimary,fontSize:18,fontWeight:'600',flexGrow:1}}>叶えたいこと</Text>{vision&&planTier==='premium'&&<View testID="wish-mode-control" accessibilityRole="radiogroup" style={{flexDirection:'row',borderRadius:10,borderWidth:1,borderColor:border,backgroundColor:subtleSurface,overflow:'hidden'}}>{(['board','compact'] as const).map(mode=><Pressable key={mode} accessibilityRole="radio" accessibilityLabel={mode==='board'?'ビジョンボード':'コンパクト'} accessibilityState={{selected:cardMode===mode}} onPress={()=>{void vision.commit(s=>({...s,visionBoard:{...s.visionBoard!,preferredCardMode:mode}})).catch(e=>Alert.alert('保存できませんでした',String(e)));}} style={{minHeight:44,minWidth:44,alignItems:'center',justifyContent:'center',backgroundColor:cardMode===mode?accent:'transparent'}}><Text accessible={false} style={{fontSize:19,color:cardMode===mode?(rawDesignMode==='chic'&&palette?palette.onAccent:isDark?theme.colors.screenBackground:'#FFFFFF'):textSecondary}}>{mode==='board'?'▧':'☷'}</Text></Pressable>)}</View>}</View>
+              <View style={{flexDirection:'row',flexWrap:'wrap',alignItems:'center',gap:4}}>
+                <Text testID="wish-list-counts" style={{color:textSecondary,fontSize:12,lineHeight:20,flexGrow:1}}>夢 {state.wishes.length}件　行動 {state.actions.length}件</Text>
+                {onAIShare&&<Pressable testID="wish-ai-share" accessibilityRole="button" accessibilityLabel="AIに共有" onPress={()=>onAIShare(selectedWish?.id)} style={{minHeight:44,minWidth:44,paddingHorizontal:8,justifyContent:'center'}}><Text style={{color:accent,fontSize:12}}>AIに共有</Text></Pressable>}
+                <Pressable accessibilityRole="button" accessibilityLabel="叶えたいことを追加" onPress={()=>openWishEditor()} style={{minHeight:44,minWidth:44,paddingHorizontal:10,justifyContent:'center'}}><Text style={{color:accent,fontSize:14}}>＋追加</Text></Pressable>
+
+              </View>
+            </View>
+            {wishes.length>1&&<View testID="wish-page-indicators" style={[{flexDirection:'row',alignItems:'center',justifyContent:'center',gap:12},glass&&{...glass.surfaces.quiet,borderWidth:0,borderRadius:10}]}>
+              <Pressable accessibilityRole="button" accessibilityLabel="前の夢" disabled={selectedWishIndex===0} onPress={()=>{setHeroMenuOpen(false);setSelectedWishIndex(index=>Math.max(0,index-1));}} style={{minHeight:44,minWidth:44,justifyContent:'center',alignItems:'center',opacity:selectedWishIndex===0?.4:1}}><Text style={{color:accent}}>‹</Text></Pressable>
+              <Text accessibilityLiveRegion="polite" style={{color:textSecondary,fontSize:12}}>{selectedWishIndex+1} / {wishes.length}</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel="次の夢" disabled={selectedWishIndex===wishes.length-1} onPress={()=>{setHeroMenuOpen(false);setSelectedWishIndex(index=>Math.min(wishes.length-1,index+1));}} style={{minHeight:44,minWidth:44,justifyContent:'center',alignItems:'center',opacity:selectedWishIndex===wishes.length-1?.4:1}}><Text style={{color:accent}}>›</Text></Pressable>
+            </View>}
+          </>}
           {wishes.length > 0 ? <>
             <ScrollView
-              horizontal={cardMode==='board'}
+              ref={pagerRef}
+              testID="wish-pager"
+              horizontal={horizontalCards}
+              directionalLockEnabled
+              pagingEnabled={!before}
+              scrollEnabled={wishes.length > 1 || !horizontalCards}
+              onLayout={!before ? event => { const width = event.nativeEvent.layout.width; if (width > 0) setMeasuredPagerWidth(current => current === width ? current : width); } : undefined}
               nestedScrollEnabled
               showsHorizontalScrollIndicator={false}
               decelerationRate="fast"
               snapToAlignment="start"
-              snapToInterval={cardMode==='board'?wishSnapInterval:undefined}
+              snapToInterval={horizontalCards?wishSnapInterval:undefined}
               disableIntervalMomentum
               contentContainerStyle={{ paddingTop: 12, paddingBottom: 2 }}
-              style={[styles.wishPager, { width: cardMode==='board'?wishPagerWidth:'100%' }]}
+              style={[styles.wishPager, { width: before && cardMode==='board'?wishPagerWidth:'100%' }]}
               onMomentumScrollEnd={(event) => {
                 const width = Math.max(1, wishSnapInterval);
                 setHeroMenuOpen(false);
-                setSelectedWishIndex(Math.round(event.nativeEvent.contentOffset.x / width));
+                if (horizontalCards) setSelectedWishIndex(Math.max(0, Math.min(wishes.length - 1, Math.round(event.nativeEvent.contentOffset.x / width))));
               }}
             >
               {wishes.map((wish, index) => {
                 const wishActions = actions.filter((action) => action.wishId === wish.id);
                 const wishProgress = calculateWishProgress({ ...state, wishes: [wish], actions: wishActions });
-                const isSelected = cardMode==='compact'||index === selectedWishIndex;
+                const isSelected = !horizontalCards || index === selectedWishIndex;
                 const ideal=vision?.state.idealPhotos[visionWishKey(vision.monthKey,wish.id)];
-                return <View key={wish.id} style={[styles.wishCardPage, { width: cardMode==='board'?wishCardWidth:'100%', marginBottom:cardMode==='compact'?12:0, marginRight: cardMode==='compact'||index === wishes.length - 1 ? 0 : wishCardGap }]}>
+                return <View key={wish.id} accessibilityElementsHidden={!isSelected} importantForAccessibility={isSelected?'auto':'no-hide-descendants'} style={[styles.wishCardPage, { flexShrink: 0, width: horizontalCards?wishCardWidth:'100%', marginBottom:!horizontalCards?12:0, marginRight: !horizontalCards||index === wishes.length - 1 ? 0 : wishCardGap }]}>
                   <View style={[styles.wishCard, { backgroundColor: surface, borderColor: border }, !isSelected && styles.wishCardCompact]}>
                     {(!polished||!mono)&&<WishDecoration designMode={rawDesignMode} accent={accent} compact />}
                     {ideal&&cardMode==='board'&&<View style={{height:polished?Math.min(240,wishCardWidth*2/3):180}}><VisionPhotoView photo={{...ideal,uri:ideal.thumbnailUri??ideal.uri}} designMode={rawDesignMode} chicPalette={palette}/></View>}
@@ -552,13 +549,8 @@ export function WishScreen({ vision, onChangeMonth, designMode: rawDesignMode, c
                 </View>;
               })}
             </ScrollView>
-            {wishes.length > 1 && cardMode==='board' ? <View testID="wish-page-indicators" style={styles.pageIndicators}>{wishes.map((wish, index) => <View key={wish.id} style={[styles.pageIndicator, { backgroundColor: index === selectedWishIndex ? accent : border }]} />)}</View> : null}
+            {before && wishes.length > 1 && cardMode==='board' ? <View testID="wish-page-indicators" style={styles.pageIndicators}>{wishes.map((wish, index) => <View key={wish.id} style={[styles.pageIndicator, { backgroundColor: index === selectedWishIndex ? accent : border }]} />)}</View> : null}
           </> : <View style={[styles.emptyWish, { backgroundColor: surface, borderColor: border }]}><Text style={[styles.emptyWishText, isDark && styles.darkReadableCopy, { color: textSecondary }]}>叶えたいことを追加しよう</Text><Pressable accessibilityRole="button" style={{ alignSelf: 'flex-start', minHeight: 44, paddingHorizontal: 16, borderRadius: 12, backgroundColor: subtleSurface, justifyContent: 'center', borderWidth: 1, borderColor: border }} onPress={() => openWishEditor()}><Text style={[styles.lightAction, { color: accent }]}>＋ 追加する</Text></Pressable></View>}
-          <View testID="wish-affirmation-card" style={[styles.visionSection, { borderColor: border, backgroundColor: surface }]}>
-            <View style={styles.sectionHeaderInline}><View><Text style={[styles.visionSectionTitle, { color: textPrimary }]}>今月の言葉</Text><Text style={[styles.sectionSubtitle, isDark && styles.darkReadableMeta, { color: textSecondary }]}>自分に届ける言葉</Text></View></View>
-            {planTier === 'premium' ? <AffirmationSettingsCard affirmations={affirmations} customTexts={affirmationCustomTexts} designMode={rawDesignMode} chicPalette={palette} planTier={planTier} onPremium={onPremium ?? (() => undefined)} onSave={onSaveAffirmation} onDelete={onDeleteAffirmation} onSaveCustomText={onSaveAffirmationCustomText} onDeleteCustomText={onDeleteAffirmationCustomText} styles={styles} compact /> : <Pressable style={[styles.quietFeatureRow, { minHeight: 32, paddingVertical: 0 }]} onPress={() => onPremium?.('affirmation')}><Text style={[styles.lightAction, { color: accent }]}>Premiumで設定 ›</Text></Pressable>}
-          </View>
-          <Pressable testID="wish-history-card" accessibilityRole="button" style={[styles.historyLinkRow, { borderColor: border, backgroundColor: surface }]} onPress={() => { setHistoryMonthKey(undefined); setHistoryOpen(true); }}><View style={{ flex: 1, paddingRight: 12 }}><Text style={[styles.historyLinkTitle, { color: textPrimary }]}>過去を見る</Text><Text style={[styles.historyLinkHint, isDark && styles.darkReadableCopy, { color: textSecondary }]}>これまでの願いと一歩を振り返る</Text></View><Text style={[styles.itemChevron, { color: textSecondary }]}>›</Text></Pressable>
           </>}
         </ScrollView>
         <RewardedAccessModal
@@ -615,24 +607,9 @@ const styles = StyleSheet.create({
   pageHeaderTitle: { fontSize: 20, fontWeight: '700' },
   pageHeaderLink: { fontSize: 12, fontWeight: '600' },
   topVisual: { minHeight: 190, borderRadius: 24, borderWidth: 1, overflow: 'visible', position: 'relative' },
-  topVisualImage: { ...StyleSheet.absoluteFillObject, borderRadius: 24 },
-  topVisualVeil: { ...StyleSheet.absoluteFillObject, borderRadius: 24 },
-  topVisualContent: { flex: 1, padding: 20, gap: 7 },
-  topVisualContentWithActions: { flexDirection: 'row', gap: 12 },
-  topVisualCopy: { flex: 1, minWidth: 0, gap: 7 },
-  topVisualActions: { flexShrink: 0, alignItems: 'center', gap: 8 },
-  topVisualDecorationSlot: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center' },
   topVisualDecorationInFlow: { position: 'relative', top: undefined, right: undefined },
-  topVisualTitleWrap: { flexGrow: 1, flexShrink: 0 },
-  topVisualMonth: { fontSize: 11, fontWeight: '800', letterSpacing: 0.5 },
-  topVisualTitle: { fontSize: 20, fontWeight: '900' },
   // Keep the Wish title prominent without overwhelming the cover image.
   // Two-line truncation and the existing veil/shadow remain unchanged.
-  topVisualGoal: { fontSize: 22, lineHeight: 29, fontWeight: '700', marginTop: 8 },
-  topVisualTextOnImage: { textShadowColor: 'rgba(0,0,0,0.55)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 3 },
-  topVisualHint: { fontSize: 13, lineHeight: 20, fontWeight: '800', marginTop: 2 },
-  topVisualEdit: { position: 'absolute', right: 16, bottom: 14 },
-  topVisualEditText: { fontSize: 11, fontWeight: '900' },
   heroBoard: { borderRadius: 24, borderWidth: 1, padding: 18, gap: 12 },
   heroBoardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   heroBoardEyebrow: { fontSize: 11, fontWeight: '700', letterSpacing: 0.4 },
@@ -664,14 +641,6 @@ const styles = StyleSheet.create({
   wishCardSection: { borderTopWidth: 1, paddingTop: 16, gap: 10 },
   wishCardSectionTitle: { fontSize: 13, fontWeight: '700' },
   wishCardProgress: { borderTopWidth: 1, paddingTop: 12, gap: 7 },
-  topImagePositionRow: { width: '100%', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
-  topImageSettingRow: { minHeight: 38, alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 7 },
-  topImageSettingText: { fontSize: 11, fontWeight: '800' },
-  topImageSettingChevron: { fontSize: 17, lineHeight: 18, fontWeight: '400' },
-  titlePositionControl: { flexShrink: 1, width: '46%', minWidth: 140, maxWidth: 180, minHeight: 38, flexDirection: 'row', alignItems: 'stretch', borderWidth: 1, borderRadius: 11, overflow: 'hidden' },
-  titlePositionLabel: { flexShrink: 0, fontSize: 10, fontWeight: '800' },
-  titlePositionOption: { flex: 1, minHeight: 36, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
-  titlePositionOptionText: { fontSize: 12, fontWeight: '900' },
   goalInline: { minHeight: 38, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   goalInlineText: { flex: 1, fontSize: 12, lineHeight: 18, fontWeight: '700' },
   goalInlineAction: { fontSize: 11, fontWeight: '900' },
@@ -684,10 +653,6 @@ const styles = StyleSheet.create({
   historyLinkTitle: { fontSize: 14, fontWeight: '900' },
   historyLinkHint: { fontSize: 11, fontWeight: '700', marginTop: 3 },
   goalSheet: { borderRadius: 20, borderWidth: 1, padding: 16, gap: 10 },
-  topImageLink: { minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: 1, paddingVertical: 8 },
-  topImageLinkCopy: { flex: 1, gap: 2 },
-  topImageLinkTitle: { fontSize: 13, fontWeight: '900' },
-  topImageLinkHint: { fontSize: 10, fontWeight: '700' },
   visionHero: { paddingTop: 10, paddingBottom: 20, borderBottomWidth: 1 },
   visionEyebrow: { fontSize: 12, fontWeight: '900', marginBottom: 8 },
   visionHeroText: { fontSize: 28, lineHeight: 36, fontWeight: '900', letterSpacing: 0.2 },
