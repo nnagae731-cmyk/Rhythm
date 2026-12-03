@@ -492,7 +492,7 @@ test.each([['earned',true],['cancelled',false]])('本番Appで広告 %s 後の�
  require('react-native').AppState.currentState='active';
  await storage.clear();await saveRhythmState({tasks:[{id:'ad-grant',title:'広告確認準備',done:false,category:'その他',priority:'中',bucket:'now'}],designMode:'chic',chicPattern:'dot'});
  await storage.setItem('rhythm-store-entitlements-v1',JSON.stringify({version:1,premium:{checkedAt:Date.now(),grants:[]},design:{checkedAt:Date.now(),active:false}}));
- await saveRewardedAccessState({...DEFAULT_REWARDED_ACCESS_STATE,premiumDesignTrial:{used:true,designId:null,expiresAt:null}});
+ await saveRewardedAccessState({...DEFAULT_REWARDED_ACCESS_STATE,premiumDesign:{progress:1,unlockedUntil:null},premiumDesignTrial:{used:true,designId:null,expiresAt:null}});
  await storage.setItem(ONBOARDING_STORAGE_KEY,JSON.stringify({version:1,completed:{intro:'2026-01-01',todo:'2026-01-01'},firstRunStage:'done'}));
  ads.RewardedAd.createForAdRequest.mockImplementation(()=>{const listeners={};return {addAdEventListener:(event,cb)=>{listeners[event]=cb;return ()=>{}},load:()=>Promise.resolve().then(()=>listeners.loaded()),show:()=>{if(earned)listeners.earned();listeners.closed();return Promise.resolve()}}});
  const alert=jest.spyOn(Alert,'alert').mockImplementation(()=>{});const App=require('../App').default;const view=render(<App/>);await waitFor(()=>expect(view.getAllByText('広告確認準備').length).toBeGreaterThan(0),{timeout:7000});dismissTomorrowPrompt(view);

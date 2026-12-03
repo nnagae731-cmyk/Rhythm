@@ -1,4 +1,6 @@
 jest.mock('@react-native-community/datetimepicker',()=>()=>null);
+jest.mock('@react-native-async-storage/async-storage',()=>require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
+jest.mock('expo-av',()=>({Audio:{}}));
 const React=require('react');
 const {render,fireEvent,cleanup,waitFor}=require('@testing-library/react-native');
 const {OnboardingCarousel}=require('../features/onboarding/OnboardingCarousel');

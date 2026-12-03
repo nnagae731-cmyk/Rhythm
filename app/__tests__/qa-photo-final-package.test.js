@@ -28,47 +28,47 @@ const photos = () => ({ placement: 'background', imageUri: 'file:///background',
 beforeEach(async () => { await storage.clear(); });
 afterEach(() => { cleanup(); jest.restoreAllMocks(); });
 
-test('同じ枠の1回でサンプル、2回でその枠の自分画像72時間。閉じるだけの付与経路はない', () => {
+test('入口共通の2回で全写真72時間。閉じるだけの付与経路はない', () => {
   const one = applyEarnedReward(base(), receipt('one', 'photoFocus'));
-  expect(canUsePhotoKind(one, 'sample', 'focus', now)).toBe(true);
+  expect(canUsePhotoKind(one, 'sample', 'focus', now)).toBe(false);
   expect(canUsePhotoKind(one, 'personal', 'focus', now)).toBe(false);
   expect(photoRewardProgress(one, 'personal', 'focus', now)).toEqual({ current: 1, required: 2 });
   expect(applyEarnedReward(one, receipt('one', 'photoFocus'))).toBe(one);
   const two = applyEarnedReward(one, receipt('two', 'photoFocus'));
-  expect(two.photoAccessByTarget.focus.personalUnlockedUntil).toBe('2026-11-30T00:00:00.000Z');
+  expect(two.premiumDesign.unlockedUntil).toBe('2026-11-30T00:00:00.000Z');
   expect(canUsePhotoKind(two, 'personal', 'focus', now)).toBe(true);
-  expect(photoAccessLabel(two, false, 'focus', now)).toBe('この枠の自分の画像：残り3日');
+  expect(photoAccessLabel(two, false, 'focus', now)).toBe('デザイン・写真全体：残り3日');
   const expiry = new Date('2026-11-30T00:00:00Z');
   expect(canUsePhotoKind(two, 'personal', 'focus', expiry)).toBe(false);
-  expect(canUsePhotoKind(two, 'sample', 'focus', expiry)).toBe(true);
+  expect(canUsePhotoKind(two, 'sample', 'focus', expiry)).toBe(false);
   expect(photoRewardProgress(two, 'personal', 'focus', expiry)).toEqual({ current: 0, required: 2 });
   const three = applyEarnedReward(two, receipt('three', 'photoFocus', expiry.toISOString()));
   expect(canUsePhotoKind(three, 'personal', 'focus', expiry)).toBe(false);
   const four = applyEarnedReward(three, receipt('four', 'photoFocus', expiry.toISOString()));
-  expect(four.photoAccessByTarget.focus.personalUnlockedUntil).toBe('2026-12-03T00:00:00.000Z');
+  expect(four.premiumDesign.unlockedUntil).toBe('2026-12-03T00:00:00.000Z');
 });
 
-test('旧永久解放・枠数やDesign広告/無料試着では写真利用権を付与しない', () => {
+test('Design広告の期限内は写真全体に共通、旧枠数とTrialは保存する', () => {
   const old = normalizeRewardedAccessState({ ...base(), photoCustomization: { topExtraSlotsUnlocked: 5, backgroundUnlocked: true, focusUnlocked: true }, premiumDesign: { unlockedUntil: '2099-01-01T00:00:00Z' }, premiumDesignTrial: { used: true, designId: 'photo', expiresAt: '2099-01-01T00:00:00Z' } });
-  expect(canUsePhotoKind(old, 'sample', 'focus', now)).toBe(false); expect(canUsePhotoKind(old, 'personal', 'focus', now)).toBe(false);
+  expect(canUsePhotoKind(old, 'sample', 'focus', now)).toBe(true); expect(canUsePhotoKind(old, 'personal', 'focus', now)).toBe(true);
   expect(photoAccessLabel(old, true, 'focus', now)).toBe('購入済み・期限なし');
 });
 
-test.each(['home', 'timeline', 'analysis', 'wish', 'background', 'focus'])('各枠の解放は他の全枠から独立する: %s', target => {
+test.each(['home', 'timeline', 'analysis', 'wish', 'background', 'focus'])('どの枠の2回でも他の全枠を解放する: %s', target => {
   const featureId = target === 'background' ? 'photoBackground' : target === 'focus' ? 'photoFocus' : 'photoTop';
   const one = applyEarnedReward(base(), { ...receipt('one', featureId), photoTarget: target });
   const two = applyEarnedReward(one, { ...receipt('two', featureId), photoTarget: target });
   for (const other of ['home', 'timeline', 'analysis', 'wish', 'background', 'focus']) {
-    expect(canUsePhotoKind(two, 'sample', other, now)).toBe(other === target);
-    expect(canUsePhotoKind(two, 'personal', other, now)).toBe(other === target);
+    expect(canUsePhotoKind(two, 'sample', other, now)).toBe(true);
+    expect(canUsePhotoKind(two, 'personal', other, now)).toBe(true);
   }
 });
 
-test('誤った共通解放は移植せず、対象不明/不一致の写真receiptも他枠へ付与しない', () => {
+test('古い未使用共通フィールドは無効、報酬は入口の対象枠に依存しない', () => {
   const old = { ...base(), photoAccess: { sampleUnlocked: true, personalProgress: 1, personalUnlockedUntil: '2099-01-01T00:00:00Z' } };
   for (const target of ['home', 'timeline', 'analysis', 'wish', 'background', 'focus']) expect(canUsePhotoKind(old, 'personal', target, now)).toBe(false);
-  expect(() => applyEarnedReward(old, { ...receipt('missing'), photoTarget: undefined })).toThrow('対象枠');
-  expect(() => applyEarnedReward(old, { ...receipt('mismatch', 'photoFocus'), photoTarget: 'home' })).toThrow('対象枠');
+  expect(applyEarnedReward(old, { ...receipt('missing'), photoTarget: undefined }).premiumDesign.progress).toBe(1);
+  expect(applyEarnedReward(old, { ...receipt('mismatch', 'photoFocus'), photoTarget: 'home' }).premiumDesign.progress).toBe(1);
 });
 
 test('期限切れでは表示用コピーだけを隠し、URIとcropを破壊せず再解放で復帰する', () => {
@@ -89,8 +89,8 @@ test('2回目の報酬保存失敗後もreceiptから復旧し、再起動・重
   await expect(recoverEarnedReward(await loadRewardedAccessState())).rejects.toThrow('disk full');
   storage.setItem.mockImplementation(original);
   const restored = await recoverEarnedReward(await loadRewardedAccessState());
-  expect(restored.photoAccessByTarget.focus.personalUnlockedUntil).toBe('2026-11-30T00:00:00.000Z');
-  expect((await recoverEarnedReward(await loadRewardedAccessState())).photoAccessByTarget.focus).toEqual(restored.photoAccessByTarget.focus);
+  expect(restored.premiumDesign.unlockedUntil).toBe('2026-11-30T00:00:00.000Z');
+  expect((await recoverEarnedReward(await loadRewardedAccessState())).premiumDesign).toEqual(restored.premiumDesign);
 });
 
 test.each(['home', 'timeline', 'analysis', 'wish'])('トップ解除は選択中の参照だけを解除し他枠・背景・cropを保持する: %s', target => {

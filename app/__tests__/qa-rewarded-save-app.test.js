@@ -24,7 +24,7 @@ beforeEach(async()=>{
  process.env.EXPO_PUBLIC_RHYTHM_PLAN='free';await storage.clear();ads.RewardedAd.createForAdRequest.mockClear();
  await storage.setItem('rhythm-store-entitlements-v1',JSON.stringify({version:1,premium:{checkedAt:Date.now(),grants:[]},design:{checkedAt:Date.now(),active:false}}));
  await saveRhythmState({tasks:[{id:'earned-save',title:'報酬保存の読込目印',done:false,category:'その他',priority:'中',bucket:'now'}],designMode:'chic',chicPattern:'dot'});
- await saveRewardedAccessState({...DEFAULT_REWARDED_ACCESS_STATE,premiumDesignTrial:{used:true,designId:null,expiresAt:null}});
+ await saveRewardedAccessState({...DEFAULT_REWARDED_ACCESS_STATE,premiumDesign:{progress:1,unlockedUntil:null},premiumDesignTrial:{used:true,designId:null,expiresAt:null}});
  await storage.setItem(ONBOARDING_STORAGE_KEY,JSON.stringify({version:1,completed:{intro:'2026-01-01',todo:'2026-01-01'},firstRunStage:'done'}));
  jest.spyOn(Alert,'alert').mockImplementation(()=>{});
  ads.RewardedAd.createForAdRequest.mockImplementation(()=>{const listeners={};return{addAdEventListener:(event,cb)=>{listeners[event]=cb;return()=>{}},load:()=>Promise.resolve().then(()=>listeners.loaded()),show:()=>{listeners.earned();listeners.closed();return Promise.resolve()}}});

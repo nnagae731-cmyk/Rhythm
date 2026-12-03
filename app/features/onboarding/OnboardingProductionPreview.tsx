@@ -3,18 +3,13 @@ import { Image, View } from 'react-native';
 import { TodayWinStrip } from '../../components/TodayWinStrip';
 import { DailyScheduleTimeline } from '../../components/ScheduleCalendar';
 import { HistoryScreen } from '../../screens/HistoryScreen';
-import { DesignAppliedPreview } from '../../screens/SettingsScreen';
 import { AchievementVessel } from '../../components/AchievementVessel';
 import { CalendarMarkPicker } from '../../components/CalendarMarkPicker';
-import { ChicPatternDecor } from '../../components/PatternDecor';
-import { BThemeRibbonDecoration } from '../../components/BThemeRibbonDecoration';
-import { CThemeRibbonDecoration } from '../../components/CThemeRibbonDecoration';
 import { styles } from '../../styles/appStyles';
-import { getThemeTokens, getChicCheckColor, type ChicCheckColor, type ChicThemePalette, type DesignMode, type ChicPattern } from '../../theme';
+import { getThemeTokens, type ChicCheckColor, type ChicThemePalette, type DesignMode, type ChicPattern } from '../../theme';
 import { dateKey, formatLiveTime } from '../schedule/dateTimeUtils';
-import { getChicPatternVisual, getNightSkyPalette } from '../design/designVisuals';
-import { designFloralAssets } from '../design/designAssets';
 import { OnboardingVisionPreview } from './OnboardingVisionPreview';
+import { CustomizationShowcase } from './CustomizationShowcase';
 import type { IntroCardId } from './onboardingSteps';
 import type { Task } from '../../types';
 const noop = () => undefined;
@@ -37,9 +32,6 @@ export function OnboardingProductionPreview({ id, designMode, chicPalette, chicP
   ]} externalEvents={[]} now={now} designMode={designMode} chicPalette={chicPalette} planTier="premium" onEditTask={noop} onEditPlan={noop} visibleStartHour={9} visibleEndHour={12} /></View>;
   if (id === 'vision') return <OnboardingVisionPreview designMode={designMode} palette={chicPalette.id} />;
   if (id === 'records') return <View pointerEvents="none" style={{ height: 460, overflow: 'hidden' }}><HistoryScreen previewMode previewJournal tasks={tasks} wishMonths={{ [day.slice(0,7)]: { wishes: [], actions: [], review: {}, reviews: [{ id: 'intro-sample-journal', date: day, shortNote: '自分のペースで、一歩進めた。', photo: sea.uri, photos: [sea.uri] }] } }} calendarMarks={{}} onSetCalendarMark={noop} recoveryHistory={[]} focusSessions={[]} departureCheckIns={[]} departurePlans={[]} behaviorEvents={[]} completionIcon="✓" designMode={designMode} chicPattern={chicPattern} chicPalette={chicPalette} planTier="premium" onPremium={noop} onSaveTemplate={noop} onRestore={noop} onSaveDailyReview={noop} onSaveMonthlyReflectionCard={noop} onUpdateReview={noop} onDeleteReview={noop} styles={styles} helpers={{ dateKey, formatLiveTime, getThemeTokens }} components={{ AchievementVessel, CalendarMarkPicker }} /></View>;
-  if (id === 'customize') {
-    const c = getThemeTokens(designMode, chicPalette.id).colors;
-    return <DesignAppliedPreview showcase showcaseBackground={designFloralAssets.floral.source} tab="chic" selectedMode="chic" designMode={designMode} monoAppearance={designMode === 'dark' ? 'dark' : 'light'} monoPattern="plain" chicPattern="floral" chicCheckColor={chicCheckColor} chicPalette={chicPalette} photoTheme={{ placement: 'background' }} colors={{ background:c.screenBackground,surface:c.surface,border:c.border,text:c.primaryText,muted:c.secondaryText,accent:c.primaryAccent,soft:c.softAccent,onAccent:designMode==='dark'?c.screenBackground:'#FFFFFF' }} styles={styles} helpers={{getThemeTokens,getChicPatternVisual,getChicCheckColor,getNightSkyPalette}} components={{ChicPatternDecor,BThemeRibbonDecoration,CThemeRibbonDecoration}} />;
-  }
+  if (id === 'customize') return <CustomizationShowcase initialMode={designMode} palette={chicPalette} />;
   return null;
 }

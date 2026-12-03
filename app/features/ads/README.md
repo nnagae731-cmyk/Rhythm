@@ -1,5 +1,11 @@
 # Rhythm Rewarded Ads
 
+## 2026-12-03 デザイン・写真の広告解放統一（実機承認待ち）
+
+最新承認仕様：premiumDesign / premiumDesignTrialExpired / photoTop / photoBackground / photoFocusは共通2回。入口をまたぐ視聴を合算し、2回目のEARNED時刻から72時間、全有料柄（monoのルーズリーフ/シックを含む）とアプリ内の全トップ/背景/集中写真を利用できる。サンプルも新規解放は同じ2回・72時間。変更や適用先変更で再視聴・期限延長しない。Widget写真、Wish、カレンダー等の広告条件は対象外。
+
+同じ保存キー/versionを維持しpremiumDesign.progressを後方互換で追加。旧写真の途中1回は最大1回を引継ぎ、旧個人写真の2回解放は保存済み期限の最大値を共通期限へ引継ぐ（再起算なし）。旧サンプルの無期限権利は該当枠の既得権として維持。receiptのEARNED限定・保存キュー・再試行・二重付与防止は既存処理を再利用。Premium/買い切り/24時間試用/SDK/同意/Nativeは変更しない。以下の「枠ごと」「広告1回」の記述は旧仕様。
+
 ## 2026-12-02 Phase 3残項目：Native生成設定変更承認済み
 
 既存SDKの`delayAppMeasurementInit: true`を動的`app.config.js`のDevelopment/Production両分岐へ追加。iOSのGADDelayAppMeasurementInit=trueをExpo introspectionで確認。広告ID/同意JS/報酬/Premium/Production新広告無効は維持。既存IPAへの反映と実計測開始時刻は次回承認Build後の実機QAであり、Buildは未実施。ATT/SDK/依存の追加なし。以下の12/1時点の承認待ちは過去の記録。詳細 `docs/release-quality-phase4.md`。

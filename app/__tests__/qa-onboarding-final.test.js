@@ -17,7 +17,7 @@ afterEach(()=>{cleanup();jest.restoreAllMocks();});
 test('five value-led cards retain production preview IDs and accurate Free conditions',()=>{
  expect(INTRO_CARDS.map(c=>c.id)).toEqual(['today','schedule','vision','records','customize']);
  expect(INTRO_CARDS.map(c=>c.title.replace(/\n/g,''))).toEqual(['毎日を、自分のペースで','もう、時間に追われない','叶えたいことを、少しずつ現実に','今日の頑張りを、ちゃんと残す','毎日使うものだから、私らしく']);
- expect(INTRO_CARDS[2].premiumNote).toContain('無料でも');
+ expect(INTRO_CARDS[2].premiumNote).toMatch(/無料.*ハート14枚.*背景6種類.*Premium.*背景17種類/);
  expect(Object.keys(GUIDE_POLICIES).sort()).toEqual(Object.keys(ONBOARDING_STEPS).sort());
 });
 test('legacy key, completion dates and photo hint survive added guide receipts',async()=>{

@@ -52,11 +52,13 @@ test('写真が既にあるユーザーには出さない。起動準備中にre
   expect(view.queryByText('写真を設定')).toBeNull();
 });
 
-test('紹介スライドの枚数・順序はそのまま、デザイン紹介に静的カメラと一文のみ追加', () => {
+test('紹介スライドの順序とカメラ案内を保ち、現在のデザイン試着を操作可能にする', () => {
   expect(INTRO_CARDS.map(card => card.id)).toEqual(['today', 'schedule', 'vision', 'records', 'customize']);
   const card = INTRO_CARDS.find(item => item.id === 'customize');
-  expect(card.description).toContain('カメラのボタンから、いつでも好きな写真に変えられます');
+  // The approved onboarding now explains Photo as independent customization.
+  expect(card.description).toBe('好きな柄や色、大切な写真で、毎日開きたくなる手帳に。monoにもdesignにも、写真を添えられます。');
   const view = render(<OnboardingCarousel visible cards={[card]} onDismiss={jest.fn()} renderStep={() => <Text>既存の本番プレビュー</Text>} />);
   expect(view.getByTestId('onboarding-photo-camera-badge')).toBeTruthy();
-  expect(view.getByTestId('onboarding-design-preview').props.pointerEvents).toBe('none');
+  expect(view.getByTestId('onboarding-design-preview').props.pointerEvents).toBeUndefined();
+  expect(view.getByText('既存の本番プレビュー')).toBeTruthy();
 });

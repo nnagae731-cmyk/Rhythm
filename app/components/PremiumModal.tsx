@@ -1,5 +1,9 @@
 import React, { useContext, useEffect, useRef, useState } from 'react';
 import {CalendarImportPreview} from './CalendarImportPreview';
+import {ProductNavigation} from './ProductNavigation';
+import {PremiumPlanComparison} from './PremiumPlanComparison';
+import { OnboardingVisionPreview } from '../features/onboarding/OnboardingVisionPreview';
+import { CustomizationShowcase } from '../features/onboarding/CustomizationShowcase';
 import { Alert, LayoutChangeEvent, Linking, Modal, Platform, Pressable, ScrollView, SafeAreaView, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Line, Path, Rect } from 'react-native-svg';
 import { ChicThemePalette, DesignMode } from '../theme';
@@ -115,9 +119,9 @@ const PREMIUM_GUIDE_FEATURES: Array<{ id: PremiumGuideFeatureId; kind: PremiumPr
   { id: 'history', kind: 'history', title: '詳細な履歴・検索', description: '過去の完了タスクや記録を、検索とカレンダーから詳しく確認できます。' },
   { id: 'recovery', kind: 'recovery', title: '遅れた時の立て直し', description: '遅れた時に、今すぐ出発・到着予定の変更・遅れる連絡から次の行動を選べます。' },
   { id: 'templates', kind: 'templates', title: 'タスクひな型', description: '一度作ったタスクのカテゴリ・優先度・通知設定をひな型として保存し、次回の登録を簡単にします。' },
-  { id: 'wish', kind: 'wish', title: '叶えたいこと・Vision', description: '叶えるための一歩と、叶えた写真をひとつの作品へ。写真・切り抜き・完成演出は無料でも利用できます。Premiumは全10方式、写真中心の表示、登録・保存作品数が無制限。同時に制作できるのは1作品です。' },
+  { id: 'wish', kind: 'wish', title: '叶えたいこと・Vision', description: '叶えるための一歩と、叶えた写真をひとつの作品へ。写真・切り抜き・完成演出は無料でも利用できます。無料はハート14枚・1作品・背景6種類、Premiumは4形状・背景17種類・写真中心の表示・登録と保存作品数が無制限。背景と演出はテーマ・プランに応じて自動決定し、作品作成後は固定されます。同時に制作できるのは1作品です。' },
   { id: 'affirmation', kind: 'affirmation', title: '好きな言葉を、選んだ時間に届ける', description: '自分で書いたアファメーションを毎日指定時刻に通知。忙しい日も、自分の軸へ静かに戻れます。' },
-  { id: 'photo_design', kind: 'photo_design', title: '好きな見た目を、いつでも。', description: '花柄・チェック・ドット・写真を、RhythmPaceの画面に合わせて楽しめます。デザインカスタマイズは対象の見た目を開放する買い切り商品で、プレミアムにも含まれます。価格はStoreKitの表示に従います。' },
+  { id: 'photo_design', kind: 'photo_design', title: '好きな見た目を、いつでも。', description: '花柄・チェック・ドット・写真を、RhythmPaceの画面に合わせて楽しめます。基本のmono・designは無料。Premiumでは対象の柄や写真を広告・期限なしで利用できます。' },
 ];
 
 export type PremiumFeatureIconName = 'timer' | 'journal' | 'calendarChart' | 'calendarSync' | 'pin' | 'bell' | 'bellSparkle' | 'chart' | 'analyticsBars' | 'historyTrend' | 'calendarList' | 'search' | 'copy' | 'target' | 'pathCheck' | 'quote' | 'messageSparkle' | 'refresh' | 'palette' | 'swatches' | 'pattern' | 'mic' | 'widget' | 'sparkle' | 'info';
@@ -154,44 +158,11 @@ const PREMIUM_FEATURE_DIFFS: Partial<Record<PremiumGuideFeatureId, { free: strin
   history: { free: '基本の履歴のみ', premium: '履歴を検索・詳しく確認' },
   recovery: { free: '利用できません', premium: '遅れた予定を立て直す' },
   templates: { free: '通常のひな型を利用', premium: '設定ごと保存して再利用' },
-  wish: { free: '月5件無料・行動は無制限', premium: '全形状・作品数無制限' },
+  wish: { free: '月5件無料・行動無制限・ハート14枚', premium: '4形状・背景17種類・作品数無制限' },
   affirmation: { free: '利用できません', premium: '好きな言葉を指定時刻に通知' },
   photo_design: { free: 'Trial・広告・買い切りで一部利用', premium: '対象の柄・写真を広告・期限なしで利用' },
 };
 
-const PREMIUM_COMPARISON_ROWS: Array<{ label: string; free: '○' | '△' | '×'; premium: '○' | '△' | '×'; note?: string }> = [
-  { label: '基本のToDo・予定管理', free: '○', premium: '○' },
-  { label: 'バナー・全画面広告の非表示', free: '×', premium: '○', note: 'Premiumは広告なし。Freeでも1・2件の登録や完了操作に全画面広告は表示しません' },
-  { label: '月間カレンダー', free: '○', premium: '○' },
-  { label: '共有グループへの参加・統合表示', free: '○', premium: '○', note: '招待からの参加は無料。所有・参加を合わせて最大5グループ' },
-  { label: '共有グループの作成・運営', free: '△', premium: '○', note: 'Free・デザイン買い切りは所有1個、Premiumは所有5個まで。利用権終了後も既存グループは利用できます' },
-  { label: '基本の集中タイム', free: '○', premium: '○' },
-  { label: 'ウィジェット', free: '△', premium: '○', note: `Freeは${WIDGET_ACCESSIBLE_COUNTS.free}種類。プレミアムは${WIDGET_ACCESSIBLE_COUNTS.premium}種類すべて` },
-  { label: 'ライブアクティビティ', free: '△', premium: '○', note: 'Freeは基本表示。プレミアムはタスク・チェックリスト操作や自動切替に対応' },
-  { label: '音声入力', free: '△', premium: '○', note: 'Freeは1日5回＋広告で追加' },
-  { label: '今日の記録', free: '×', premium: '○' },
-  { label: '今月を振り返る', free: '×', premium: '○' },
-  { label: 'カレンダー取り込み', free: '△', premium: '○', note: 'Freeは広告1回で1予定' },
-  { label: '出発時刻指定・基本カウントダウン', free: '○', premium: '○', note: '到着からの逆算・高度な通知・立て直しはPremium。共有グループへの参加は無料です' },
-  { label: '詳細な履歴・検索', free: '×', premium: '○' },
-  { label: '叶えたいこと', free: '△', premium: '○', note: '月5件まで無料、6件目から広告1回。行動は無制限。Premiumは登録・作品数無制限' },
-  { label: '選べるデザイン・写真', free: '△', premium: '○', note: 'Trial・広告・買い切りで利用可' },
-  { label: 'アファメーション', free: '×', premium: '○' },
-];
-
-function PremiumComparison({ styles, primaryText, secondaryText, border, surfaceSoft, accent }: { styles: any; primaryText: string; secondaryText: string; border: string; surfaceSoft: string; accent: string }) {
-  return <View style={[styles.premiumComparison, { borderTopColor: border }]}>
-    <Text style={[styles.premiumSectionTitle, { color: primaryText }]}>無料版 / プレミアム</Text>
-    <Text style={[styles.premiumSectionCopy, { color: secondaryText }]}>使える範囲の違いをまとめています。</Text>
-    <View style={[styles.premiumComparisonHeader, { borderBottomColor: border }]}><Text style={[styles.premiumComparisonLabel, { color: secondaryText }]}>機能</Text><Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} style={[styles.premiumComparisonCell, { color: secondaryText }]}>無料版</Text><Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} style={[styles.premiumComparisonCell, { color: accent }]}>プレミアム</Text></View>
-    {PREMIUM_COMPARISON_ROWS.map((row) => <View key={row.label} style={[styles.premiumComparisonRow, { borderBottomColor: border }]}>
-      <View style={styles.premiumComparisonLabelWrap}><Text style={[styles.premiumComparisonLabel, { color: primaryText }]}>{row.label}</Text>{row.note && <Text style={[styles.premiumComparisonNote, { color: secondaryText }]}>{row.note}</Text>}</View>
-      <Text style={[styles.premiumComparisonCell, { color: row.free === '×' ? secondaryText : primaryText }]}>{row.free}</Text>
-      <Text style={[styles.premiumComparisonCell, { color: row.premium === '×' ? secondaryText : accent }]}>{row.premium}</Text>
-    </View>)}
-    <View style={[styles.premiumComparisonLegend, { backgroundColor: surfaceSoft }]}><Text style={[styles.premiumComparisonLegendText, { color: secondaryText }]}>○ 利用できます　△ 一部制限・広告・お試し　× プレミアム限定</Text></View>
-  </View>;
-}
 
 function LegacyPreviewFallback({ kind, styles }: { kind: PremiumPreviewKind; styles: any }) {
   if (kind === 'widget') return <View style={styles.premiumPreview}><Text style={styles.previewImageLabel}>ホーム画面のウィジェット</Text><View style={styles.previewTemplateSource}><Text style={styles.previewTemplateTitle}>今日のTODO　25分</Text><Text style={styles.previewTemplateMeta}>今日のタスク　・　集中モード中</Text><Text style={styles.previewTemplateMeta}>次の予定　18:00</Text></View><Text style={styles.previewTemplateReady}>プレミアムなら{WIDGET_ACCESSIBLE_COUNTS.premium}種類すべてを利用できます</Text></View>;
@@ -302,7 +273,7 @@ function PremiumFeatureDiff({ kind, styles, primaryText, secondaryText, accent, 
 function PremiumFeatureDetail({ icon, kind, title, description, designMode, chicPalette, styles, renderReadOnlyPreview, surface, surfaceSoft, border, primaryText, secondaryText, accentColor }: { icon: PremiumFeatureIconName; kind: PremiumPreviewKind; title: string; description: string; designMode: DesignMode; chicPalette?: ChicThemePalette; styles: any; renderReadOnlyPreview?: (kind: PremiumPreviewKind) => React.ReactNode; surface: string; surfaceSoft: string; border: string; primaryText: string; secondaryText: string; accentColor: string }) {
   const previewStyles = designMode === 'dark' ? { ...styles, ...darkPreviewStyleOverrides } : styles;
   return <View style={styles.premiumFeatureBlock}>
-    <PremiumPreviewViewport key={`${kind}-${designMode}`} styles={styles} surface={surface} border={border}>{kind==='calendar'?<CalendarImportPreview designMode={designMode} chicPalette={chicPalette}/>:renderReadOnlyPreview?.(kind) ?? <LegacyPreviewFallback kind={kind} styles={previewStyles} />}</PremiumPreviewViewport>
+    <PremiumPreviewViewport key={`${kind}-${designMode}`} styles={styles} surface={surface} border={border}>{kind==='calendar'?<CalendarImportPreview designMode={designMode} chicPalette={chicPalette}/>:kind==='wish'?<OnboardingVisionPreview designMode={designMode} palette={chicPalette?.id}/>:kind==='photo_design'?<CustomizationShowcase interactive={false} initialMode={designMode} palette={chicPalette}/>:renderReadOnlyPreview?.(kind) ?? <LegacyPreviewFallback kind={kind} styles={previewStyles} />}</PremiumPreviewViewport>
     <View style={[styles.premiumFeatureTextPlate, { paddingHorizontal: 0, paddingTop: 16 }]}><View style={styles.premiumDetailHeading}><PremiumFeatureIcon name={icon} color={accentColor} /><Text style={[styles.premiumFeatureTitle, { color: primaryText }]}>{title}</Text></View><Text style={[styles.premiumFeatureDescription, { color: secondaryText }]}>{description}</Text><PremiumFeatureDiff kind={kind} styles={styles} primaryText={primaryText} secondaryText={secondaryText} accent={accentColor} border={border} surfaceSoft={surfaceSoft} /></View>
   </View>;
 }
@@ -398,13 +369,14 @@ export function PremiumModal({ visible, initialFeatureId, designMode, chicPalett
           {!comparisonOpen && (purchaseOpen ? <Pressable accessibilityRole="button" accessibilityLabel="プレミアム購入画面から戻る" hitSlop={10} style={styles.premiumHeaderClose} onPress={() => { setPurchaseOpen(false); setPurchaseStatus('idle'); }}><Text style={[styles.premiumCloseButtonText, { color: accentStrong }]}>戻る</Text></Pressable> : <Pressable accessibilityRole="button" accessibilityLabel="プレミアム案内を閉じる" hitSlop={10} style={styles.premiumHeaderClose} onPress={onClose}><Text style={[styles.premiumHeaderCloseText, { color: accentStrong }]}>×</Text></Pressable>)}
         </View></>}
 
+        <ProductNavigation selected="premium" onShop={onOpenDesignCustomize} accent={accent} text={secondaryText} border={theme.colors.border}/>
         {!revised&&!purchaseOpen && <View style={styles.premiumTopActions}><Pressable accessibilityRole="button" style={[styles.premiumTopCta, { backgroundColor: accent }]} onPress={() => setPurchaseOpen(true)}><Text style={[styles.premiumTopCtaText, { color: accentText }]}>{planTier === 'premium' ? 'プレミアム利用中' : 'プレミアムを始める'}</Text></Pressable><Pressable accessibilityRole="button" style={styles.premiumComparisonLink} onPress={() => setComparisonOpen(true)}><Text style={[styles.premiumComparisonLinkText, { color: accentStrong }]}>無料版との違いを見る</Text></Pressable></View>}
         {purchaseOpen ? <ScrollView style={styles.premiumCarouselArea} contentContainerStyle={styles.premiumModalScroll} showsVerticalScrollIndicator={false} nestedScrollEnabled keyboardShouldPersistTaps="handled">
           <View style={[styles.premiumPurchasePanel, { backgroundColor: surface, borderColor: accent }]}>
             <Text style={[styles.premiumPurchaseTitle, { color: primaryText }]}>プレミアムを始める</Text>
             <Text style={[styles.premiumPurchaseCopy, { color: secondaryText }]}>時間管理も、叶えたいことも。毎日のRhythmを、もっと自分らしく。</Text>
             <View style={[styles.premiumPurchaseBenefits,{borderColor:theme.colors.border}]}>
-             {['到着から逆算・高度な通知・立て直し','Vision全10方式・Wish登録と保存作品数が無制限','今日の記録・振り返り・詳細分析','広告なし・マイひな型・音声入力の回数無制限','対象デザイン・写真カスタマイズ'].map(text=><Text key={text} style={[styles.premiumPurchaseBenefit,{color:primaryText}]}>{text}</Text>)}
+             {['到着から逆算・高度な通知・立て直し','Vision4形状・背景17種類・Wish登録と保存作品数が無制限','今日の記録・振り返り・詳細分析','広告なし・マイひな型・音声入力の回数無制限','対象デザイン・写真カスタマイズ'].map(text=><Text key={text} style={[styles.premiumPurchaseBenefit,{color:primaryText}]}>{text}</Text>)}
             </View>
             <Text style={[styles.premiumPlanHeading, { color: primaryText }]}>プランを選択</Text>
             {(['annual', 'monthly'] as const).map((plan) => {
@@ -443,7 +415,7 @@ export function PremiumModal({ visible, initialFeatureId, designMode, chicPalett
           </View>
           <Pressable style={styles.premiumTextLink} onPress={onClose}><Text style={[styles.premiumTextLinkText, { color: accentStrong }]}>閉じる</Text></Pressable>
         </ScrollView> : <ScrollView style={styles.premiumCarouselArea} contentContainerStyle={styles.premiumModalScroll} showsVerticalScrollIndicator={false} nestedScrollEnabled keyboardShouldPersistTaps="handled">
-          {revised?<><PremiumStory designMode={designMode} palette={chicPalette?.id} colors={{...theme.colors,primaryText,secondaryText,primaryAccent:accent,surface,border:chicPalette?.border??theme.colors.border}}/><PremiumValueNavigation selectedFeature={selectedFeature.id} onSelect={setSelectedFeatureId} colors={{...theme.colors,primaryText,secondaryText,primaryAccent:accent,surface,border:chicPalette?.border??theme.colors.border}}/></>:<>          <View style={{ paddingHorizontal: 4, paddingVertical: 12 }}>
+          {revised?<><PremiumStory colors={{...theme.colors,primaryText,secondaryText,primaryAccent:accent,surface,border:chicPalette?.border??theme.colors.border}}/><Pressable testID="premium-inline-comparison" accessibilityRole="button" accessibilityLabel="無料版とPremiumを比較" onPress={()=>setComparisonOpen(true)} style={{minHeight:64,flexDirection:'row',alignItems:'center',gap:10,padding:12,marginVertical:8,borderWidth:1,borderColor:theme.colors.border,borderRadius:12,backgroundColor:surfaceSoft}}><Svg width={22} height={22} viewBox="0 0 24 24" accessible={false}><Rect x="2" y="4" width="8" height="16" rx="2" stroke={accent} fill="none"/><Rect x="14" y="4" width="8" height="16" rx="2" stroke={accent} fill="none"/></Svg><View style={{flex:1}}><Text style={{color:primaryText,fontSize:14,lineHeight:22,fontWeight:'600'}}>無料版とPremiumを比較</Text><Text style={{color:secondaryText,fontSize:12,lineHeight:20}}>使える機能・利用上限の違い</Text></View><Text accessible={false} style={{color:accent,fontSize:22}}>›</Text></Pressable><PremiumValueNavigation selectedFeature={selectedFeature.id} onSelect={setSelectedFeatureId} colors={{...theme.colors,primaryText,secondaryText,primaryAccent:accent,surface,border:chicPalette?.border??theme.colors.border}}/></>:<>          <View style={{ paddingHorizontal: 4, paddingVertical: 12 }}>
             <Text accessibilityRole="header" style={{ color: primaryText, fontSize: 17, fontWeight: '800' }}>毎日の達成が、ご褒美になる。</Text>
             <Text style={{ color: secondaryText, fontSize: 13, lineHeight: 21, marginTop: 6 }}>個人ToDoを完了するたびに、テーマカラーに合った特別なアニメーション。その日のToDoとルーティンをすべて完了すると、1日1回のセレモニーでお祝いします。</Text>
             <Text style={{ color: secondaryText, fontSize: 12, lineHeight: 19, marginTop: 4 }}>特別な演出はPremium限定です。基本の達成表示と瓶への蓄積は無料でも利用できます。全完了セレモニーはiCloudアカウントを確認できる場合に再生します。</Text>
@@ -457,14 +429,14 @@ export function PremiumModal({ visible, initialFeatureId, designMode, chicPalett
           <View key={`premium-feature-stage-${selectedFeature.id}-${designMode}`} style={styles.premiumFeatureStage}>
             <PremiumFeatureDetail icon={PREMIUM_FEATURE_ICONS[selectedFeature.id]} kind={selectedFeature.kind} title={selectedFeature.title} description={selectedFeature.description} designMode={designMode} chicPalette={chicPalette} styles={styles} renderReadOnlyPreview={renderReadOnlyPreview} surface={surface} surfaceSoft={surfaceSoft} border={theme.colors.border} primaryText={primaryText} secondaryText={secondaryText} accentColor={accent} />
           </View>
-          {selectedFeature.id === 'photo_design' && onOpenDesignCustomize ? <Pressable accessibilityRole="button" style={styles.premiumTextLink} onPress={onOpenDesignCustomize}><Text style={[styles.premiumTextLinkText, { color: accentStrong }]}>デザインカスタマイズを見る</Text></Pressable> : null}
+
           {!revised&&planTier !== 'premium' && <Pressable accessibilityRole="button" style={[styles.premiumBottomCta, { backgroundColor: accent }]} onPress={() => setPurchaseOpen(true)}><Text style={[styles.premiumBottomCtaText, { color: accentText }]}>プレミアムを始める</Text></Pressable>}
           <Pressable style={styles.premiumTextLink} onPress={onClose}><Text style={[styles.premiumTextLinkText, { color: accentStrong }]}>Rhythmに戻る</Text></Pressable>
           {revised&&<View style={{flexDirection:'row',flexWrap:'wrap',justifyContent:'center',gap:14}}><Pressable accessibilityRole="link" style={{minHeight:44,justifyContent:'center'}} onPress={()=>openLegalLink(TERMS_OF_USE_URL)}><Text style={{color:secondaryText,fontSize:12}}>利用規約</Text></Pressable><Pressable accessibilityRole="link" style={{minHeight:44,justifyContent:'center'}} onPress={()=>openLegalLink(PRIVACY_POLICY_URL)}><Text style={{color:secondaryText,fontSize:12}}>プライバシーポリシー</Text></Pressable></View>}
         </ScrollView>}
-        {revised&&!purchaseOpen&&<View testID="premium-plan-footer" style={{borderTopWidth:1,borderColor:theme.colors.border,paddingTop:10,paddingBottom:4}}><Text style={{color:secondaryText,fontSize:13,lineHeight:21,textAlign:'center'}}>{productStatus==='loading'?'App Storeの価格を確認中…':productStatus==='ready'&&selectedProduct?`${selectedPlan==='annual'?'年額':'月額'} ${selectedProduct.displayPrice} / ${selectedProduct.periodLabel}`:'価格はApp Storeの商品情報取得後に表示します'}</Text><Pressable accessibilityRole="button" onPress={()=>setPurchaseOpen(true)} style={[styles.premiumPurchaseButton,{marginTop:8,backgroundColor:accent}]}><Text style={[styles.premiumPurchaseButtonText,{color:accentText}]}>{planTier==='premium'?'プレミアム利用中':'プレミアムを始める'}</Text></Pressable><View style={{flexDirection:'row',flexWrap:'wrap',justifyContent:'space-evenly'}}><Pressable accessibilityRole="button" onPress={()=>setComparisonOpen(true)} style={{minHeight:44,justifyContent:'center'}}><Text style={{color:secondaryText,fontSize:12}}>無料版との違いを見る</Text></Pressable><Pressable accessibilityRole="button" disabled={storeBusy || purchaseStatus === 'processing'} accessibilityState={{disabled:storeBusy || purchaseStatus === 'processing'}} onPress={()=>{if(storeBusy)return;if(onRestorePurchase)onRestorePurchase();else setPurchaseStatus('unavailable');}} style={{minHeight:44,justifyContent:'center'}}><Text style={{color:secondaryText,fontSize:12}}>購入を復元</Text></Pressable></View></View>}
+        {revised&&!purchaseOpen&&<View testID="premium-plan-footer" style={{borderTopWidth:1,borderColor:theme.colors.border,paddingTop:10,paddingBottom:4}}><Text style={{color:secondaryText,fontSize:13,lineHeight:21,textAlign:'center'}}>{productStatus==='loading'?'App Storeの価格を確認中…':productStatus==='ready'&&selectedProduct?`${selectedPlan==='annual'?'年額':'月額'} ${selectedProduct.displayPrice} / ${selectedProduct.periodLabel}`:'価格はApp Storeの商品情報取得後に表示します'}</Text><Pressable accessibilityRole="button" onPress={()=>setPurchaseOpen(true)} style={[styles.premiumPurchaseButton,{marginTop:8,backgroundColor:accent}]}><Text style={[styles.premiumPurchaseButtonText,{color:accentText}]}>{planTier==='premium'?'プレミアム利用中':'プレミアムを始める'}</Text></Pressable><View style={{flexDirection:'row',flexWrap:'wrap',justifyContent:'space-evenly'}}><Pressable accessibilityRole="button" disabled={storeBusy || purchaseStatus === 'processing'} accessibilityState={{disabled:storeBusy || purchaseStatus === 'processing'}} onPress={()=>{if(storeBusy)return;if(onRestorePurchase)onRestorePurchase();else setPurchaseStatus('unavailable');}} style={{minHeight:44,justifyContent:'center'}}><Text style={{color:secondaryText,fontSize:12}}>購入を復元</Text></Pressable></View></View>}
         </ContentRoot>
-        {comparisonOpen && <View accessibilityViewIsModal style={[StyleSheet.absoluteFill, { zIndex: 20, justifyContent: 'center', alignItems: 'center', backgroundColor: 'rgba(20, 24, 34, 0.34)' }]}><Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={() => setComparisonOpen(false)} /><View style={[styles.premiumComparisonSheet, { backgroundColor: theme.colors.screenBackground, borderColor: theme.colors.border }]}><View style={styles.modalHandle} /><View style={styles.premiumComparisonSheetHeader}><View style={{ flex: 1 }}><Text style={[styles.premiumSectionTitle, { color: primaryText }]}>Freeとの違い</Text><Text style={[styles.premiumSectionCopy, { color: secondaryText }]}>プレミアムで広がる機能を確認できます。</Text></View><Pressable accessibilityRole="button" accessibilityLabel="比較を閉じる" hitSlop={10} onPress={() => setComparisonOpen(false)} style={styles.premiumHeaderClose}><Text style={[styles.premiumHeaderCloseText, { color: accentStrong }]}>×</Text></Pressable></View><ScrollView style={{ flex: 1 }} contentContainerStyle={styles.premiumComparisonSheetScroll} showsVerticalScrollIndicator={false} nestedScrollEnabled keyboardShouldPersistTaps="handled"><PremiumComparison styles={styles} primaryText={primaryText} secondaryText={secondaryText} border={theme.colors.border} surfaceSoft={surfaceSoft} accent={accent} /><Pressable accessibilityRole="button" style={[styles.premiumBottomCta, { backgroundColor: accent }]} onPress={() => { setComparisonOpen(false); setPurchaseOpen(true); }}><Text style={[styles.premiumBottomCtaText, { color: accentText }]}>プレミアムを始める</Text></Pressable></ScrollView></View></View>}
+        {comparisonOpen && <View accessibilityViewIsModal style={[StyleSheet.absoluteFill, { zIndex: 20, justifyContent: 'center', alignItems: 'center', backgroundColor: 'rgba(20, 24, 34, 0.34)' }]}><Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={() => setComparisonOpen(false)} /><View style={[styles.premiumComparisonSheet, { backgroundColor: theme.colors.screenBackground, borderColor: theme.colors.border }]}><View style={styles.modalHandle} /><View style={styles.premiumComparisonSheetHeader}><View style={{ flex: 1 }}><Text style={[styles.premiumSectionTitle, { color: primaryText }]}>プラン比較</Text><Text style={[styles.premiumSectionCopy, { color: secondaryText }]}>プレミアムで広がる機能を確認できます。</Text></View><Pressable accessibilityRole="button" accessibilityLabel="比較を閉じる" hitSlop={10} onPress={() => setComparisonOpen(false)} style={styles.premiumHeaderClose}><Text style={[styles.premiumHeaderCloseText, { color: accentStrong }]}>×</Text></Pressable></View><PremiumPlanComparison primaryText={primaryText} secondaryText={secondaryText} border={theme.colors.border} surfaceSoft={surfaceSoft} accent={accent} /><Pressable accessibilityRole="button" style={[styles.premiumBottomCta, { backgroundColor: accent }]} onPress={() => { setComparisonOpen(false); setPurchaseOpen(true); }}><Text style={[styles.premiumBottomCtaText, { color: accentText }]}>プレミアムを始める</Text></Pressable></View></View>}
       </View>
     </View>
   </Modal>;

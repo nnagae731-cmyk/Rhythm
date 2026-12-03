@@ -22,6 +22,9 @@ export type AffirmationSettingsProps = {
   onDeleteCustomText: (id: string) => void;
   styles: any;
   compact?: boolean;
+  /** Wish-only, design without a background photo; presentation only. */
+  wishDesignPaper?: boolean;
+  wishJournal?: boolean;
   previewMode?: boolean;
   /** Isolated comparison host only; never persisted. */
   previewPreviousLayout?: boolean;
@@ -38,7 +41,7 @@ function clockToDate(time: string) {
   return value;
 }
 
-export function AffirmationSettingsCard({ affirmations, customTexts, designMode, chicPalette, planTier, onPremium, onSave, onDelete, onSaveCustomText, onDeleteCustomText, styles, compact = false, previewMode = false, previewPreviousLayout = false }: AffirmationSettingsProps) {
+export function AffirmationSettingsCard({ affirmations, customTexts, designMode, chicPalette, planTier, onPremium, onSave, onDelete, onSaveCustomText, onDeleteCustomText, styles, compact = false, previewMode = false, previewPreviousLayout = false, wishDesignPaper = false, wishJournal = false }: AffirmationSettingsProps) {
   const [sheetOpen, setSheetOpen] = useState(false);
   const savingRef = useRef(false);
   const [saving, setSaving] = useState(false);
@@ -100,7 +103,7 @@ export function AffirmationSettingsCard({ affirmations, customTexts, designMode,
   };
   const beginEdit = (item: Affirmation) => { draftIdRef.current = item.id; setSaveError(''); setEditingId(item.id); setText(item.text); setTime(item.time); setEnabled(item.enabled); setTemplateId(item.templateId); setEditingCustomId(item.customTextId); setSheetOpen(true); };
 
-  return <AffirmationPresentation {...{affirmations,customTexts,designMode,chicPalette,planTier,onPremium,onSave,onDelete,onSaveCustomText,onDeleteCustomText,styles,compact,previewMode,previewPreviousLayout}} sheetOpen={sheetOpen} limit={MAX_AFFIRMATIONS} editor={{
+  return <AffirmationPresentation {...{affirmations,customTexts,designMode,chicPalette,planTier,onPremium,onSave,onDelete,onSaveCustomText,onDeleteCustomText,styles,compact,previewMode,previewPreviousLayout,wishDesignPaper,wishJournal}} sheetOpen={sheetOpen} limit={MAX_AFFIRMATIONS} editor={{
     text,time,enabled,customDraft,editingId,editingCustomId,category,saving,error:saveError,
     setText:value=>{setText(value);setTemplateId(undefined);},setEnabled,setCustomDraft,setCategory,
     toggleTime:()=>setShowTimePicker(value=>!value),chooseTemplate,chooseCustom,

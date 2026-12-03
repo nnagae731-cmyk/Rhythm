@@ -1,5 +1,7 @@
 # Rhythm Feature Onboarding
 
+2026-12-03 公開前UI第1段階の最新版は `docs/release-ui-stage1.md`。5枚/保存/GUIDEは維持し、Vision紹介を本体ArtworkBoardのハート14へ、カスタマイズ紹介を実TodayWinStripへ。初回デザインだけ任意の非保存提案とスクロール/終了領域の整理。無料6/Premium17背景の説明を更新。第2段階以降は未着手、実機承認待ち。
+
 2026-12-01最終調整。正本は [最終仕様・GUIDE条件一覧](../../../docs/onboarding-guide-final.md)。過去の7枚/長い自動ツアー/「次に実装」の記述は現仕様ではない。
 
 ## 初回フロー

@@ -13,8 +13,10 @@ export const CEREMONY_SUB_MESSAGE = '一日おつかれさま。';
 export function ceremonyLayout(width: number, height: number, mono: boolean, fontScale = 1) {
   const messageHeight = 88 * fontScale + 12 + 28 * fontScale;
   const messageY = Math.max(84, Math.min(height * 0.65, height - messageHeight - 28));
-  const scale = Math.max(0.8, Math.min(mono ? 2.6 : 3.64, (width - 48) / 82, Math.max(78, messageY - 100) / 78));
-  const center = Math.max(78, Math.min(height * 0.36, messageY - 78 * scale / 2 - 20));
+  // Ceremony only: reserve the flying jewel above the mouth as well as the glass.
+  const flightHeadroom = mono ? 0 : 34, topGap = mono ? 0 : 60;
+  const scale = Math.max(0.8, Math.min(mono ? 2.6 : 3.64, (width - 48) / 82, mono ? Math.max(78, messageY - 100) / 78 : Math.max(78, messageY - topGap - 20) / (78 + flightHeadroom)));
+  const center = Math.max(mono ? 78 : topGap + (39 + flightHeadroom) * scale, Math.min(height * 0.36, messageY - 78 * scale / 2 - 20));
   return { scale, messageY, centerX: width / 2 - 41, centerY: center - 39 };
 }
 

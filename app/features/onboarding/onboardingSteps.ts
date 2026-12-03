@@ -94,14 +94,14 @@ export const INTRO_CARDS: IntroCard[] = [
   {
     id: 'schedule',
     title: 'もう、\n時間に追われない',
-    description: '予定に合わせて、準備と出発を一緒に。遅れた日も、次の一歩を見つけられます。',
+    description: '予定に合わせて行動を始め、余裕を持って出発。遅れた日も、次の一歩を見つけられます。',
     premiumNote: '到着から逆算・高度な準備サポートはPremium対象です。',
   },
   {
     id: 'vision',
     title: '叶えたいことを、\n少しずつ現実に',
     description: '理想を写真で眺めて、今日できる一歩へ。叶えた瞬間が、自分だけの作品になります。',
-    premiumNote: '無料でも写真とハート14枚の作品を楽しめます。表示はサンプルです。',
+    premiumNote: '無料はハート14枚・1作品・背景6種類。Premiumは4形状・作品数無制限・背景17種類。表示はサンプルです。',
   },
   {
     id: 'records',
@@ -112,7 +112,7 @@ export const INTRO_CARDS: IntroCard[] = [
   {
     id: 'customize',
     title: '毎日使うものだから、\n私らしく',
-    description: '好きな柄や色、大切な写真で、毎日開きたくなる手帳に。カメラのボタンから、いつでも好きな写真に変えられます。',
+    description: '好きな柄や色、大切な写真で、毎日開きたくなる手帳に。monoにもdesignにも、写真を添えられます。',
     premiumNote: '試着は無料。一部の正式利用は体験・広告・購入の対象です。',
   },
 ];

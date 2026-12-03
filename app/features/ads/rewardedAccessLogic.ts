@@ -40,6 +40,11 @@ export function isPremiumDesignUnlocked(
   );
 }
 
+/** Old slot progress remains usable, but never adds up duplicate slot balances. */
+export function designRewardProgress(state: RewardedAccessState, now = new Date()) {
+  return { current: isPremiumDesignUnlocked(state, now) ? 2 : Math.min(1, Math.max(0, state.premiumDesign.progress ?? Math.max(0, ...Object.values(state.photoAccessByTarget ?? {}).map(slot => slot?.personalProgress ?? 0)))), required: REWARDED_AD_RULES.premiumDesign.adsRequired };
+}
+
 export function canCreateWish(
   state: RewardedAccessState,
 ): boolean {

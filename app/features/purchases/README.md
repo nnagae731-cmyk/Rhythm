@@ -1,5 +1,11 @@
 # StoreKit / Phase 2
 
+2026-12-03 プラン比較を冒頭直下へ移動し、8カテゴリー/32項目の3列・具体的上限・固定列見出しへ再構成。固定価格/購入/復元、承認済み紹介・機能実画面は維持。monoのルーズリーフ/シックは最新指示で買い切り/広告/お試しも対象、途中の限定判定案を撤回しApp/premiumAccessは作業前SHAと一致。最終関連100件/型/diffPASS、途中停止した全件と撤回案exportは最終検証に採用しない。通常設定への展開/実機承認は待機。docs/shop-plan-final.md。
+
+2026-12-03 Premium冒頭のみ最終調整：大型コピー/3行説明/冒頭CustomizationShowcaseをコンパクト紹介へ置換。「✧ Premium」「もっと自由に、もっと便利に。」「広告を非表示/機能の拡張/デザインの充実」。既存権利/広告除外/対象柄・写真利用条件と照合。商品タブ/カテゴリー・機能実画面/比較/固定価格購入復元/ショップ/StoreKit・SKU・権利は不変。関連4 suites/78 tests（対象別最終合算）/型/diffPASS。preview8118とMetro8086配信確認、ブラウザ目視/iPhoneは未確認。UIのみで全件/export省略、Build/commit/push/依存なし。
+
+2026-12-03 商品UIのみ再構成：Premium/デザインショップの固定タブ、全面比較、利用条件を整理。SKU/取得/権限/mutex/購入/復元は未変更。実価格ready前は販売価格として見せない。既存コールバックとnative onDismiss受渡しを再利用。関連8 suites/145 tests・型/diff PASS、Sandbox実機は未確認。docs/premium-design-shop.md。
+
 現行SDKは `expo-iap@3.3.1`、同梱podspecのOpenIAP Apple指定は1.3.5。更新・Native変更なし。
 
 - `useRhythmStoreKit.ts`: 既存商品ID、StoreKit価格/intro offer、SDKイベント/finishTransaction、購入UI接続。

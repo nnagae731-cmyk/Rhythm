@@ -1,8 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { PhotoThemePhotoTarget, WidgetType } from '../../types';
 import { REWARDED_AD_RULES, type RewardedFeatureId } from './rewardedAccess';
-import { rewardPhotoTarget } from '../photo/photoAccess';
-import { addHours } from './rewardedAccessLogic';
+import { addHours, designRewardProgress, isPremiumDesignUnlocked } from './rewardedAccessLogic';
 import { grantSharedImport } from './sharedCalendarImportAccess';
 import { EARNED_REWARD_STORAGE_KEY, REWARD_STORAGE_PROBE_KEY, isRewardedAccessLoadFailure, saveRewardedAccessState, type RewardedAccessState } from './rewardedAccessStorage';
 
@@ -32,18 +31,18 @@ export function applyEarnedReward(base: RewardedAccessState, receipt: EarnedRewa
     // Retired purchase requirement; preserve any legacy balance, never request another ad.
     case 'wishActionCreate': next = base; break;
     case 'premiumDesign':
-    case 'premiumDesignTrialExpired': next = { ...base, premiumDesign: { unlockedUntil: addHours(earnedAt, REWARDED_AD_RULES.premiumDesign.unlockDurationHours) } }; break;
-    case 'calendarImport': next = { ...base, calendarImportCredits: base.calendarImportCredits + 1 }; break;
+    case 'premiumDesignTrialExpired':
     case 'photoTop':
     case 'photoBackground':
     case 'photoFocus': {
-      const target = rewardPhotoTarget(receipt);
-      if (!target) throw new Error('視聴済み写真広告の対象枠を確認できません。記録は保持しています。');
-      const previous = base.photoAccessByTarget?.[target];
-      const reached = (previous?.personalProgress ?? 0) + 1 >= 2;
-      next = { ...base, photoAccessByTarget: { ...base.photoAccessByTarget, [target]: { sampleUnlocked: true, personalProgress: reached ? 0 : 1, personalUnlockedUntil: reached ? addHours(earnedAt, REWARDED_AD_RULES.photoTop.unlockDurationHours) : previous?.personalUnlockedUntil ?? null } } };
+      // Every entry spends the same two-ad balance. Existing receipts remain
+      // idempotent, and changing a design never starts or extends the clock.
+      if (isPremiumDesignUnlocked(base, earnedAt)) break;
+      const reached = designRewardProgress(base, earnedAt).current + 1 >= REWARDED_AD_RULES.premiumDesign.adsRequired;
+      next = { ...base, premiumDesign: { progress: reached ? 0 : 1, unlockedUntil: reached ? addHours(earnedAt, REWARDED_AD_RULES.premiumDesign.unlockDurationHours) : base.premiumDesign.unlockedUntil } };
       break;
     }
+    case 'calendarImport': next = { ...base, calendarImportCredits: base.calendarImportCredits + 1 }; break;
     case 'widgetPhoto':
       if (!receipt.widgetType) throw new Error('写真を使うWidgetを確認できません。');
       next = { ...base, widgetPhotoCustomization: { widgetType: receipt.widgetType, unlockedAt: receipt.earnedAt, expiresAt: addHours(earnedAt, 24 * REWARDED_AD_RULES.widgetPhoto.unlockDurationDays) } };

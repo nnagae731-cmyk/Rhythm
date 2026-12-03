@@ -14,7 +14,7 @@ export const REWARDED_AD_RULES = {
 
   premiumDesign: {
     label: 'プレミアデザイン',
-    adsRequired: 1,
+    adsRequired: 2,
     unlockDurationHours: 72,
   },
 
@@ -32,28 +32,28 @@ export const REWARDED_AD_RULES = {
 
   premiumDesignTrialExpired: {
     label: 'プレミアデザインを3日間使う',
-    adsRequired: 1,
+    adsRequired: 2,
     unlockDurationHours: 72,
   },
 
   photoTop: {
     label: '写真カスタマイズ・トップ画',
     adsRequired: 2,
-    sampleAdsRequired: 1,
+    sampleAdsRequired: 2,
     unlockDurationHours: 72,
   },
 
   photoBackground: {
     label: '写真カスタマイズ・背景',
     adsRequired: 2,
-    sampleAdsRequired: 1,
+    sampleAdsRequired: 2,
     unlockDurationHours: 72,
   },
 
   photoFocus: {
     label: '写真カスタマイズ・集中タイマー',
     adsRequired: 2,
-    sampleAdsRequired: 1,
+    sampleAdsRequired: 2,
     unlockDurationHours: 72,
   },
 

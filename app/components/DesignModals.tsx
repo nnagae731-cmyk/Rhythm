@@ -1,4 +1,7 @@
 import React, { useEffect, useState } from 'react';
+import { Header } from './Header';
+import { BottomNav, getBottomNavTopOffset } from './BottomNav';
+import { PhotoGlassProvider, getPhotoGlassTokens } from './PhotoGlass';
 import { AnalysisScreen } from '../AnalysisScreen';
 import { WishScreen } from '../WishScreen';
 import { BThemeRibbonDecoration } from './BThemeRibbonDecoration';
@@ -146,13 +149,17 @@ export function DesignPreviewModal({ visible, initialPattern, initialMode = 'chi
 
 export function DesignTrialExpiredModal({ visible, trialAvailable = false, designMode, chicPalette, onClose, onDismiss, onPremium, onTrial, onReward }: { visible: boolean; trialAvailable?: boolean; designMode: DesignMode; chicPalette?: ChicThemePalette; onClose: () => void; onDismiss?: () => void; onPremium: () => void; onTrial: () => void; onReward: () => void }) {
   const colors = chicPalette && designMode === 'chic' ? { surface: chicPalette.cardSurface, border: chicPalette.border, text: chicPalette.textPrimary, muted: chicPalette.textSecondary, accent: chicPalette.accent, onAccent: chicPalette.onAccent } : (() => { const theme = getThemeTokens(designMode).colors; return { surface: theme.surface, border: theme.border, text: theme.primaryText, muted: theme.secondaryText, accent: theme.primaryAccent, onAccent: designMode === 'dark' ? theme.screenBackground : '#FFFFFF' }; })();
-  return <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} onDismiss={onDismiss}><Pressable style={designPreviewStyles.backdrop} onPress={onClose}><Pressable style={[designPreviewStyles.sheet, { backgroundColor: colors.surface, borderColor: colors.border }]} onPress={(event) => event.stopPropagation()}><ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={designPreviewStyles.trialSheetContent}><Text style={[designPreviewStyles.eyebrow, { color: colors.accent }]}>デザインカスタマイズ</Text><Text style={[designPreviewStyles.title, { color: colors.text }]}>{trialAvailable ? '24時間無料で試してみますか？' : 'デザインの利用期限が終了しました'}</Text><Text style={[designPreviewStyles.copy, { color: colors.muted }]}>{trialAvailable ? '広告なしで24時間、今試着しているデザインを使えます。' : '広告を1回見ると、デザインを3日間使えます。写真の解放条件は「写真を添える」で確認できます。購入すると期限なく利用できます。'}</Text>{trialAvailable ? <Pressable style={[designPreviewStyles.primaryButton, designPreviewStyles.trialActionButton, { backgroundColor: colors.accent }]} onPress={onTrial}><Text style={[designPreviewStyles.primaryButtonText, { color: colors.onAccent }]}>24時間無料で使う</Text></Pressable> : <Pressable style={[designPreviewStyles.primaryButton, designPreviewStyles.trialActionButton, { backgroundColor: colors.accent }]} onPress={onReward}><Text style={[designPreviewStyles.primaryButtonText, { color: colors.onAccent }]}>広告を見て3日間使う</Text></Pressable>}<Pressable style={[designPreviewStyles.secondaryButton, designPreviewStyles.trialActionButton, { borderColor: colors.border }]} onPress={onPremium}><Text style={[designPreviewStyles.secondaryButtonText, { color: colors.accent }]}>デザインカスタマイズを購入</Text></Pressable><Pressable style={designPreviewStyles.textButton} onPress={onClose}><Text style={[designPreviewStyles.textButtonText, { color: colors.muted }]}>あとで</Text></Pressable></ScrollView></Pressable></Pressable></Modal>;
+  return <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} onDismiss={onDismiss}><Pressable style={designPreviewStyles.backdrop} onPress={onClose}><Pressable style={[designPreviewStyles.sheet, { backgroundColor: colors.surface, borderColor: colors.border }]} onPress={(event) => event.stopPropagation()}><ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={designPreviewStyles.trialSheetContent}><Text style={[designPreviewStyles.eyebrow, { color: colors.accent }]}>デザインカスタマイズ</Text><Text style={[designPreviewStyles.title, { color: colors.text }]}>{trialAvailable ? '24時間無料で試してみますか？' : 'デザインの利用期限が終了しました'}</Text><Text style={[designPreviewStyles.copy, { color: colors.muted }]}>{trialAvailable ? '広告なしで24時間、今試着しているデザインを使えます。' : '広告を2回見ると、有料柄と写真カスタマイズ全体を3日間使えます。購入すると期限なく利用できます。'}</Text>{trialAvailable ? <Pressable style={[designPreviewStyles.primaryButton, designPreviewStyles.trialActionButton, { backgroundColor: colors.accent }]} onPress={onTrial}><Text style={[designPreviewStyles.primaryButtonText, { color: colors.onAccent }]}>24時間無料で使う</Text></Pressable> : <Pressable style={[designPreviewStyles.primaryButton, designPreviewStyles.trialActionButton, { backgroundColor: colors.accent }]} onPress={onReward}><Text style={[designPreviewStyles.primaryButtonText, { color: colors.onAccent }]}>広告を見て3日間使う</Text></Pressable>}<Pressable style={[designPreviewStyles.secondaryButton, designPreviewStyles.trialActionButton, { borderColor: colors.border }]} onPress={onPremium}><Text style={[designPreviewStyles.secondaryButtonText, { color: colors.accent }]}>デザインカスタマイズを購入</Text></Pressable><Pressable style={designPreviewStyles.textButton} onPress={onClose}><Text style={[designPreviewStyles.textButtonText, { color: colors.muted }]}>あとで</Text></Pressable></ScrollView></Pressable></Pressable></Modal>;
 }
 
-export function DesignTryOnModal({ visible, initialMode, basicMode = 'minimal', backgroundEnabled = false, initialPattern, initialColor, initialMonoAppearance, initialMonoPattern, photoUri, topImageUris, focusBackgroundUri, wishState, wishMonths, previewComponents, previewHelpers, systemColorScheme, onClose, onApply }: {
+export function DesignTryOnModal({ showcaseOnly = false, showcaseScreen = 'home', showcaseNow, showcaseBounds, visible, initialMode, basicMode = 'minimal', backgroundEnabled = false, initialPattern, initialColor, initialMonoAppearance, initialMonoPattern, photoUri, topImageUris, focusBackgroundUri, wishState, wishMonths, previewComponents, previewHelpers, systemColorScheme, onClose, onApply }: {
   visible: boolean;
   initialMode: DesignPreviewMode;
   basicMode?: Exclude<DesignMode, 'photo'>;
+  showcaseOnly?: boolean;
+  showcaseScreen?: 'home'|'timeline'|'analysis'|'wish';
+  showcaseNow?: Date;
+  showcaseBounds?: {width:number;height:number};
   backgroundEnabled?: boolean;
   initialPattern: ChicPattern;
   initialColor: ChicCheckColor;
@@ -186,22 +193,22 @@ export function DesignTryOnModal({ visible, initialMode, basicMode = 'minimal', 
   const resolvedMonoMode: 'minimal' | 'dark' = monoAppearance === 'dark' ? 'dark' : monoAppearance === 'light' ? 'minimal' : systemColorScheme === 'dark' ? 'dark' : 'minimal';
   const homeMode: DesignMode = mode === 'photo' ? basicMode : mode === 'chic' ? 'chic' : resolvedMonoMode;
   const basePalette = getDesignCheckThemeTokens(color);
-  const monoPhotoColors = mode === 'photo' && homeMode !== 'chic' ? getThemeTokens(homeMode, color).colors : undefined;
+  const monoPhotoColors = (mode === 'photo' || showcaseOnly) && homeMode !== 'chic' ? getThemeTokens(homeMode, color).colors : undefined;
   const previewPalette = monoPhotoColors ? { ...basePalette, background: monoPhotoColors.screenBackground, surface: monoPhotoColors.surface, cardSurface: monoPhotoColors.surface, border: monoPhotoColors.border, textPrimary: monoPhotoColors.primaryText, textSecondary: monoPhotoColors.secondaryText, accent: monoPhotoColors.primaryAccent, accentStrong: monoPhotoColors.primaryText, accentSoft: monoPhotoColors.softAccent, onAccent: homeMode === 'dark' ? monoPhotoColors.screenBackground : '#FFFFFF' } : mode === 'chic' && pattern === 'nightSky' ? getNightSkyPalette(basePalette) : basePalette;
   const imageBackground = !backgroundEnabled && mode === 'chic' && isImageDesignPattern(pattern) ? designBackgroundAssets[pattern] : undefined;
   const selectedTopImageUri = photoTarget === 'background' || photoTarget === 'focus' ? undefined : topImageUris?.[photoTarget];
-  const sampleNow = new Date();
+  const sampleNow = showcaseNow ?? new Date();
   const sampleDate = dateKey(sampleNow);
   const sampleTasks: Task[] = [
     { id: '__design_tryon_current', title: '今日のタスクを確認', done: false, status: 'active', category: '仕事', priority: '中', scheduledDate: sampleDate, scheduledTime: '10:00', endAt: '10:30', bucket: 'now' },
     { id: '__design_tryon_later', title: '今日の用事', done: false, status: 'active', category: 'その他', priority: '低', scheduledDate: sampleDate, bucket: 'later' },
   ];
-  const samplePlans: DeparturePlan[] = [{ id: '__design_tryon_plan', title: '予定', destination: '予定の場所', date: sampleDate, arrival: '14:00', travelMinutes: 15, preparationMinutes: 10, bufferMinutes: 5, planMode: 'arrival_reverse' }];
+  const samplePlans: DeparturePlan[] = [{ id: '__design_tryon_plan', title: showcaseOnly?'友人とランチ':'予定', destination: '予定の場所', date: sampleDate, arrival: '14:00', travelMinutes: 15, preparationMinutes: 10, bufferMinutes: 5, planMode: 'arrival_reverse' }];
   const previewBackground = mode === 'photo' ? previewPalette.background : imageBackground?.background ?? (mode === 'chic' ? previewPalette.background : getThemeTokens(homeMode, color).colors.screenBackground);
   const renderBackground = (mode === 'photo' || backgroundEnabled) && photoUri
     ? <><Image source={{ uri: photoUri }} resizeMode="cover" style={StyleSheet.absoluteFillObject} /><View pointerEvents="none" style={[StyleSheet.absoluteFillObject, { backgroundColor: 'rgba(15,20,28,0.34)' }]} /></>
     : imageBackground ? <Image source={imageBackground.source} resizeMode="contain" style={StyleSheet.absoluteFillObject} />
-      : mode === 'chic' ? <ChicPatternDecor pattern={pattern} accent={previewPalette.accent} warm={previewPalette.accentSoft} checkColor={color} />
+      : mode === 'chic' ? <ChicPatternDecor pattern={pattern} accent={previewPalette.accent} warm={previewPalette.accentSoft} checkColor={color} preview={showcaseOnly&&(isCheckChicPattern(pattern)||pattern==='dot')} previewBounds={showcaseOnly?showcaseBounds:undefined} />
         : monoPattern === 'looseLeaf' ? <MonoLooseLeafBackground dark={homeMode === 'dark'} /> : monoPattern === 'chic' ? <MonoChicBackground dark={homeMode === 'dark'} /> : null;
   const previewSurfaceStyle = { flex: 1, paddingHorizontal: 16, paddingTop: 8 };
   const topImage = selectedTopImageUri ? <Image source={{ uri: selectedTopImageUri }} resizeMode="cover" style={{ width: '100%', height: 108, borderRadius: 16, marginBottom: 8 }} /> : null;
@@ -226,7 +233,7 @@ export function DesignTryOnModal({ visible, initialMode, basicMode = 'minimal', 
     {topImage}
     <TimelineScreen
       plan={samplePlans[0]} plans={samplePlans} planEditorOpen={false} departureCheckIns={[]} departurePreparationStatuses={{}} behaviorEvents={[]} tasks={sampleTasks} now={sampleNow}
-      designMode={homeMode} focusBackgroundUri={photoTarget === 'focus' ? focusBackgroundUri : undefined} initialTab={photoTarget === 'focus' ? 'focus' : 'departure'} chicPattern={mode === 'chic' ? pattern : 'plain'} chicPalette={previewPalette} planTier="premium" completionIcon="✓"
+      designMode={homeMode} focusBackgroundUri={photoTarget === 'focus' ? focusBackgroundUri : undefined} initialTab={showcaseOnly?'deadline':photoTarget === 'focus' ? 'focus' : 'departure'} chicPattern={mode === 'chic' ? pattern : 'plain'} chicPalette={previewPalette} planTier="premium" completionIcon="✓"
       focusCustomDurationMinutes={25} onFocusCustomDurationChange={() => undefined} focusVoiceRequest={undefined} focusPersistedState={undefined} onFocusStateChange={() => undefined} recoveryTargetPlanId={undefined}
       onChange={() => undefined} onSchedule={() => undefined} onScheduleUsed={() => undefined} onTimeTabChange={() => undefined} onOpenNewPlan={() => undefined} onClosePlanEditor={() => undefined} onImportCalendarEvent={() => false} onEdit={() => undefined} onDelete={() => undefined} onEditTask={() => undefined} onDeleteTask={() => undefined} onTaskBucketChange={() => undefined} onPremium={() => undefined} onRecovery={() => undefined} onRecoveryOpened={() => undefined} onRecoveryClosed={() => undefined}
       onFocusCompleted={() => undefined} onFocusTaskFinished={() => undefined} onFocusStarted={() => undefined} onFocusNotificationPermission={async () => false} onFocusRunningChange={() => undefined} onFocusActivityChange={() => undefined} focusTimerActive={false} onFocusNavigationBlocked={() => undefined} onBehaviorEvent={() => undefined} onDeparted={() => undefined} onPreparationStarted={() => undefined} onStill={() => undefined}
@@ -235,7 +242,7 @@ export function DesignTryOnModal({ visible, initialMode, basicMode = 'minimal', 
   </View>;
   const analysisPreview = <View pointerEvents="none" style={previewSurfaceStyle}>
     {topImage}
-    <AnalysisScreen events={[]} tasks={sampleTasks} onRemoveRoutine={() => undefined} routineArchives={[]} onResumeRoutine={() => undefined} onDeleteRoutineArchive={() => undefined} designMode={homeMode} planTier="premium" recordContent={null} onPremium={() => undefined} departurePlans={samplePlans} chicPalette={previewPalette} chicPattern={mode === 'chic' ? pattern : 'plain'} PatternDecor={ChicPatternDecor} onApplySuggestion={() => undefined} onAnalysisUsed={() => undefined} initialTab="records" previewKind="time" />
+    <AnalysisScreen events={[]} tasks={sampleTasks} onRemoveRoutine={() => undefined} routineArchives={[]} onResumeRoutine={() => undefined} onDeleteRoutineArchive={() => undefined} designMode={homeMode} planTier="premium" recordContent={null} onPremium={() => undefined} departurePlans={samplePlans} chicPalette={previewPalette} chicPattern={mode === 'chic' ? pattern : 'plain'} PatternDecor={ChicPatternDecor} onApplySuggestion={() => undefined} onAnalysisUsed={() => undefined} initialTab={showcaseOnly?'insights':'records'} previewKind="time" />
   </View>;
   const wishPreview = wishState ? <View pointerEvents="none" style={previewSurfaceStyle}>
     {topImage}
@@ -261,7 +268,7 @@ export function DesignTryOnModal({ visible, initialMode, basicMode = 'minimal', 
       components={{ ChicPatternDecor, BThemeRibbonDecoration, CThemeRibbonDecoration }}
     />
   </View>;
-  const previewContent = photoTarget === 'timeline' || photoTarget === 'focus' ? timelinePreview : photoTarget === 'analysis' ? analysisPreview : photoTarget === 'wish' ? wishPreview : photoTarget === 'settings' ? settingsPreview : homePreview;
+  const previewContent = showcaseOnly ? (showcaseScreen === 'timeline' ? timelinePreview : showcaseScreen === 'analysis' ? analysisPreview : showcaseScreen === 'wish' ? wishPreview : homePreview) : photoTarget === 'timeline' || photoTarget === 'focus' ? timelinePreview : photoTarget === 'analysis' ? analysisPreview : photoTarget === 'wish' ? wishPreview : photoTarget === 'settings' ? settingsPreview : homePreview;
   const applySelection = () => {
     const selection = { mode: mode === 'photo' ? 'photo' : mode, pattern: mode === 'chic' ? pattern : 'plain', color, photoUri, monoAppearance, monoPattern } as DesignTryOnSelection;
     // Close the try-on surface before opening the Trial/Rewarded/purchase
@@ -272,14 +279,16 @@ export function DesignTryOnModal({ visible, initialMode, basicMode = 'minimal', 
     onApply(selection);
   };
   const monoChoices: Array<{ id: MonoPattern; label: string }> = [{ id: 'plain', label: 'プレーン' }, { id: 'looseLeaf', label: 'ルーズリーフ' }, { id: 'chic', label: 'シック' }];
-  return <SafeAreaView style={{ flex: 1, backgroundColor: previewBackground }}>{visible && <StatusBar style={homeMode === 'dark' || (mode === 'chic' && pattern === 'nightSky') ? 'light' : 'dark'} />}<View style={{ flex: 1, overflow: 'hidden' }}>
+  return <SafeAreaView style={{ flex: 1, backgroundColor: previewBackground }}>{visible && !showcaseOnly && <StatusBar style={homeMode === 'dark' || (mode === 'chic' && pattern === 'nightSky') ? 'light' : 'dark'} />}<View style={{ flex: 1, overflow: 'hidden' }}>
       {renderBackground}
       <View style={{ flex: 1 }}>
-        <View style={{ minHeight: 54, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18, borderBottomWidth: 1, borderBottomColor: previewPalette.border, backgroundColor: previewPalette.cardSurface }}>
+        {showcaseOnly ? <View pointerEvents="none" style={{backgroundColor:previewPalette.cardSurface}}><Header designMode={homeMode} now={sampleNow} compact chicPalette={previewPalette} onVoice={()=>undefined} onPremium={()=>undefined} photoGlass={mode==='photo'?getPhotoGlassTokens(homeMode,previewPalette):undefined}/></View> : <View style={{ minHeight: 54, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18, borderBottomWidth: 1, borderBottomColor: previewPalette.border, backgroundColor: previewPalette.cardSurface }}>
           <View><Text style={{ color: previewPalette.textPrimary, fontSize: 17, fontWeight: '900' }}>{photoTarget === 'background' ? '今日を試着' : `${photoTargetLabel}を試着`}</Text><Text style={{ color: previewPalette.textSecondary, fontSize: 11, marginTop: 2 }}>試着中・正式設定はまだ変更されません</Text></View>
           <Pressable accessibilityRole="button" accessibilityLabel="試着を閉じる" onPress={onClose} style={{ minWidth: 42, minHeight: 42, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: previewPalette.accent, fontSize: 25 }}>×</Text></Pressable>
         </View>
-        <View style={{ flex: 1 }}>{previewContent}</View>
+        }{showcaseOnly?<PhotoGlassProvider value={mode==='photo'?getPhotoGlassTokens(homeMode,previewPalette):undefined}><View style={{flex:1,paddingBottom:getBottomNavTopOffset(homeMode),overflow:'hidden'}}>{previewContent}</View></PhotoGlassProvider>:<View style={{flex:1}}>{previewContent}</View>}
+        {showcaseOnly&&<View pointerEvents="none"><BottomNav screen={showcaseScreen} designMode={homeMode} chicPalette={previewPalette} onChange={()=>undefined} photoGlass={mode==='photo'?getPhotoGlassTokens(homeMode,previewPalette):undefined}/></View>}
+        {!showcaseOnly&&<>
         <View testID="design-tryon-controls" style={{ maxHeight: Math.min(260, Math.round(tryOnHeight * 0.36)), paddingTop: 8, paddingBottom: 8, paddingHorizontal: 14, borderTopWidth: 1, borderTopColor: previewPalette.border, backgroundColor: previewPalette.cardSurface }}>
           <ScrollView testID="design-tryon-options" nestedScrollEnabled keyboardShouldPersistTaps="handled">
           <View style={{ flexDirection: 'row', gap: 7, marginBottom: 8 }}>{(['minimal', 'chic', 'photo'] as const).map((tab) => { const active = tab === 'minimal' ? mode === 'minimal' || mode === 'dark' : mode === tab; return <Pressable key={tab} accessibilityRole="button" accessibilityState={{ selected: active }} onPress={() => setMode(tab === 'minimal' ? 'minimal' : tab)} style={{ flex: 1, minHeight: 44, borderRadius: 10, borderWidth: 1, borderColor: active ? previewPalette.accent : previewPalette.border, backgroundColor: active ? previewPalette.accentSoft : previewPalette.surface, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: active ? previewPalette.accentStrong : previewPalette.textSecondary, fontSize: 12, fontWeight: '900' }}>{tab === 'minimal' ? 'mono' : tab === 'chic' ? 'design' : '写真カスタマイズ'}</Text></Pressable>; })}</View>
@@ -291,6 +300,6 @@ export function DesignTryOnModal({ visible, initialMode, basicMode = 'minimal', 
           </ScrollView>
           <Pressable accessibilityRole="button" accessibilityLabel={mode === 'photo' && !photoUri ? '写真を選んで試す' : 'このデザインを使う'} onPress={applySelection} style={{ minHeight: 44, borderRadius: 12, marginTop: 6, backgroundColor: previewPalette.accent, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: previewPalette.onAccent, fontSize: 13, fontWeight: '900' }}>{mode === 'photo' && !photoUri ? '写真を選んで試す' : 'このデザインを使う'}</Text></Pressable>
         </View>
-      </View>
+      </>}</View>
     </View></SafeAreaView>;
 }

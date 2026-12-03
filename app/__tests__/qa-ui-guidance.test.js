@@ -83,14 +83,19 @@ test.each(['minimal', 'dark', 'chic', 'photo'])('タイトルfocus枠はテー�
   fireEvent(input(), 'blur'); expect(input().props.value).toBe('入力した内容');
 });
 
-test('比較中だけ外側の×を隠し、列見出しを1行にし、比較を閉じると元へ戻る', () => {
+test('比較中だけ外側の×を隠し、固定3列見出しを表示し、閉じると元へ戻る', () => {
   const close = jest.fn();
   const view = render(<PremiumModal visible initialFeatureId="time" designMode="minimal" planTier="free" styles={styles} helpers={{ getThemeTokens: theme.getThemeTokens }} onClose={close} />);
   expect(view.getByLabelText('プレミアム案内を閉じる')).toBeTruthy();
-  fireEvent.press(view.getByText('無料版との違いを見る'));
+  fireEvent.press(view.getByRole('button',{name:'無料版とPremiumを比較'}));
   expect(view.queryByLabelText('プレミアム案内を閉じる')).toBeNull(); expect(view.getAllByLabelText('比較を閉じる')).toHaveLength(1); expect(within(view.getByLabelText('比較を閉じる')).getByText('×')).toBeTruthy();
-  const heading = view.getAllByText('プレミアム').find(node => node.props.numberOfLines === 1);
-  expect(heading).toBeTruthy(); expect(StyleSheet.flatten(heading.props.style).width).toBeGreaterThanOrEqual(72);
+  const columns = view.getByTestId('premium-comparison-columns');
+  const heading = within(columns).getByText('Premium');
+  let headingCell = heading.parent;
+  while(headingCell && StyleSheet.flatten(headingCell.props.style)?.width === undefined) headingCell = headingCell.parent;
+  expect(StyleSheet.flatten(headingCell.props.style).width).toBe('30%');
+  expect(within(columns).getByText('無料版')).toBeTruthy();
+  expect(within(view.getByTestId('premium-comparison-scroll')).queryByTestId('premium-comparison-columns')).toBeNull();
   act(() => view.UNSAFE_getByType(Modal).props.onRequestClose());
   expect(close).not.toHaveBeenCalled(); expect(view.getByLabelText('プレミアム案内を閉じる')).toBeTruthy();
 });
@@ -123,7 +128,7 @@ test('月表紙は月と件数、目標タイトルは目標カードに一度�
   const props = { designMode: 'chic', chicPalette: palette, chicPattern: 'plain', monthLabel: '2026年11月', state: { wishes: [{ id: 'w', title: 'アプリ完成', completed: false }], actions: [], review: {} }, onSaveState: noop, affirmations: [], affirmationCustomTexts: [], planTier: 'premium', onSaveAffirmation: noop, onDeleteAffirmation: noop, onSaveAffirmationCustomText: noop, onDeleteAffirmationCustomText: noop, onPremium: noop };
   const view = render(<WishScreen {...props} />);
   const cover = within(view.getByTestId('wish-management-card'));
-  expect(cover.getByText('夢 1件　行動 0件')).toBeTruthy(); expect(cover.queryByText('アプリ完成')).toBeNull(); expect(view.getAllByText('アプリ完成')).toHaveLength(1);
+  expect(cover.getByText('夢 1件 · 行動 0件')).toBeTruthy(); expect(cover.queryByText('アプリ完成')).toBeNull(); expect(view.getAllByText('アプリ完成')).toHaveLength(1);
   view.unmount();
   const vessel = render(<AchievementVessel tasks={[{ ...task, done: true, completedAt: now.toISOString() }]} designMode="chic" chicPalette={palette} />);
   expect(vessel.getByText('1個のできた！')).toBeTruthy();

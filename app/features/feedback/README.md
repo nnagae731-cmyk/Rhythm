@@ -1,5 +1,9 @@
 # Personal achievement feedback
 
+## 2026-12-03 Premium all-done SVG presentation (device approval pending)
+
+Latest: `docs/all-done-ceremony-final.md`. Production App→AllDoneCeremony→shared Stage is maintained. Ceremony-only ribbon removal/glass sheen, theme radial light clipped inside the glass, delayed real jewel flight/landing and maximum eight light particles. Mono uses graph/check/light, no bottle. 4200/3000ms preserved. Normal jar (82×78/ribbon), normalCompletion/model/eligibility/daily ledger/storage/Vision unchanged. `allDone.ts` changes presentation layout only to reserve flight headroom at 320pt/large text. Related 9 suites/183 tests, type/diff/host syntax PASS; full/export omitted for presentation-only scope. Metro8086 latest iOS JS200; shared component QA host ceremony mode8110. Device/browser visual, FPS/memory and strict task-durable-save-to-playback synchronization are not newly verified. No Build/commit/push/dependencies/Native/reset. Earlier landing-at-1216 and simple-circle descriptions below are historical.
+
 Latest device decision (2026-11-29): remove the bottom normal-completion message entirely; its position was rejected. `CompletionMessageBanner` and its App-only text/opacity state are removed. Existing sound/haptics, normal jar/graph animation and 4200/3000ms Premium all-done ceremony remain. Affirmation settings/storage/notifications are unchanged. The banner notes below are historical and superseded.
 
 ## Boundaries

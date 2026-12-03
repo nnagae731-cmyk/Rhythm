@@ -159,12 +159,12 @@ test('Wishのページ位置は0・1件では非表示、複数件では件数�
 
 test.each(['minimal','dark','chic','photo'])('Wish未登録でも表紙と追加欄・言葉カードを整え、登録操作は維持する：%s',designMode=>{
  const view=render(<WishScreen designMode={designMode} chicPattern="plain" monthLabel="2026年11月" state={{wishes:[],actions:[],review:{}}} onSaveState={jest.fn()} affirmations={[]} affirmationCustomTexts={[]} planTier="free" onPremium={jest.fn()}/>);
- expect(view.getByText('言葉で、毎日の自分を整える。')).toBeTruthy();
+ expect(view.getByText('Premiumで設定 ›')).toBeTruthy();expect(view.getByText('好きな言葉を、選んだ時間に。')).toBeTruthy();
  let empty=view.getByText('叶えたいことを追加しよう').parent;
  while(empty && StyleSheet.flatten(empty.props.style)?.borderRadius===undefined)empty=empty.parent;
  expect(StyleSheet.flatten(empty.props.style).borderRadius).toBe(20);
  expect(StyleSheet.flatten(empty.props.style).borderWidth).toBe(1);
- expect(StyleSheet.flatten(view.getByTestId('affirmation-premium-entry').props.style).borderRadius).toBe(14);
+ expect(StyleSheet.flatten(view.getByTestId('affirmation-premium-entry').props.style).borderRadius).toBe(12);
  expect(StyleSheet.flatten(view.getByTestId('wish-management-card').props.style).borderWidth).toBeUndefined();
  expect(view.getByTestId('wish-history-card').props.accessibilityRole).toBe('button');
  expect(view.queryByText('好きな言葉を、選んだ時間に届けられます。')).toBeNull();
@@ -209,7 +209,7 @@ test('Darkの本番Appで空予定・非選択フィルタ・目印・ルーテ�
   expect(StyleSheet.flatten(view.getByText('チェックした日が増えると、継続率や連続日数をここで確認できます。まずは今日のルーティンをひとつチェックしてみましょう。').props.style).fontSize).toBe(14);
   fireEvent.press(view.getByRole('tab',{name:'叶えたいこと'}));
   const wish=within(view.UNSAFE_getByType(WishScreen));expect(StyleSheet.flatten(wish.getByText('叶えたいことを追加しよう').props.style).fontSize).toBe(14);
-  expect(StyleSheet.flatten(wish.getByText('言葉で、毎日の自分を整える。').props.style).fontSize).toBe(18);
+  expect(StyleSheet.flatten(wish.getByText('好きな言葉を、選んだ時間に。').props.style).fontSize).toBe(12);
   expect((await loadRhythmState()).tasks[0].done).toBe(false);
  }finally{if(previous===undefined)delete process.env.EXPO_PUBLIC_RHYTHM_PLAN;else process.env.EXPO_PUBLIC_RHYTHM_PLAN=previous;}
 },90000);

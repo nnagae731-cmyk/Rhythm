@@ -1,5 +1,77 @@
 # Rhythm Full Handoff
 
+## 2026-12-03 広告2回で全柄・アプリ写真解放（実機承認待ち）
+
+ユーザー追加承認：柄・写真どちらの入口でも合計2回で全体72時間。連続/同一入口不要。旧Photoの2回解放済み権利は元期限を全体へ引継ぐ。保存キー/version/receipt/queueは維持、premiumDesign.progressを追加。旧枠別途中1回を引継ぎ、旧サンプル永久権利は保持。Widget独自広告・Premium機能/購入/Native不変。AppのactiveDesignTrialIdを広告/買い切り全体解放より優先しないよう修正し、旧Trialで選択柄が上書きされるケースを追加テスト。詳細docs/design-photo-unified-reward.md。
+
+全件146 suites/2702件を実行し2695 PASS・7件は既存UI追従/AsyncStorageモック不足（比較旧名称/旧列幅・Wish旧区切り文字・Shop導入時のモック不足）。本体コードを変えずテストを現行仕様へ追従し最終4 suites40件PASS、全件の不要な重複実行なし。型/diffPASS、iOS JS export1282modules/31assets/Hermes5,132,015bytes PASS。Metro8086配信200で最新メッセージ/Trial条件確認。iPhone広告SDKの今回実視聴/表示/性能は未確認。Vision/瓶/写真保存/StoreKit/Widget/通常設定/packageは前段階SHA一致を確認。Build/commit/push/依存/Native/データ初期化なし。実機承認待ちで停止。
+
+## 統合指示 第1段階追加：可視範囲の描画・診断共有（実機承認待ち）
+
+実機は完全停止→動くがカクつくとの報告、解消扱いにしない。コードで78×34前後のサムネイルに260×420分を生成する無駄を確認。PatternDecor previewBoundsで格子/ドットの可視範囲＋既存overscanだけを描画。ギンガム2サムネイル子View949→53、可視座標/寸法/色はテスト一致。通常画面・未指定boundsは不変。Shopの360×760canvasを1定義にしfull previewにも範囲共有、floral/画像previewの品質モードは変更なし。新規timer/remount/scrollTo/遅延/scroll無効化なし。
+
+開発診断「診断結果」に「ログを共有」（既存RN Share）を追加。明示操作以外に送信/保存なし、URI/本文/課金情報なし。スレッドにMetro端末が付いておらず実機ログ未回収。関連5 suites97件/型/diffPASS、描画一致・6配色・既定不変・共有の明示操作のみを検証。host8120最新コード/renderer切替・比較32行・共有導線、Metro8086最新marker200。ブラウザ目視/実機FPS・メモリ・Native停止原因は未確認。UIのみで全件/export省略。
+
+App/premiumAccess/通常設定/Premium承認済み紹介・購入/写真/Widget/Vision等の差分保持。mono2柄は最後に確定した買い切り/広告/お試しも含む条件を維持。第2段階のパレット/通常設定/写真メニュー・第3段階へは進まない。docs/shop-plan-final.md最新節。Build/commit/push/依存/Native/写真加工なし。実機確認・ログ待ちで停止。
+
+## 2026-12-03 ショップ・プラン比較 最終調整（実機承認待ち・停止原因未確定）
+
+最新の確定条件：ルーズリーフ/シックはmonoの有料柄であり、Premiumだけでなく買い切り/広告解放/お試しでも利用可。他の有料design柄と同じ動き。途中のPremium限定修正はすべて撤回し、App/premiumAccess/SettingsScreen/承認済みPremiumPresentationは作業前SHA256と一致。購入/価格/復元/写真/保存/Native/権利データ不変。
+
+Shop操作部を小さいセグメント/実柄サムネイル/6色丸見本/4画面アイコンへ。mono3柄の実背景を全面プレビュー。showcaseOnlyのmono paletteを実テーマに揃えDarkの白ヘッダーを訂正、通常試着への構成展開なし。スクロール停止は原因未確定・未修正扱い。__DEV__の任意「スクロール診断」ONでタッチ/drag/scroll/高さ/offset/JSbeatを最大48件メモリのみ記録し「診断結果」でMetro出力。ON以外/閉じる/背景でtimer解放。remount/位置リセット/任意遅延なし。
+
+Premium比較ボタンを承認済みコンパクト紹介と3特典の直後へ、下部重複撤去。比較は8カテゴリー32項目3列/固定列見出し/既存soft色Premium列/具体的件数＋従来補足、タイトル「プラン比較」。価格/購入/復元固定欄と機能詳細は維持。
+
+最終関連5 suites/100 tests・型/diffPASS。本体回帰で買い切り/広告/お試しのmono適用と権利保持、Premium両柄、Darkヘッダー/フレーム同一性/列見出し固定/診断解放を確認。権限案撤回時に全件を途中停止、同時成功した旧案JS exportも最終コードの根拠にはしない。最終がUIだけになったため全件/exportを再実行しない。
+
+preview http://192.168.0.137:8120/ （旧プロセスを止め最新コードで再起動済み）とMetro8086最新marker200を確認。rendererは32行/mono3柄/全design柄/6配色/Photo/4画面/診断を確認したが、ブラウザ目視・iPhone指操作・停止再現/原因・SafeArea/大文字・性能/Sandboxは未確認。工程1は診断準備まで、2〜6本体反映、7実機承認待ち。8・9通常設定への展開は未着手。Build/commit/push/依存/Native/初期化なし。docs/shop-plan-final.md。既存差分保持し経営者確認待ち停止。
+
+## 2026-12-03 Wish design・PhotoOFF再調整案（前回未承認・実機承認待ち）
+
+96×108はcompact専用、Premium未指定はboardで別branchだった。本体AppのvisionBoard→WishScreen、両形式とも同じ本体コンポーネントを確認、実機保存値は未取得。journalで上部全体/紙面カードを再構成：Aff透明下線/下線タブ/月履歴＋件数AI追加/夢の記録なし、ページ・切替は選択カード内、board幅min132/.4card高148・compact84×100をタイトル横へ、テープは写真枠、左綴じ線/Action罫線。写真なし枠なし、既存handler/横paging/保存/権利/写真crop/Vision/mono・PhotoON/Premium・ショップ等差分は保持。
+
+関連5 suites129件最終PASS（直接3/50＋依存2/79）/型/diffPASS。追加テストでPremium初期board/旧compact96/両形式のcover統合を確認。renderer前後/8柄6配色/Free/写真有無/完成/monoPhotoON切替確認、目視とは別。Metro8086最新marker200。preview8119「今回の再調整」切替は直前案と同じstate、表示形式も明示。既存8117等は旧プロセスなので今回比較は8119を使う。ブラウザ目視・iPhone品質/操作/大文字SafeArea未確認、IMG_8554原本なし。全件/exportはUIのみで省略。Build/commit/push/依存/Native/初期化なし。docs/wish-design-paper.md最新節。前回の完了は承認扱いにしない、実機承認待ち。
+
+## 2026-12-03 Premium冒頭コンパクト化（実機承認待ち）
+
+最新構成指示に従いPremiumStoryの大型コピー・3行説明・大型「今はこれ」showcase/補足文を削除。短い見出し/コピー/折返し可能な3特典へ。冒頭専用CustomizationShowcase import・テーマpropsも削除、機能内の同プレビュー/初回は維持。「Premiumでできること」→既存5分類/機能切替/実画面/比較、固定価格/購入/全体比較/復元は不変。ショップ/商品タブ/購入権利/広告条件等の別差分保持。関連4 suites/78 tests最終PASS（直接45＋既存33）/型/diffPASS。preview8118は隔離fixture・無課金、Metro8086最新部品marker200。monoLight/Dark/design配色rendererで紹介/固定欄を確認。ブラウザ目視/実機改行・SafeArea・最初の可視範囲は未確認。UIのみで全件/export省略。Build/commit/push/依存/Nativeなし。実機承認待ち。
+
+手動：既存Development Build→Metro8086再読込→設定のPremium、または同じWi-Fiで http://192.168.0.137:8118/ 。後者の「プレビュー設定」でmonoLight/Dark/design、配色、320px（URLのstateではなくブラウザ幅）、無料/Premium、商品ready/loading/unavailableを確認。「比較：修正前」は過去の旧Premium仕様であり今回直前のスナップショットではない。ショップのスクロール調査結果は引き続き未修正・通常設定への共通展開保留。
+
+## 2026-12-03 Wish design・写真OFF限定（実機承認待ち）
+
+Wish designPaperで対象を限定し、一覧上部/カードの余白・罫線・文字階層、compact写真96×108/board表示枠を調整。既存テープ/柄/配色維持。AffirmationはWish指定の表示propだけでFree上下4/言葉カード6。mono/PhotoON描画前後一致、保存/写真crop/通知/権利/横スワイプ/Vision/ショップ等の差分保持。関連104件（新規20＋既存84）/型/diffPASS。Metro8086最新bundle200、preview8117で同じfixtureの今回前後比較・柄/6配色/Free/写真有無/達成済/320切替。renderer確認と目視を区別、ブラウザ/iPhone未確認、IMG_8554原本なし。全件/exportはUIのみで省略。Build/commit/push/依存/Nativeなし。docs/wish-design-paper.md。
+
+## 2026-12-03 Wish A項差し替え（実機承認待ち）
+
+写真ONのみ本体WishScreenにWishPhotoToolbar：見出し/切替、件数/AI共有/追加の同一quiet背景2行。角丸12/左右10/上下6、44pt操作、自然内容高の最大値で等高化。OFFは既存表示。保存/権利/写真/Vision/Premiumなど既存差分保持。関連57件PASS、型修正後直接28件再PASS、型/diffPASS。6系統×4背景renderer確認、目視/実機未確認。既存preview8116、Metro8086。文字背景は合成QA、人物は既存架空素材。docs/wish-photo-operation-rows.md。B〜F本文は未再提示のため推測変更なし。Build/commit/push/追加依存なし。
+
+## 2026-12-03 Premium・デザインショップ再構成（実機承認待ち）
+
+最新指示でPremium凍結を解除して商品UIを整理。2つの既存Modalに共通固定ProductNavigation、Appの既存onDismiss受渡し/購入/復元を再利用（App/IAP/権利/SKU無変更）。Premiumは既存実画面ビジュアル→体験ボタン5分類→機能→比較→プラン。買い切り販売CTAはショップへ。ShopはHeader〜BottomNavの実Home/Timeline/Analysis/Wishを既存DesignTryOnのshowcaseOnlyで選択1画面だけ描画。Photoはベースmono/design上のフラグ、fixture固定、共有境界で個人共有データを遮断、無動作callbacks/previewMode、実保存/読込/通知等なし。closed Shopは非描画/重い部品は開いた時にload。既定の初回/通常試着は維持。
+
+Vision無料14/1作品/6背景・Premium4形状/17背景・自動固定、標準無料/柄trial24h・広告1回3日/写真枠別サンプル1回期限なし・個人2回3日/買い切りとPremiumの違いを表記監査。ローカルRP-PRODUCT-001に旧5/全10行が残るが原本は改変せず差異を記録。StoreKit実価格優先/未取得時購入不可を保持。確認用1000円はQA価格と明示。
+
+関連8 suites/145 tests最終PASS（新規10、分割合算）/型/diff/host構文PASS。初回16/StoreKit hook8も確認。既存host premium8115でShop4画面/photo/Premium復帰のrenderer実行確認、ブラウザ目視/実機は未確認。Native受渡し/SafeArea/拡大文字/価格/Sandbox/性能QA待ち。全件/exportはUI・表示stateのみで省略。StatusBar無動作adapter/失敗module cache破棄を既存hostへ追加。既存差分保持、Build/commit/push/依存/Native/初期化/公開なし。詳細docs/premium-design-shop.md。経営者確認待ち停止。
+
+## 2026-12-03 公開前残作業（UI実機待ち・共有日時/保存ゲートは要承認）
+
+最新指示でPremium案内・初回・瓶を凍結。既存差分を保持。共有ToDoの完了日表示はNativeがdone/completedByのみでcompletedAtなし（FamilyStore489-499）のため表示だけで解決不可。期日/updatedAtを代用せず未修正停止。Native/保存/共有フィールド追加案を報告。独立UIはAffirmationPresentationの＋登録/管理・Free縮小・本文/余白、Wishの操作親背景撤去＋局所共通面/mono余白、ArtworkStageのSVG勾配光/空枠/メッセージのみ本体反映。通知/controller/保存/権利/写真/背景6・17/移動軌道/旧無限/通常瓶/全件完了は不変。
+
+関連9 suites/231 tests最終PASS（追加23、対象再実行合算）/型/diff PASS。Metro8086 iOS JS200、既存host8113願い・言葉、8114Visionとも320px状態200。ブラウザ/iPhone目視・キーボード/SafeArea/実性能未確認。全件/exportは重要処理無変更で省略。性能は静的assets5,787,894B/起動・全件map・旧rAF等の候補と実機計測案を整理、最適化なし。保存ゲートはP1：App2014-2029でメモリ完了→候補、80ms後root保存、別台帳claimが先行可能。強制終了で完了変更未保存＋当日claim済みの窓。修正せず既存receipt成功後候補化案を提示。全件完了は独立宝石保存ではない。詳細docs/pre-release-remaining-ui.md。Build/commit/push/依存/Native/初期化なし。実機承認と共有/保存の次指示待ち。
+
+## 2026-12-03 公開前UI 第1段階A/B（実機承認待ち）
+
+着手main92febf2＋セレモニー13差分を保持。5枚の順番/見出し/スキップ/初回保存/GUIDEは不変、紹介の旧heart5/10→本体ArtworkBoardの四角写真heart14、Premium全10文言→4形状・無料6/Premium17背景。CustomizationShowcaseは本体TodayWinStrip/PhotoGlass/柄・同梱カフェ、Visionは海/カフェ/花。紹介だけのテーマ/写真切替で本体設定に触れない。初回DesignSheetはタイトル「デザインを選ぶ」、任意回答は女性→design/男性・無回答→monoのローカルtab提案のみ（保存/送信/同期/分析なし）、初回見本は本体ToDo。選択肢/写真/説明を共通scrollへ、終了はScroll外のSafeArea内へ。通常設定には質問なし。StoreKit価格/購入/復元/権限/広告・Vision本体/セレモニーは変更なし。
+
+関連6 suites/166 tests最終PASS（追加17、分割実行合算）、型/diff/host構文PASS、Metro8086 iOS JS200。既存host premium8111/settings8112 HTTP200、保存/課金/広告/通知/CloudKitなし。ブラウザ目視・iPhoneは未確認。集中試着の切れは再現できず推測修正なし。UI/ローカル表示だけのため全件/export省略。厳密な保存成功待ちセレモニーゲートの既知課題は未解決のまま対象外。Build/commit/push/初期化/Native/依存なし。詳細docs/release-ui-stage1.md。A/B実機承認待ちで停止し、C/D/E/F未着手。
+
+## 2026-12-03 Premium全件完了セレモニーの表示改修（未コミット・実機承認待ち）
+
+基準main92febf2、着手時クリーン。本体Stageにセレモニー専用リボン非表示/ガラス反射・テーマSVGグラデーション内部光/最大8粒・新落下clockを接続。通常4200ms/Reduced3000ms、初回着地約2244ms・静止切替約2569ms。ルーティン/表示上限外は架空宝石なし。monoは瓶なし。320pt/大文字の上空余白をceremonyLayoutで予約。通常瓶/小リボン/個別完了/model/保存/発動/Premium/日次台帳/Vision/Nativeは不変。既存完了候補はメモリ更新後に作られる設計で、厳密なタスク永続化成功待ちゲートは今回追加していない。
+
+関連9 suites/183 tests（追加26）/型/diff/host構文PASS、本体Metro8086 iOS JS200。QAは既存host ceremonyモード8110、Stage/clock実部品・サンプルのみ・保存/課金/広告/通知/CloudKit/台帳なし。今日すでに本体で実行済みなら台帳初期化せずQA hostか翌日を使う。ブラウザ目視/iPhone/FPS/メモリは未確認。保存/発動/共通状態変更なしで全件/export省略。Build/commit/push/初期化/依存追加なし。詳細docs/all-done-ceremony-final.md。実機承認待ち停止。
+
 ## 2026-12-02 訂正: 背景6種類は無料のみ・Premium17種類を復元
 
 直前に両プランを6種類へ絞ったのは解釈違い。creationDesignの抽選候補をPlanTierで分離し、無料はdesign4＋mono2=6、Premiumはdesign15＋mono2=17。本体VisionAreaと保存なし統合プレビューから必須tierを渡す。保存側でも新規Freeは6候補に検証するが、読込/既存作品/更新/写真追加の背景は変更しない。無料ハート14/1枠・Premium形状・写真・モーション・額サムネイル・瓶はそのまま。保存形式/復元/移行/StoreKit/共通状態の変更なし。

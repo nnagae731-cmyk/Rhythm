@@ -63,7 +63,7 @@ export function usePhotoTheme(deps: PhotoThemeDeps) {
     if (__DEV__) console.log('[TopImage] pick-start', { target });
     const kind: PhotoKind = options?.sampleId ? 'sample' : 'personal';
     if (!canPickPhotoKind(kind, target)) {
-      openRewardedPrompt(target === 'background' ? 'photoBackground' : target === 'focus' ? 'photoFocus' : 'photoTop', kind === 'sample' ? 'サンプル写真を使う' : '自分の写真を使う', 'この枠は、広告1回でサンプルを期限なし、2回で自分の画像を3日間使えます。', () => { void pickRef.current(target, options); }, kind, target);
+      openRewardedPrompt(target === 'background' ? 'photoBackground' : target === 'focus' ? 'photoFocus' : 'photoTop', kind === 'sample' ? 'サンプル写真を使う' : '自分の写真を使う', '広告2回で有料柄・トップ写真・背景写真・集中画面の写真をまとめて3日間使えます。', () => { void pickRef.current(target, options); }, kind, target);
       return;
     }
     if (options?.restoreExisting) return; // Re-unlock restores the saved URI/crop through the display gate.

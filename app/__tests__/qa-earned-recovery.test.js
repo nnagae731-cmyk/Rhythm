@@ -9,7 +9,7 @@ beforeEach(async () => { await storage.clear(); });
 afterEach(() => { storage.setItem.mockImplementation(originalWrite); storage.removeItem.mockImplementation(originalRemove); jest.restoreAllMocks(); });
 
 test('報酬保存失敗後の再起動相当で視聴済み記録から復旧し、3日間の起点を延長しない', async () => {
-  await saveRewardedAccessState(DEFAULT_REWARDED_ACCESS_STATE);
+  await saveRewardedAccessState({ ...DEFAULT_REWARDED_ACCESS_STATE, premiumDesign: { progress: 1, unlockedUntil: null } });
   await recordEarnedReward(receipt());
   storage.setItem.mockImplementation((key, ...args) => key === REWARDED_ACCESS_STORAGE_KEY ? Promise.reject(Error('disk full')) : originalWrite(key, ...args));
   await expect(recoverEarnedReward(await loadRewardedAccessState())).rejects.toThrow('disk full');
@@ -24,7 +24,7 @@ test('報酬保存失敗後の再起動相当で視聴済み記録から復旧�
 
 test('付与後の記録削除失敗・再起動でも消費済みcreditを二重付与しない', async () => {
   jest.spyOn(console, 'warn').mockImplementation(() => {});
-  await saveRewardedAccessState(DEFAULT_REWARDED_ACCESS_STATE);
+  await saveRewardedAccessState({ ...DEFAULT_REWARDED_ACCESS_STATE, premiumDesign: { progress: 1, unlockedUntil: null } });
   await recordEarnedReward(receipt('calendarImport'));
   storage.removeItem.mockRejectedValueOnce(Error('cleanup failed'));
   const granted = await recoverEarnedReward(await loadRewardedAccessState());
@@ -49,10 +49,10 @@ test('既存の写真・Trialを保ち、同じ報酬IDを再適用しても増�
   const base = { ...DEFAULT_REWARDED_ACCESS_STATE, photoCustomization: { topExtraSlotsUnlocked: 2, backgroundUnlocked: true, focusUnlocked: false }, premiumDesignTrial: { used: true, designId: 'dot', expiresAt: null } };
   const next = applyEarnedReward(base, receipt('photoTop'));
   expect(next.photoCustomization).toEqual(base.photoCustomization);
-  expect(next.photoAccessByTarget.home).toEqual({ sampleUnlocked: true, personalProgress: 1, personalUnlockedUntil: null });
+  expect(next.premiumDesign).toEqual({ progress: 1, unlockedUntil: null });
   expect(next.premiumDesignTrial).toEqual(base.premiumDesignTrial);
   await saveRewardedAccessState(next);
-  expect(applyEarnedReward(await loadRewardedAccessState(), receipt('photoTop')).photoAccessByTarget.home.personalProgress).toBe(1);
+  expect(applyEarnedReward(await loadRewardedAccessState(), receipt('photoTop')).premiumDesign.progress).toBe(1);
 });
 
 test('消費型の既存回数・Widget3日間を維持し、写真は新しい共通進捗を使う', () => {
@@ -62,8 +62,8 @@ test('消費型の既存回数・Widget3日間を維持し、写真は新しい�
   expect(applyEarnedReward(base, receipt('wishActionCreate')).wishActionCreateProgress).toBe(0);
   expect(applyEarnedReward({ ...base, wishCreateProgress: 2 }, receipt('wishCreate')).wishCreateProgress).toBe(3);
   expect(applyEarnedReward({ ...base, photoCustomization: { ...base.photoCustomization, topExtraSlotsUnlocked: 5 } }, receipt('photoTop')).photoCustomization.topExtraSlotsUnlocked).toBe(5);
-  expect(applyEarnedReward(base, receipt('photoBackground')).photoAccessByTarget.background.personalProgress).toBe(1);
-  expect(applyEarnedReward(base, receipt('photoFocus')).photoAccessByTarget.focus.sampleUnlocked).toBe(true);
+  expect(applyEarnedReward(base, receipt('photoBackground')).premiumDesign.progress).toBe(1);
+  expect(applyEarnedReward(base, receipt('photoFocus')).premiumDesign.progress).toBe(1);
   expect(applyEarnedReward(base, { ...receipt('widgetPhoto'), widgetType: 'current' }).widgetPhotoCustomization.expiresAt).toBe('2026-11-26T00:00:00.000Z');
   expect(applyEarnedReward(base, receipt('routineSkip')).routine.skipStock).toBe(1);
   expect(applyEarnedReward(base, receipt('routineSkipBonus')).routine).toEqual({ skipStock: 0, skipBonusAdded: 0, skipBonusProgress: 1 });

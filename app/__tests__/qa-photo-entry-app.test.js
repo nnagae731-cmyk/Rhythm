@@ -61,11 +61,53 @@ function openEntry(view, target) {
   const label = { home: 'ホームのトップ画', timeline: '予定のトップ画', analysis: '分析のトップ画', wish: '叶えたいことのトップ画', focus: '集中タイマーの背景' }[target];
   expect(view.getByRole('radio', { name: label }).props.accessibilityState.checked).toBe(true);
 }
+
+test.each(['purchased','advert','trial'])('mono有料柄を%sで利用し、他の有料柄同様に適用して権利を保持',async kind=>{
+ const access=JSON.parse(JSON.stringify(DEFAULT_REWARDED_ACCESS_STATE));
+ if(kind==='advert')access.premiumDesign.unlockedUntil='2099-01-01T00:00:00.000Z';
+ if(kind==='trial')access.premiumDesignTrial={used:true,designId:'looseLeaf',expiresAt:'2099-01-01T00:00:00.000Z'};
+ const view=await mount({tier:'free',purchased:kind==='purchased',access,designMode:'minimal',state:{monoPattern:'looseLeaf',monoAppearance:'dark'}});
+ await waitFor(()=>expect(view.UNSAFE_getByType(require('../components/MonoBackgrounds').MonoLooseLeafBackground)).toBeTruthy());
+ fireEvent.press(view.getByRole('tab',{name:'設定'}));
+ const settings=view.UNSAFE_getByType(SettingsScreen);
+ expect(settings.props.canUseMonoPaidPattern).toBe(true);
+ expect(settings.props.monoPattern).toBe('looseLeaf');
+ const before=await loadRewardedAccessState();
+ const preview=settings.props.fullscreenPreview(()=>{},true,action=>action());
+ await act(async()=>preview.props.onApply({mode:'minimal',monoAppearance:'light',monoPattern:'chic',pattern:'plain',color:'cool'}));
+ expect(view.UNSAFE_getByType(require('../components/PremiumModal').PremiumModal).props.visible).toBe(false);
+ await waitFor(async()=>expect((await loadRhythmState()).monoPattern).toBe('chic'));
+ expect(await loadRewardedAccessState()).toEqual(before);
+});
+
+test.each(['looseLeaf','chic'])('Premiumはmono %sを表示し、写真設定をそのまま保持',async monoPattern=>{
+ const view=await mount({tier:'premium',designMode:'dark',state:{monoPattern,monoAppearance:'dark'},photoTheme:{placement:'background',backgroundEnabled:false}});
+ const component=require('../components/MonoBackgrounds')[monoPattern==='looseLeaf'?'MonoLooseLeafBackground':'MonoChicBackground'];
+ expect(view.UNSAFE_getByType(component)).toBeTruthy();
+ fireEvent.press(view.getByRole('tab',{name:'設定'}));expect(view.UNSAFE_getByType(SettingsScreen).props.canUseMonoPaidPattern).toBe(true);
+ expect((await loadRhythmState()).photoTheme.backgroundEnabled).toBe(false);
+});
 async function choosePhoto(view) {
   fireEvent.press(view.getByLabelText('この適用先の写真を選ぶ'));
   if (Platform.OS === 'ios') await act(async () => view.UNSAFE_getByType(PhotoEntrySheet).findByType(Modal).props.onDismiss());
   else await act(async () => {});
 }
+test('広告の全体解放中は有効な旧Trialの柄で新しい適用を上書きしない',async()=>{
+ const access=JSON.parse(JSON.stringify(DEFAULT_REWARDED_ACCESS_STATE));
+ access.premiumDesign={progress:0,unlockedUntil:'2099-01-01T00:00:00Z'};
+ access.premiumDesignTrial={used:true,designId:'dot',expiresAt:'2099-01-01T00:00:00Z'};
+ const view=await mount({tier:'free',access,designMode:'chic',state:{chicPattern:'floral'}});
+ fireEvent.press(view.getByRole('tab',{name:'設定'}));
+ expect(view.UNSAFE_getByType(SettingsScreen).props.chicPattern).toBe('floral');
+ fireEvent.press(view.getByRole('button',{name:'デザイン設定を開く'}));
+ fireEvent.press(view.getByRole('button',{name:'全画面でプレビュー（無料）'}));
+ fireEvent.press(view.getByText('ギンガム1'));
+ fireEvent.press(view.getByRole('button',{name:'このデザインを使う'}));
+ await act(async()=>view.UNSAFE_getByType(SettingsScreen).findAllByType(Modal).forEach(node=>node.props.onDismiss?.()));
+ await waitFor(async()=>expect((await loadRhythmState()).chicPattern).toBe('checkLavenderSatin'));
+ expect(view.UNSAFE_getByType(SettingsScreen).props.chicPattern).toBe('checkLavenderSatin');
+ expect(await loadRewardedAccessState()).toEqual({...access,premiumDesign:{progress:0,unlockedUntil:'2099-01-01T00:00:00Z'}});
+});
 function activeReward(view) { return view.UNSAFE_queryAllByType(RewardedAccessModal).find(node => node.props.visible); }
 function closeReward(view) {
   const title = activeReward(view).props.title;
@@ -227,29 +269,28 @@ test('買い切りの実StoreKit解放判定を通ったFreeも広告なし。�
   expect(view.UNSAFE_queryAllByType(RewardedAccessModal).filter(node => node.props.visible)).toHaveLength(0); expect(ads.RewardedAd.createForAdRequest).not.toHaveBeenCalled();
 }, 60000);
 
-test('旧枠は権限を与えず、背景と集中の広告進捗は別々。Native終了後だけ復帰', async () => {
+test('旧枠数は権限を与えず、背景1回と集中1回を合算。Native終了後だけ復帰', async () => {
   const access = JSON.parse(JSON.stringify(DEFAULT_REWARDED_ACCESS_STATE)); access.photoCustomization.topExtraSlotsUnlocked = 1;
   const view = await mount({ access, designMode: 'minimal' });
   openEntry(view, 'home'); fireEvent.press(view.getByRole('radio', { name: '全体の背景' })); await choosePhoto(view);
   expect(activeReward(view).props.title).toBe('自分の写真を使う'); expect(picker.launchImageLibraryAsync).not.toHaveBeenCalled();
   earn = true;
   let first; await act(async () => { first = await activeReward(view).props.onReward(); });
-  expect(first.completed).toBe(false); expect((await loadRewardedAccessState()).photoAccessByTarget.background.personalProgress).toBe(1); closeReward(view);
+  expect(first.completed).toBe(false); expect((await loadRewardedAccessState()).premiumDesign.progress).toBe(1); closeReward(view);
   openEntry(view, 'focus'); await choosePhoto(view);
-  expect(activeReward(view).props.current).toBe(0);
-  let focusFirst; await act(async () => { focusFirst = await activeReward(view).props.onReward(); });
-  expect(focusFirst.completed).toBe(false);
+  expect(activeReward(view).props.current).toBe(1);
   picker.launchImageLibraryAsync.mockResolvedValueOnce({ canceled: false, assets: [{ uri: 'file:///focus.jpg', width: 1000, height: 700 }] });
   let second; await act(async () => { second = await activeReward(view).props.onReward(); });
   expect(second.completed).toBe(true); expect(picker.launchImageLibraryAsync).not.toHaveBeenCalled();
   closeReward(view);
   await waitFor(async () => expect((await loadRhythmState()).photoTheme.focusBackgroundUri).toBe('file:///saved-focus.jpg'), { timeout: 7000 });
   expect((await loadRhythmState()).designMode).toBe('minimal');
-  expect((await loadRewardedAccessState()).photoAccessByTarget.focus.personalUnlockedUntil).toBeTruthy();
-  expect((await loadRewardedAccessState()).photoAccessByTarget.background.personalUnlockedUntil).toBeNull();
+  expect((await loadRewardedAccessState()).premiumDesign.unlockedUntil).toBeTruthy();
+  expect(ads.RewardedAd.createForAdRequest).toHaveBeenCalledTimes(2);
+  expect(require('../features/photo/photoAccess').canUsePhotoKind(await loadRewardedAccessState(),'personal','background')).toBe(true);
 }, 60000);
 
-test('広告CLOSEDだけは無効。EARNED1回はサンプルのみ、2回目のNative終了後にcrop保存。他枠には改めて広告が必要', async () => {
+test('広告CLOSEDだけは無効。EARNED2回目のNative終了後にcrop保存、他枠にも権限あり', async () => {
   const view = await mount();
   openEntry(view, 'home'); await choosePhoto(view);
   let result;
@@ -257,10 +298,10 @@ test('広告CLOSEDだけは無効。EARNED1回はサンプルのみ、2回目の
   expect(result.completed).not.toBe(true); expect((await loadRewardedAccessState()).photoAccessByTarget).toBeUndefined(); expect(picker.launchImageLibraryAsync).not.toHaveBeenCalled();
   earn = true;
   await act(async () => { result = await activeReward(view).props.onReward(); });
-  expect(result.completed).toBe(false); expect((await loadRewardedAccessState()).photoAccessByTarget.home.sampleUnlocked).toBe(true); expect(picker.launchImageLibraryAsync).not.toHaveBeenCalled();
+  expect(result.completed).toBe(false); expect((await loadRewardedAccessState()).premiumDesign.progress).toBe(1); expect(picker.launchImageLibraryAsync).not.toHaveBeenCalled();
   picker.launchImageLibraryAsync.mockResolvedValueOnce({ canceled: false, assets: [{ uri: 'file:///selected.jpg', width: 1000, height: 700 }] });
   await act(async () => { result = await activeReward(view).props.onReward(); });
-  expect(result.completed).toBe(true); expect((await loadRewardedAccessState()).photoAccessByTarget.home.personalUnlockedUntil).toBeTruthy();
+  expect(result.completed).toBe(true); expect((await loadRewardedAccessState()).premiumDesign.unlockedUntil).toBeTruthy();
   expect(picker.launchImageLibraryAsync).not.toHaveBeenCalled(); closeReward(view);
   await waitFor(() => expect(view.UNSAFE_getByType(TopImageCropModal).props.visible).toBe(true), { timeout: 7000 });
   await act(async () => view.UNSAFE_getByType(TopImageCropModal).props.onUse({ x: 0, y: 0, width: 1, height: 0.5 }));
@@ -268,9 +309,9 @@ test('広告CLOSEDだけは無効。EARNED1回はサンプルのみ、2回目の
   expect((await loadRhythmState()).tasks.map(t => t.id)).toEqual([marker.id]);
   fireEvent.press(view.getByRole('button', { name: 'ホームのトップ画を変更' }));
   fireEvent.press(view.getByRole('radio', { name: '予定のトップ画' })); await choosePhoto(view);
-  expect(activeReward(view).props.required).toBe(2);
-  expect(activeReward(view).props.current).toBe(0);
-  expect(picker.launchImageLibraryAsync).toHaveBeenCalledTimes(1);
+  expect(activeReward(view)).toBeUndefined();
+  expect(ads.RewardedAd.createForAdRequest).toHaveBeenCalledTimes(3); // CLOSED-only + two earned ads
+  expect(picker.launchImageLibraryAsync).toHaveBeenCalledTimes(2);
 }, 90000);
 
 test('背景成功後も基本デザインを保ち、背景ON・URIを再起動で復元する', async () => {
@@ -333,29 +374,27 @@ test('期限切れ写真は非表示だけでURI/cropを保存し、再解放後
   expect(picker.launchImageLibraryAsync).not.toHaveBeenCalled(); expect((await loadRhythmState()).photoTheme).toMatchObject(photo);
 }, 60000);
 
-test('サンプルも枠ごとに広告1回が必要で、背景サンプル成功時だけ背景ONへ。個人写真は未解放', async () => {
+test('サンプルも2回で全体解放し、他枠は追加広告なし。設定成功時だけ背景ON', async () => {
   jest.spyOn(Image, 'resolveAssetSource').mockReturnValue({ uri: 'file:///bundle/sample.jpg', width: 1280, height: 640 });
   const view = await mount({ designMode: 'minimal' });
   openEntry(view, 'home'); fireEvent.press(view.getByLabelText('サンプル：花'));
   if (Platform.OS === 'ios') await act(async () => view.UNSAFE_getByType(PhotoEntrySheet).findByType(Modal).props.onDismiss());
-  expect(activeReward(view).props.required).toBe(1); earn = true;
-  let result; await act(async () => { result = await activeReward(view).props.onReward(); }); expect(result.completed).toBe(true);
+  expect(activeReward(view).props.required).toBe(2); earn = true;
+  let result; await act(async () => { result = await activeReward(view).props.onReward(); }); expect(result.completed).toBe(false);
   await act(async () => { result = await activeReward(view).props.onReward(); });
-  expect(result.completed).toBe(true); expect(ads.RewardedAd.createForAdRequest).toHaveBeenCalledTimes(1);
-  expect((await loadRewardedAccessState()).photoAccessByTarget.home.personalProgress).toBe(1);
+  expect(result.completed).toBe(true); expect(ads.RewardedAd.createForAdRequest).toHaveBeenCalledTimes(2);
+  expect((await loadRewardedAccessState()).premiumDesign.progress).toBe(0);
   expect((await loadRhythmState()).photoTheme.topImageUris?.home).toBeUndefined(); closeReward(view);
   await waitFor(async () => expect((await loadRhythmState()).photoTheme.samplePhotoIds.home).toBe('flowers'));
-  expect((await loadRhythmState()).designMode).toBe('minimal'); expect((await loadRewardedAccessState()).photoAccessByTarget.home.personalUnlockedUntil).toBeNull();
+  expect((await loadRhythmState()).designMode).toBe('minimal'); expect((await loadRewardedAccessState()).premiumDesign.unlockedUntil).toBeTruthy();
   fireEvent.press(view.getByRole('button', { name: 'ホームのトップ画を変更' })); fireEvent.press(view.getByRole('radio', { name: '全体の背景' }));
   fireEvent.press(view.getByLabelText('サンプル：質感')); if (Platform.OS === 'ios') await act(async () => view.UNSAFE_getByType(PhotoEntrySheet).findByType(Modal).props.onDismiss());
-  expect(activeReward(view).props.required).toBe(1);
-  await act(async () => { result = await activeReward(view).props.onReward(); });
-  expect(result.completed).toBe(true); closeReward(view);
+  expect(activeReward(view)).toBeUndefined();
   await waitFor(async () => expect((await loadRhythmState()).photoTheme.backgroundEnabled).toBe(true));
   expect((await loadRhythmState()).designMode).toBe('minimal');
   expect((await loadRhythmState()).photoTheme.samplePhotoIds.background).toBe('texture'); expect(picker.launchImageLibraryAsync).not.toHaveBeenCalled();
   expect(ads.RewardedAd.createForAdRequest).toHaveBeenCalledTimes(2);
-  expect((await loadRewardedAccessState()).photoAccessByTarget.focus).toBeUndefined();
+  expect(require('../features/photo/photoAccess').canUsePhotoKind(await loadRewardedAccessState(),'personal','focus')).toBe(true);
 }, 60000);
 
 test('設定のPhoto試着からの正式適用も、試着案内のNative終了後に写真2広告へ進む', async () => {

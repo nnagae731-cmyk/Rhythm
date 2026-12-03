@@ -1,5 +1,11 @@
 # WishActionとTODOの連動（2026-11-22）
 
+2026-12-03 前回design案は実機未承認。96×108はcompact専用/Premium初期boardへの適用なしを確認し、journalでPhotoOFF・design全体を再調整。透明Aff入口/下線タブ/重複見出しなし/ページと表示切替はカード内/写真とタイトルを同一cover/既存紙色とAction罫線へ。既存写真・保存・権利・横スワイプ不変、mono/PhotoON描画比較一致。最新比較8119・previewPreviousJournalで今回直前と同じstateを比較。docs/wish-design-paper.md最新節、目視/実機承認待ち。
+
+2026-12-03 design・PhotoOFF限定：Wishの月/見出し罫線、カード余白/文字階層、compact写真96×108、Wish限定Affirmation入口余白を整理。既存テープ/柄/色を再利用、mono/PhotoONは描画比較一致、横スワイプ/保存/権利/写真/作品不変。今回前後はpreviewPreviousDesign（表示専用）。docs/wish-design-paper.md、実機未承認。
+
+2026-12-03 A項差し替え：写真ON時は見出し＋表示切替、件数＋AI共有＋追加の2行へ統一。各行に同一quiet面・12pt角丸・左右10pt余白、自然高に追従する共通高さを適用。個別白カード/大きな統合カード/グラデーションなし。写真OFFは既存表示を維持。保存/権利/横スワイプ不変。最新確認手順は docs/wish-photo-operation-rows.md、実機未承認。
+
 最終UI試作（2026-12-02）: 上部の言葉1件、AI共有を追加の隣/履歴を月右へ。Free compact固定、Premium一体型表示切替。両形式の横ページングは実機承認待ち。実測幅/44pt前後操作/非選択カードのVO抑止、全行動は縦スクロールから利用。origin/保存/通知不変。旧縦一覧との比較は `docs/wish-affirmation-final-ui.md`。
 
 ## 2026-12-02 UI配置

@@ -91,8 +91,10 @@ export const FloralPatternDecor = React.memo(function FloralPatternDecor({ patte
   </View>;
 });
 
-export function ChicPatternDecor({ pattern, accent, warm, density = 'regular', checkColor, preview = false, previewTopCrop = false }: { pattern: ChicPattern | 'flower' | 'stripe'; accent: string; warm: string; density?: 'regular' | 'compact'; checkColor?: ChicCheckColor; preview?: boolean; previewTopCrop?: boolean }) {
+export function ChicPatternDecor({ pattern, accent, warm, density = 'regular', checkColor, preview = false, previewTopCrop = false, previewBounds }: { pattern: ChicPattern | 'flower' | 'stripe'; accent: string; warm: string; density?: 'regular' | 'compact'; checkColor?: ChicCheckColor; preview?: boolean; previewTopCrop?: boolean; previewBounds?: {width:number;height:number} }) {
   const compact = density === 'compact';
+  // Clip-only preview optimisation. Normal screens and the pattern's coordinates stay unchanged.
+  const bounds = preview && previewBounds && Number.isFinite(previewBounds.width) && Number.isFinite(previewBounds.height) && previewBounds.width > 0 && previewBounds.height > 0 ? previewBounds : undefined;
   if (pattern === 'plain') return null;
   if (isFloralPattern(pattern)) {
     const fallbackBackground = getDesignPatternThemeTokens(pattern, checkColor ?? 'cool').background;
@@ -105,8 +107,8 @@ export function ChicPatternDecor({ pattern, accent, warm, density = 'regular', c
     const cell = pattern === 'checkLavenderSatin' ? (compact ? 30 : 32) : pattern === 'checkBeigeNoir' ? (compact ? 12 : 14) : (compact ? 20 : 22);
     const verticalColor = `${(selectedCheckColor ?? fallbackCheck).patternStripe}30`;
     const horizontalColor = `${(selectedCheckColor ?? fallbackCheck).patternStripe}28`;
-    const columns = Math.min(28, Math.ceil((compact ? 260 : 520) / cell) + 2);
-    const rows = Math.min(48, Math.ceil((compact ? 420 : 1400) / cell) + 2);
+    const columns = Math.min(28, Math.ceil((bounds?.width ?? (compact ? 260 : 520)) / cell) + 2);
+    const rows = Math.min(48, Math.ceil((bounds?.height ?? (compact ? 420 : 1400)) / cell) + 2);
     const overlapColor = `${(selectedCheckColor ?? fallbackCheck).patternStripe}42`;
     const bandSize = cell * 0.36;
     const bandOffset = (cell - bandSize) / 2;
@@ -117,7 +119,7 @@ export function ChicPatternDecor({ pattern, accent, warm, density = 'regular', c
     </View>;
   }
   if (pattern === 'dot') return <View pointerEvents="none" style={styles.patternLayer}>
-    {Array.from({ length: compact ? 160 : 144 }, (_, index) => { const columns = compact ? 22 : 18; const spacingX = compact ? 20 : 25; const spacingY = compact ? 18 : 22; const row = Math.floor(index / columns); const column = index % columns; const size = index % 3 === 0 ? (compact ? 5 : 6) : index % 2 === 0 ? 4 : 3; return <View key={index} style={[styles.patternDotSmall, { width: size, height: size, borderRadius: size / 2, backgroundColor: index % 2 ? warm : accent, left: 4 + column * spacingX + (row % 2 ? spacingX / 2 : 0), top: 5 + row * spacingY }]} />; })}
+    {Array.from({ length: compact ? 160 : 144 }, (_, index) => { const columns = compact ? 22 : 18; const spacingX = compact ? 20 : 25; const spacingY = compact ? 18 : 22; const row = Math.floor(index / columns); const column = index % columns; const size = index % 3 === 0 ? (compact ? 5 : 6) : index % 2 === 0 ? 4 : 3; const left=4+column*spacingX+(row%2?spacingX/2:0),top=5+row*spacingY; if(bounds&&(left>=bounds.width||top>=bounds.height))return null; return <View key={index} style={[styles.patternDotSmall, { width: size, height: size, borderRadius: size / 2, backgroundColor: index % 2 ? warm : accent, left, top }]} />; })}
   </View>;
   if (pattern === 'heart') return <View pointerEvents="none" style={[styles.patternLayer, { backgroundColor: 'transparent' }]}>
     {HEART_DECORATIONS.map((item, index) => <Text key={`heart-${index}`} style={{ position: 'absolute', left: item.left as any, top: item.top as any, fontSize: compact ? Math.max(8, item.size - 3) : item.size, lineHeight: compact ? item.size : item.size + 3, color: accent, opacity: item.opacity, transform: [{ rotate: item.rotate }] }}>{item.glyph}</Text>)}

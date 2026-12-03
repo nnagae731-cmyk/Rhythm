@@ -27,6 +27,8 @@ export type RewardedAccessState = {
   wishActionCreateProgress: number;
 
   premiumDesign: {
+    /** Shared earned-ad progress for patterns and app photo customization. */
+    progress?: number;
     unlockedUntil: string | null;
   };
 
@@ -72,6 +74,7 @@ export const DEFAULT_REWARDED_ACCESS_STATE: RewardedAccessState = {
   wishActionCreateProgress: 0,
 
   premiumDesign: {
+    progress: 0,
     unlockedUntil: null,
   },
 
@@ -181,6 +184,12 @@ export function normalizeRewardedAccessState(
   }
 
   const raw = value as Partial<RewardedAccessState> & { wishMonthlyGoal?: unknown };
+  const photoSlots = normalizePhotoSlots(raw.photoAccessByTarget);
+  // Previously earned two-ad photo access now covers every app design/photo
+  // entry. Reuse the original deadline, never restart its 72-hour duration.
+  const designDeadlines = [raw.premiumDesign?.unlockedUntil, ...Object.values(photoSlots).map(slot => slot?.personalUnlockedUntil)]
+    .filter((date): date is string => typeof date === 'string' && Number.isFinite(Date.parse(date)));
+  const designUntil = designDeadlines.sort((a, b) => Date.parse(b) - Date.parse(a))[0] ?? normalizeNullableString(raw.premiumDesign?.unlockedUntil);
 
   return {
     version: 1,
@@ -201,9 +210,8 @@ export function normalizeRewardedAccessState(
     ),
 
     premiumDesign: {
-      unlockedUntil: normalizeNullableString(
-        raw.premiumDesign?.unlockedUntil,
-      ),
+      progress: Math.min(1, normalizeNonNegativeInteger(raw.premiumDesign?.progress ?? Math.max(0, ...Object.values(photoSlots).map(slot => slot?.personalProgress ?? 0)))),
+      unlockedUntil: designUntil,
     },
 
     premiumDesignTrial: {

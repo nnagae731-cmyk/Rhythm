@@ -1,5 +1,5 @@
 import type { RewardedAccessState } from '../ads/rewardedAccessStorage';
-import { isUnlockActive } from '../ads/rewardedAccessLogic';
+import { isUnlockActive, isPremiumDesignUnlocked, designRewardProgress } from '../ads/rewardedAccessLogic';
 import { REWARDED_AD_RULES, type RewardedFeatureId } from '../ads/rewardedAccess';
 import type { PhotoThemePhotoTarget } from '../../types';
 export type PhotoKind = 'sample' | 'personal';
@@ -14,20 +14,20 @@ export function rewardPhotoTarget(receipt: { featureId: RewardedFeatureId; photo
   return receipt.featureId === 'photoTop' && target !== 'background' && target !== 'focus' ? target : undefined;
 }
 export function canUsePhotoKind(state: RewardedAccessState, kind: PhotoKind, target: PhotoThemePhotoTarget | undefined, now = new Date()): boolean {
-  // Neither legacy flags nor the superseded global grant identify a slot.
   if (!target) return false;
+  if (isPremiumDesignUnlocked(state, now)) return true;
   const grant = state.photoAccessByTarget?.[target];
   return kind === 'sample' ? grant?.sampleUnlocked === true : isUnlockActive(grant?.personalUnlockedUntil ?? null, now);
 }
 export function photoRewardProgress(state: RewardedAccessState, kind: PhotoKind, target: PhotoThemePhotoTarget | undefined, now = new Date()) {
-  const grant = target ? state.photoAccessByTarget?.[target] : undefined;
-  return { current: kind === 'sample' ? (canUsePhotoKind(state, 'sample', target, now) ? 1 : 0) : canUsePhotoKind(state, 'personal', target, now) ? 2 : grant?.personalProgress ?? 0, required: kind === 'sample' ? REWARDED_AD_RULES.photoTop.sampleAdsRequired : REWARDED_AD_RULES.photoTop.adsRequired };
+  return canUsePhotoKind(state, kind, target, now) ? { current: 2, required: 2 } : designRewardProgress(state, now);
 }
 export function photoAccessLabel(state: RewardedAccessState, purchased: boolean, target: PhotoThemePhotoTarget, now = new Date()) {
   if (purchased) return '購入済み・期限なし';
   if (canUsePhotoKind(state, 'personal', target, now)) {
-    const days = Math.max(1, Math.ceil((new Date(state.photoAccessByTarget![target]!.personalUnlockedUntil!).getTime() - now.getTime()) / 86400000));
-    return `この枠の自分の画像：残り${days}日`;
+    const expiry = isPremiumDesignUnlocked(state, now) ? state.premiumDesign.unlockedUntil : state.photoAccessByTarget?.[target]?.personalUnlockedUntil;
+    const days = Math.max(1, Math.ceil((new Date(expiry!).getTime() - now.getTime()) / 86400000));
+    return isPremiumDesignUnlocked(state, now) ? `デザイン・写真全体：残り${days}日` : `以前の写真利用権：残り${days}日`;
   }
-  return `${canUsePhotoKind(state, 'sample', target, now) ? 'この枠のサンプル：期限なし' : 'この枠のサンプル：広告1回で解放'} ／ 自分の画像：広告2回で3日間`;
+  return `${canUsePhotoKind(state, 'sample', target, now) ? '以前に解放したサンプルは引き続き利用可能。' : ''}広告2回で柄・写真カスタマイズ全体を3日間利用できます`;
 }

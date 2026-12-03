@@ -129,7 +129,7 @@ import { AIShareSheet } from './components/AIShareSheet';
 import { cleanupUnreferencedManagedPhotos, collectReferencedManagedPhotoUris, deleteManagedPhotoUri, deleteTemporaryPhotoUri, isPersistedPhotoAvailable, persistPhotoUri, rebaseManagedPhotoUris, isDisplayPhotoAvailable } from './features/photo/persistentPhoto';
 import { pruneBehaviorEvents, pruneFocusSessions, pruneRecoveryHistory, pruneRoutineArchives } from './features/storage/historyCleanup';
 import { canUseNotifications, getNotificationPermissionStatus } from './features/notifications/notificationPermission';
-import { addHours, canCreateWish, canCreateWishAction, canImportCalendar, canStartPremiumDesignTrial, isPremiumDesignTrialActive, isPremiumDesignUnlocked, isWidgetPhotoUnlockActive } from './features/ads/rewardedAccessLogic';
+import { addHours, canCreateWish, canCreateWishAction, canImportCalendar, canStartPremiumDesignTrial, designRewardProgress, isPremiumDesignTrialActive, isPremiumDesignUnlocked, isWidgetPhotoUnlockActive } from './features/ads/rewardedAccessLogic';
 import { getRequiredAds, RewardedFeatureId } from './features/ads/rewardedAccess';
 import { DEFAULT_REWARDED_ACCESS_STATE, isRewardedAccessLoadFailure, loadRewardedAccessState, RewardedAccessState, saveRewardedAccessState } from './features/ads/rewardedAccessStorage';
 import { applyEarnedReward, assertRewardStorageWritable, clearEarnedReward, EarnedRewardReceipt, recordEarnedReward, recoverEarnedReward } from './features/ads/earnedRewardStorage';
@@ -825,7 +825,7 @@ export default function App() {
   }, []);
   // The trial remembers the design that started it. A later 3-day rewarded
   // unlock is global Design access, so it must not resurrect that old design.
-  const activeDesignTrialId = planTier !== 'premium' && isPremiumDesignTrialActive(rewardedAccess, now)
+  const activeDesignTrialId = planTier !== 'premium' && !hasDesignCustomizeAccess && !isPremiumDesignUnlocked(rewardedAccess, now) && isPremiumDesignTrialActive(rewardedAccess, now)
     ? rewardedAccess.premiumDesignTrial.designId
     : null;
   const hasMonoPatternAccess = (pattern: MonoPattern) => pattern === 'plain'
@@ -882,6 +882,7 @@ export default function App() {
   const currentWishMonthKey = selectedWishMonth??wishMonthKey(now);
   const getRewardedPromptProgress = React.useCallback((featureId: RewardedFeatureId) => {
     const required = getRequiredAds(featureId);
+    if (featureId === 'premiumDesign' || featureId === 'premiumDesignTrialExpired') return designRewardProgress(rewardedAccess);
     if (isPhotoRewardFeature(featureId)) return photoRewardProgress(rewardedAccess, photoRewardKindRef.current, photoRewardTargetRef.current, new Date());
     if (featureId === 'wishCreate') return { current: rewardedAccess.wishCreateProgress, required };
     if (featureId === 'sharedCalendarImport') return { current: sharedImportProgress(rewardedAccess), required };
@@ -950,7 +951,7 @@ export default function App() {
       let next = applyEarnedReward(base, receipt);
       const completed = featureId === 'wishCreate' ? next.wishCreateProgress >= required
         : featureId === 'sharedCalendarImport' ? sharedImportUnlocked(next)
-          : featureId === 'routineSkipBonus' ? next.routine.skipBonusAdded > base.routine.skipBonusAdded : isPhotoRewardFeature(featureId) ? canUsePhotoKind(next, photoRewardKindRef.current, rewardPhotoTarget(receipt), new Date()) : true;
+          : featureId === 'routineSkipBonus' ? next.routine.skipBonusAdded > base.routine.skipBonusAdded : isPhotoRewardFeature(featureId) ? canUsePhotoKind(next, photoRewardKindRef.current, rewardPhotoTarget(receipt), new Date()) : featureId === 'premiumDesign' || featureId === 'premiumDesignTrialExpired' ? isPremiumDesignUnlocked(next, new Date()) : true;
       try {
         // If another existing credit/setting changes while the write is in
         // flight, rebase on that latest state, not the pre-ad snapshot.
@@ -1464,8 +1465,12 @@ export default function App() {
     try {
       if (__DEV__) console.log('[Ads] design-reward-request', { rewardedDesignBusy: true });
       const result = await grantRewarded('premiumDesign');
-      if (!result.success || !result.completed) {
+      if (!result.success) {
         Alert.alert(result.retryWithoutAd ? '広告の保存を再試行してください' : '広告を完了できませんでした', result.message ?? 'デザインは解放されていません。');
+        return false;
+      }
+      if (!result.completed) {
+        Alert.alert('デザイン解放まであと1回', result.message ?? '1回分を保存しました。別の写真設定からでも続きを視聴できます。');
         return false;
       }
       setDesignTrialNoticeOpen(false);
@@ -1653,7 +1658,7 @@ export default function App() {
     const sampleId = selectedPhotoUri === photoTheme.imageUri ? photoTheme.samplePhotoIds?.background : undefined;
     const kind = sampleId ? 'sample' : 'personal';
     if (planTier !== 'premium' && !hasDesignCustomizeAccess && !canUsePhotoKind(rewardedAccessRef.current, kind, 'background', new Date())) {
-      openRewardedPrompt('photoBackground', '写真を使う', 'この枠は、広告1回でサンプルを期限なし、2回で自分の画像を3日間使えます。', () => applyPhotoDesignRef.current(selectedPhotoUri, colorOverride), kind, 'background');
+      openRewardedPrompt('photoBackground', '写真を使う', '広告2回で有料柄・トップ写真・背景写真・集中画面の写真をまとめて3日間使えます。', () => applyPhotoDesignRef.current(selectedPhotoUri, colorOverride), kind, 'background');
       return;
     }
     try {

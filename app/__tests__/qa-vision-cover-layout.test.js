@@ -12,7 +12,7 @@ test.each(schemes)('旧トップ写真は描画・変更せず、件数を見出
  const state={wishes:[{id:'w',title:'旅行に行く',completed:false}],actions:[{id:'a',wishId:'w',title:'旅先を決める',completed:false}],review:{},topImageTitlePosition:'center',topWishId:'w'};
  const open=jest.fn(),view=render(<WishScreen {...props} state={state} designMode={mode} chicPalette={getChicThemePalette(color)} chicPattern="plain" topImageUri="file:///retained.jpg" onOpenTopPhoto={open} onPickTopImage={open}/>);
  expect(view.queryByTestId('wish-cover')).toBeNull();expect(view.queryByRole('button',{name:'写真を変更'})).toBeNull();expect(view.queryByLabelText('画像と文字位置を設定')).toBeNull();
- expect(view.getByTestId('wish-list-counts').props.children.join('')).toBe('夢 1件　行動 1件');
+ expect(view.getByTestId('wish-list-counts').props.children.join('')).toBe(mode==='chic'?'夢 1件 · 行動 1件':'夢 1件　行動 1件');
  expect(view.getByTestId('wish-list-counts').props.numberOfLines).toBeUndefined();
  expect(view.getByTestId('wish-affirmation-card')).toBeTruthy();expect(view.getByText('旅行に行く')).toBeTruthy();
  expect(state.topImageTitlePosition).toBe('center');expect(state.topWishId).toBe('w');expect(props.onSaveState).not.toHaveBeenCalled();expect(open).not.toHaveBeenCalled();

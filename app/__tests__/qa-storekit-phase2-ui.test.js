@@ -1,3 +1,5 @@
+jest.mock('@react-native-async-storage/async-storage',()=>require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
+jest.mock('expo-av',()=>({Audio:{}}));
 const React = require('react');
 const { render, fireEvent, cleanup } = require('@testing-library/react-native');
 const { Image } = require('react-native');
